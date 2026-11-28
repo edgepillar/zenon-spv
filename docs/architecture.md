@@ -3,8 +3,10 @@
 This is a short, repo-local overview. The authoritative spec, notes, and
 architecture decisions live in the sibling `zenon-spv-vault` repo.
 
-For the trust model and what ACCEPT means, see [`trust-model.md`](trust-model.md).
-For the next state-proof work, see [`state-proof-plan.md`](state-proof-plan.md).
+Use the [verification contract](verification-contract.md) and
+[trust model](trust-model.md) for the native verifier's results. The
+[native roadmap](native-roadmap.md) and [typed-state roadmap](typed-state-roadmap.md)
+track the current work for each scope.
 
 ## Frame
 
@@ -18,11 +20,10 @@ What that means in practice for callers:
   account-header inclusion under a Momentum `ContentHash`. Segment
   verification proves signed account-block data whose headers were
   included by those commitments.
-- ACCEPT does **not** imply balance/state-value inclusion today. It also
-  does not imply finality, canonical-chain determination, censorship
-  absence, or global agreement. Producer authorization is proven only
-  when `--schedule <path>` is configured; without it the CLI prints the
-  tier-1 caveat described in `trust-model.md`.
+- The result records the selected mode's trust assumptions. Select
+  `--schedule` for operator-attested producer authorization. With the
+  default policy, apply the tier-1 caveat in the [trust model](trust-model.md).
+  Consensus finality and network-wide agreement require their own evidence.
 - REJECT means evidence was present but cryptographically invalid.
 - REFUSED means evidence was missing, incomplete, or exceeded declared
   bounds. The verifier does not guess on REFUSED — callers must handle it
@@ -67,14 +68,15 @@ What that means in practice for callers:
 - ✅ **Trust hardening** — embedded mainnet genesis + multi-peer genesis tool + embedded checkpoint list.
 - ✅ **Resource bounds enforcement** — `Policy.Max*` defaults + `proof.LoadHeaderBundleBounded`; bundle bytes, header count, per-commitment and aggregate flat evidence members, per-segment and aggregate segment blocks all capped. See `docs/resource-bound-measurements.md`.
 - ✅ **Producer-set verification (opt-in)** — per-momentum (height + timestamp + producing-address) schedule wired through `--schedule`; tier-2 caveat under operator attestation. Local derivation from chain-observed Pillar register/revoke events remains a future phase (tier 3).
-- ⏳ **State-value proof work** — not shipped. Current verifier proves
-  account-header inclusion, not account balance or arbitrary state. The
-  next step is the commitment audit in [`state-proof-plan.md`](state-proof-plan.md).
+- **Experimental typed state** — the configured v3 path derives its root
+  from the accepted header and checks the selected typed keys under the
+  pinned profile, schedule and context. The owned chain-69 result and its
+  scope are recorded in the [BatchEntry evidence](typed-query-evidence-2026-11-27.md).
 - ⏳ **Phase 6** — full CLI conformance harness.
 - ⏳ **libp2p / WebRTC transport** — later.
 
-`docs/peer-review-plan.md` is now historical implementation history.
-The active forward plan for SPV capability is `docs/state-proof-plan.md`.
+The [peer review plan](peer-review-plan.md) and
+[original state-proof plan](state-proof-plan.md) retain the baseline design.
 
 ## Cross-cutting decisions
 
