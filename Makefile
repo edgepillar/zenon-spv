@@ -1,9 +1,12 @@
-.PHONY: help build test bench vet lint fmt cover fixtures clean
+.PHONY: help build test test-fast bench vet lint fmt cover fixtures clean
+
+PYTHON ?= python3
 
 help:
 	@echo "Targets:"
 	@echo "  make build      Build the zenon-spv and fetch-bundle binaries"
 	@echo "  make test       Run the test suite"
+	@echo "  make test-fast  Run the selected native tests for local feedback"
 	@echo "  make bench      Repeat native verification benchmarks"
 	@echo "  make vet        go vet ./..."
 	@echo "  make lint       golangci-lint run"
@@ -18,6 +21,9 @@ build:
 
 test:
 	go test ./...
+
+test-fast:
+	$(PYTHON) -I -B tools/test-fast.py
 
 bench:
 	go test -run '^$$' -bench '^(BenchmarkNativeClient|BenchmarkRetainedCapacity|BenchmarkFlatContent|BenchmarkContentHashOrdering|BenchmarkEnvelopeHash)$$' -benchmem -count=5 ./internal/conformance
