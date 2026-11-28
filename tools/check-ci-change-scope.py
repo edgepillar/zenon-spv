@@ -39,7 +39,7 @@ NATIVE_FILES = frozenset("internal/verify/experimental_v3_" + name for name in (
     "retention_test.go"))
 # Every other non-document tree record remains in this reviewed closure,
 # including workflows, research Go sources, Python helpers and fixture data.
-ORACLE_SOURCE_PIN = "84cadecb0a04559062cd3f5ebe3274e487dc1a8a2e7ab41b4da8f94817af1658"
+ORACLE_SOURCE_PIN = "ca8828dab5ada557042582e5f538351e2813d1dd7c65ea29280587aeb5511206"
 SHARED_TRANSPORT = "tools/ledger-transport/transport.py"
 TRANSPORT_FILES = frozenset("tools/ledger-transport/" + name for name in (
     "archive_index.py", "archive_index_test.py", "archive_tail.py", "archive_tail_test.py",
@@ -76,7 +76,7 @@ PORTABLE_WORKFLOWS = (
 )
 # Keep every remaining non-document dependency, including all workflows.
 # Refresh only after reviewing dependencies and selecting full runtime CI.
-PORTABLE_SOURCE_PIN = "949b9ad4d892de5dda3bbf1f38f81d3b1e1a9d07391b98faa0821762879da6ea"
+PORTABLE_SOURCE_PIN = "ced8e9d68dad1fd4ce93606838d5f99b6897011118105e8121d1cfd7d41d0256"
 MAX_FILTERED_DIFF_RECORDS = 256
 MAX_TREE_BYTES = 2 << 20
 MAX_TREE_RECORDS = 8192
