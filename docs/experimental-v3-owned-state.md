@@ -180,11 +180,12 @@ complete input before resuming any state and reuses one buffer for the encoded
 headers. The SHA-256-pinned stream and the byte decoder use the same retained
 header parser.
 
-Three paired samples of four operations each on Go 1.25.14 darwin/arm64 read a
-4,096-header checkpoint of repeated recorded envelopes. The previous reader
-and the new reader reached the same noncontiguous-history refusal.
+The [original streaming review](https://github.com/edgepillar/zenon-spv/pull/454)
+measured three paired samples of four operations each on Go 1.25.14
+darwin/arm64. Both revisions read a 4,096-header checkpoint of repeated
+recorded envelopes and reached the same noncontiguous-history refusal.
 
-| Read path | Prior allocation | Current allocation | Prior median time | Current median time |
+| Read path | Prior allocation | Streamed allocation | Prior median time | Streamed median time |
 | --- | ---: | ---: | ---: | ---: |
 | Trusted regular file | 57,955,484 B/op | 51,635,996 B/op | 93.81 ms | 85.11 ms |
 | SHA-256-pinned stream | 54,876,992 B/op | 51,633,744 B/op | 80.10 ms | 81.12 ms |
