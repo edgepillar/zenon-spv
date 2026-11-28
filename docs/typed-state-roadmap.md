@@ -295,6 +295,13 @@ Acceptance exits:
 - The negative matrix passes and all actual attempts, exits, skipped/incomplete evidence and progress boundaries are retained.
 - Result names L1 membership and executor/domain assumptions precisely; it does not claim state-transition correctness, consensus finality or spendability.
 
+### D2.5: Mixed-version profiles and checkpoint compatibility
+
+The [proposed decision record](mixed-version-profile-adr.md) uses the
+completed owned D3 read as its baseline. It specifies how to bind protocol
+rules, network authority and source qualification, and defines the
+transition, restart and rotation checks required for implementation.
+
 ### D4: Add L2 read paths incrementally
 
 **State:** PLANNED; NOT_FIRST_MONTH_REQUIRED. **Priority:** AFTER_D3.
