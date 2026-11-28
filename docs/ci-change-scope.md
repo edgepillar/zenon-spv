@@ -6,7 +6,7 @@ The general workflow first selects the exact Git change scope with
 recorded-oracle jobs. The small scope job still runs its controls and retains a
 source-bound selection report. Other workflows retain their existing triggers.
 The portable route selects the required three-platform workflows for a fixed set
-of archive, export and devnet preparation files.
+of archive, export, inventory and devnet preparation files.
 The native-v3 route below keeps all native jobs and selects only the unchanged
 recorded-oracle job out of the execution plan.
 Full-runtime jobs also retain small source-bound scope-control reports on all
@@ -99,11 +99,19 @@ files. Regular Markdown may accompany the changes.
 | `tools/ledger-transport` | `archive_index.py`, `archive_index_test.py`, `archive_tail.py`, `archive_tail_test.py`, `transport_test.py`, `README.md`, `THIRD_PARTY_NOTICES` | `ledger-transport.yml` |
 | `tools/ledger-transport` | `transport.py` | `ledger-transport.yml` and `ledger-export.yml` |
 | `tools/ledger-export` | `inventory_completed_export.py`, `inventory_completed_export_test.py`, `README.md` | `ledger-export.yml` |
+| `tools/ledger-inventory` | `churn.py`, `inventory_test.py`, `README.md` | `ledger-inventory.yml` |
 | `tools/owned-devnet-query` | `engine_test.py`, `images_test.py`, `inputs.py`, `inputs_test.py`, `capture_test.py`, `review.py`, `review_test.py`, `README.md` | `owned-devnet-query.yml` |
 | `tools/owned-devnet-query` | `engine.py`, `node_diagnostics.py`, `node_diagnostics_test.py`, `node_file_logs.py`, `node_file_logs_test.py` | `owned-devnet-query.yml` |
 | `tools/gen-state-root-vectors` | `first-insertion-catchup_test.go.txt`, `first-insertion-cpu_test.go.txt`, `first-insertion-export_test.go.txt`, `qualify_first_insertion.py`, `qualify_first_insertion_test.py` | `first-insertion-catchup.yml` |
 
 The compiled export controls also consume `transport.py`.
+The inventory workflow runs the existing Python controls on Linux, macOS and
+Windows. Each platform uploads one source-bound report with the executed test
+names, checkout, tree, workflow attempt and exact dependency bytes. The core
+`inventory.py` and shared `snapshot_projection.py` require full CI. The
+exporter and inventory replay share the projector, and the native header
+binding controls consume its reports. Installing or editing the inventory
+workflow also requires full CI.
 `docs/state-root-r1-intake.md` adds `ledger-transport.yml` when part of a portable
 diff. `docs/first-insertion-catchup.md` adds `first-insertion-catchup.yml` in the
 same way. The general `docs/native-roadmap.md` is an evidence metadata input, not a
@@ -375,3 +383,17 @@ the offline pilot's native tests. In the initial Windows CI run for this PR,
 both controls failed near their prior 10-second limit (10.64 and 10.32
 seconds). The original failed roots and timings remain in the first attempt's
 [general CI record](https://github.com/edgepillar/zenon-spv/actions/runs/44769740235).
+
+### Ledger replay inventory workflow
+
+The installation uses the projected replay from
+[PR #456](https://github.com/edgepillar/zenon-spv/pull/456) and runs full CI.
+Later eligible changes to the three inventory files use the source-bound
+inventory reports on Linux, macOS and Windows. The workflow pins the shared
+parser and projector as dependencies. Changes to either dependency use the
+full runtime route and its native header binding checks.
+
+| Closure | Entries | Encoded bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| Native v3 | 1224 | 125316 | `ef84071adfa6adb4aacf1e00755243723d739a115d7ea0968f88e46b8fc89d8d` |
+| Portable tools | 1202 | 123213 | `827507670c2d7a1f3650a464711d7c0cd1de2b9ffe4330af42ca6233072dd6b2` |
