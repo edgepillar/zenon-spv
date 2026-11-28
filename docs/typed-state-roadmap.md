@@ -394,6 +394,10 @@ Acceptance exits:
 
 Scope: Adopt one reviewable node revision for full height/hash root provenance through startup, matching/foreign ahead/behind state, cache, retention/prune, reorg, import, interruption and migration/downgrade.
 
+The [node startup and recovery review](node-recovery-review.md) records
+the retained startup command timings, the separately reproduced full-identifier
+recovery cases and the decisions needed for qualification.
+
 Dependency boundary: Broader supported/prod state proofs depend on this exit. A fresh controlled devnet observation records its narrower lifecycle assumptions without claiming this gate closed.
 
 Acceptance exits:
