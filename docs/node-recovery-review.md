@@ -1,0 +1,86 @@
+# Node startup and retained-root recovery review
+
+This packet supports N2 and G3. The selected chain-69 experiment established
+one [owned BatchEntry read][query]. An adopted node revision and a supported
+network profile each need their own review and qualification.
+
+## Startup command costs on the owned fixture
+
+The [original run and archive][archive] bind attempt 1 of run
+`46148797542` to runner `c64f5453521f4f334bcb6205bbe00d9adfed3980`
+and the reference-gas node `2835c436b197fece5c76adf4ba8dc1decca2e3ea`.
+The 623,651-byte archive has SHA-256
+`e891ffcef7d37f18a41d7028880b0cb08ffbad9c695121b8d7c2b1a7d87014ba`.
+The timings come from its indexed start, launch and completion receipts.
+Each listed command exited zero and recorded complete capture. Durations
+are rounded to three decimal places.
+
+| Recorded command | Elapsed seconds |
+| --- | ---: |
+| Start first pillar container | 0.120 |
+| Start second pillar container | 0.106 |
+| Start third pillar container | 0.107 |
+| Start RPC node container | 0.104 |
+| Build node image | 58.297 |
+| Build executor image | 28.216 |
+| Install npm dependencies | 40.892 |
+| Configure the fixture | 556.533 |
+| Complete the test deposit command | 589.791 |
+
+The four node start commands total **0.436 seconds**, using the unrounded
+receipts. The two image builds and npm install total **127.406 seconds**.
+Configuration and deposit total **1,146.323 seconds**. These sums cover
+the named commands. Node readiness and `Chain.Init` need separate timing
+markers on the selected node. The existing [resource report][query] records
+a sampled peak of 3.18 GiB of new disk use for the whole fixture. Retain
+these phase boundaries when deciding where to measure or optimize next.
+
+## Full height and hash across recovery
+
+The [original-node replay][replay] used the same reference-gas node revision,
+tree `f89d645c7f5be85dfe10dc7a510d80df7965d22f`, in five fresh processes.
+It rolled back from v3 H4 to the exact v1 H2, rejected a foreign H2 at the
+same height, rewound to genesis and applied and reopened a replacement
+v3 H3. The two H3 headers had different hashes and equal StateRoots. The
+initial probe found a height-indexed StateTree read that returned root
+and proof data for a foreign hash. The completed replay guarded every
+read with the full ledger identifier.
+
+The separate [hash-bound storage replay][patched] used the two-file patch
+at derived runtime tree `79140277a54a167be84d79366eb51b0f0fc7a95a`
+before adding the harness. It repeated all five lifecycle phases on a fresh
+ledger and matched nine independently checked proof results. Direct
+`StateRoot` and `GetProof` calls refused five foreign or missing-hash
+selections with `ErrVersionIdentityMismatch`. Its build took 37.31 seconds
+and the five processes took 3.25 seconds in total. The largest sampled
+build workspace held 441,970,081 logical bytes. The patch changes the
+StateTree disk format. The replay covers fresh research stores.
+
+## Decisions for the node and protocol reviewers
+
+1. Which node revision and disk format should be qualified? Define how to
+   recognize the previous format, how to rebuild or migrate with full
+   identifiers, and how to recover or roll back after an interrupted change.
+2. Which root and proof API should serve the full height and hash tuple?
+   Specify the result for retained data, pruning, foreign hashes and
+   unavailable data during startup, reorg and snapshot import.
+3. Which network profile and predecessor evidence authorize the first v3
+   header and its finite producer schedule? Record the profile and format
+   decision alongside the [mixed-version design][profile].
+4. What readiness event should operators time? Measure start, ready-to-serve
+   and first successful full-identifier read on the selected node. Select
+   limits for fresh start, restart, and snapshot join before qualifying
+   representative datasets.
+
+The [devnet coordination thread][coordination] records the original profile
+questions. G3 closes with a reviewed revision and profile plus observed
+startup, recovery, root and proof reads, pruning, reorg and import behavior
+under that selection. G4 uses the separate [representative-data intake][r1].
+
+[archive]: https://github.com/edgepillar/zenon-spv/actions/runs/46148797542/artifacts/15265652595
+[query]: typed-query-evidence-2026-11-27.md#successful-owned-batchentry-query-on-28-november
+[replay]: typed-query-evidence-2026-11-27.md#cross-the-v3-activation-boundary-and-reopen-a-replacement-branch
+[patched]: typed-query-evidence-2026-11-27.md#replay-with-experimentally-hash-bound-node-storage
+[profile]: mixed-version-profile-adr.md
+[coordination]: https://github.com/Zeno-L2/zeno-devnet/issues/1
+[r1]: state-root-r1-intake.md
