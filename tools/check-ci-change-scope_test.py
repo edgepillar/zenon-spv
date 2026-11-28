@@ -704,7 +704,7 @@ class CIChangeScopeControls(unittest.TestCase):
             for path in sorted(M.PORTABLE_FILES):
                 with self.subTest(event=event, path=path):
                     if path == "tools/ledger-transport/transport.py":
-                        required = [TRANSPORT, EXPORT]
+                        required = [TRANSPORT, EXPORT, INVENTORY]
                     else:
                         directory = path.split("/")[1]
                         required = [{"ledger-transport": TRANSPORT, "ledger-export": EXPORT,
@@ -815,7 +815,7 @@ class CIChangeScopeControls(unittest.TestCase):
         leaves = ((b"tools/owned-devnet-query/review.py", [PREPARATION]),
                   (b"tools/ledger-export/inventory_completed_export.py", [EXPORT]),
                   (b"tools/ledger-transport/archive_tail.py", [TRANSPORT]),
-                  (b"tools/ledger-transport/transport.py", [TRANSPORT, EXPORT]))
+                  (b"tools/ledger-transport/transport.py", [TRANSPORT, EXPORT, INVENTORY]))
         for event in ("pull_request", "push"):
             for change, old_mode, new_mode in ((b"A", b"000000", b"100644"),
                                                (b"M", b"100644", b"100644"),
@@ -1077,7 +1077,7 @@ class CIChangeScopeControls(unittest.TestCase):
     def test_inventory_workflow_triggers_match_reviewed_leaves_on_all_platforms(self):
         text = (ROOT / INVENTORY).read_text(encoding="utf-8")
         triggers = text.split("on:\n", 1)[1].split("\npermissions:", 1)[0]
-        paths = sorted((*M.INVENTORY_FILES, INVENTORY))
+        paths = sorted((*M.INVENTORY_FILES, M.SHARED_TRANSPORT, INVENTORY))
         for event in ("push", "pull_request"):
             selected = triggers.split("  " + event + ":\n", 1)[1].split("\n  pull_request:", 1)[0]
             filters = re.findall(r"^      - '([^']+)'$", selected, re.MULTILINE)
