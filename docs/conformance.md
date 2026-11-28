@@ -17,11 +17,11 @@ State-value acceptance remains refused.
 
 The SPV's conformance is governed by `zenon-spv-vault/spec/spv-implementation-guide.md` §8 and §10.
 
-For the trust-model framing that wraps these guarantees, see
-[`trust-model.md`](trust-model.md). For the current forward plan toward
-state-value proofs, see [`state-proof-plan.md`](state-proof-plan.md).
-The prior peer-review implementation plan is retained as historical
-context in [`peer-review-plan.md`](peer-review-plan.md).
+The [verification contract](verification-contract.md) defines the native
+guarantees. The [typed-state roadmap](typed-state-roadmap.md) tracks
+experimental v3 qualification and production gates. The
+[original state-proof plan](state-proof-plan.md) and
+[peer review plan](peer-review-plan.md) retain the baseline design.
 
 22 complete research qualification programs can use the explicitly selected
 [target hex recipe](../tools/gen-state-root-vectors/README.md#selected-target-hex-validation).
@@ -322,10 +322,11 @@ Producer-authorization layer (opt-in):
 
 State-value layer:
 
-- [ ] Account balance/state-value proof → not implemented. Current
-      commitment proofs bind account headers under `ContentHash`; they
-      do not prove a balance or arbitrary state value. See
-      [`state-proof-plan.md`](state-proof-plan.md).
+- [ ] Native v1/v2 balance and state-value proofs. Commitment proofs in
+      this scope bind account headers under `ContentHash`.
+- [x] Experimental chain-69 `BatchEntry` query. The selected configured
+      read checked three typed rows against the accepted H126 header root.
+      See the [original run and offline replay](typed-query-evidence-2026-11-27.md).
 
 ## §10 — Implementation checklist
 
@@ -606,22 +607,17 @@ These are *known* and *documented*, not bugs.
    historical testnet corpus do not independently re-derive or authenticate
    the embedded mainnet root.
 
-3. **No state-value proof path against current-protocol go-zenon.**
-   The verifier can prove account-header inclusion under
-   `ContentHash`, but not "address A had token balance X at height
-   H." Per the source-cited audit in
-   [`state-commitment-audit.md`](state-commitment-audit.md), this is
-   a structural property of go-zenon today: `ChangesHash` is a
-   patch hash over a LevelDB batch dump, not an authenticated state
-   root; no Merkle/IAVL/trie exists upstream; the signed
-   `MomentumContent` commits only account-frontier triples
-   `{Address, Height, BlockHash}`.
+3. **State-value limits of the native v1/v2 baseline.**
+   The [source audit](state-commitment-audit.md) scoped the signed
+   `ContentHash` to account-frontier triples `{Address, Height, BlockHash}`.
+   The audited `ChangesHash` binds the LevelDB patch bytes. The native
+   v1/v2 verification contract defines the resulting inclusion guarantees.
 
    The verifier reserves the following surface for forward
    compatibility:
 
    - **`GuaranteeStateValueInclusion`** (= `"STATE_VALUE_INCLUSION"`)
-     — never appears in `Proven` on any shipped build. Locked in
+     — reserved by the native v1/v2 verifier. Its omission is tested
      by `assertLacksGuarantee(..., GuaranteeStateValueInclusion)`
      in every real-ACCEPT-path guarantee test:
      `TestVerifyHeadersAcceptReportsBoundedGuarantees`,
@@ -642,12 +638,10 @@ These are *known* and *documented*, not bugs.
      (subsequent commits) — every `StateCommitmentKind` returns
      `REFUSED / ReasonUnsupportedStateCommitment`.
 
-   **This roadmap is explicitly NOT pursuing the go-zenon protocol
-   change** that would let `VerifyStateValue` ACCEPT. Three distinct
-   tracks (consensus state proof / Sentinel attestation / state
-   indexing) are kept separate at the type level; see
-   [`state-proof-implementation-plan.md`](state-proof-implementation-plan.md)
-   §"Three distinct tracks" for the boundary discipline.
+   The [typed-state roadmap](typed-state-roadmap.md) records the current
+   experimental header and proof path. The reported
+   `EXPERIMENTAL_CONFIGURED_HEADER_MEMBERSHIP` result is scoped to its
+   configured anchor, profile, schedule and pinned query context.
 
 _(Item 4 — resource bounds — was previously listed here.
 Enforcement landed in Branch 2: `Policy.Max*` defaults cap bundle

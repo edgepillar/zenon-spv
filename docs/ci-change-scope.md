@@ -61,6 +61,25 @@ preserves failure fallback while respecting workflow cancellation. A skipped
 job's reported success does not mean its tests ran; inspect its actual job and
 step records before describing qualification.
 
+## Observed workflow cost by change
+
+These main-push examples use the first completed attempt for each listed
+workflow. Elapsed time runs from the earliest workflow creation to the
+last completed job, including queue time. Runner time sums active job
+durations. Archive bytes come from GitHub's artifact catalog.
+
+| Selected change | Elapsed | Runner time | Listed archives and bytes |
+| --- | ---: | ---: | ---: |
+| [Documentation](https://github.com/edgepillar/zenon-spv/actions/runs/46152025175/attempts/1) | 15 s | 13 s | 1 / 3,606 |
+| [Inventory guide](https://github.com/edgepillar/zenon-spv/actions/runs/46184829162/attempts/1) and [portable inventory checks](https://github.com/edgepillar/zenon-spv/actions/runs/46184829169/attempts/1) | 24 s | 58 s | 4 / 12,642 |
+| Replay target manifest [general CI](https://github.com/edgepillar/zenon-spv/actions/runs/46188040493/attempts/1), [export](https://github.com/edgepillar/zenon-spv/actions/runs/46188040478/attempts/1), [transport](https://github.com/edgepillar/zenon-spv/actions/runs/46188040500/attempts/1) and [inventory](https://github.com/edgepillar/zenon-spv/actions/runs/46188040524/attempts/1) | 22 min 11 s | 5,064 s | 49 / 67,652,772 |
+| [Native snapshot header comparison](https://github.com/edgepillar/zenon-spv/actions/runs/46193666614/attempts/1) | 24 min 36 s | 5,113 s | 40 / 60,276,289 |
+
+These are individual hosted observations with unknown cache state. The
+[local fast test target](../README.md#build) uses a separately selected native
+subset. Its cold and warm build-cache measurements are recorded in
+[PR #470](https://github.com/edgepillar/zenon-spv/pull/470).
+
 ## Runtime evidence uploads
 
 An individual artifact upload failure leaves subsequent independent checks and

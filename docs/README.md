@@ -8,6 +8,10 @@ audit history.
 
 - [`native-roadmap.md`](native-roadmap.md) — adopted product milestones and
   separate consensus/state-root research tracks.
+- [`typed-state-roadmap.md`](typed-state-roadmap.md) — experimental typed
+  queries, snapshot preparation and production gates.
+- [`typed-query-readiness.md`](typed-query-readiness.md) — acceptance
+  scope, selected sources and recorded attempts.
 - [`retention-policy.md`](retention-policy.md) — independent K/W settings,
   format compatibility, migration, and bounded history.
 - [`trust-input-lifecycle.md`](trust-input-lifecycle.md) — input provenance,
@@ -119,11 +123,6 @@ audit history.
   schedules.
 - [`resource-bound-measurements.md`](resource-bound-measurements.md) —
   empirical basis for the resource limits now wired into `Policy`.
-- [`state-proof-plan.md`](state-proof-plan.md) — next plan for moving
-  from account-header inclusion toward balance/state-value proofs.
-- [`state-proof-implementation-plan.md`](state-proof-implementation-plan.md)
-  — concrete commit-by-commit roadmap that executes the state-proof
-  plan above as a single PR.
 - [`state-commitment-audit.md`](state-commitment-audit.md) — Phase 0
   audit; source-cited findings on what go-zenon does (and does not)
   authenticate today, and the external dependencies that would be
@@ -134,6 +133,11 @@ audit history.
   `STATE_VALUE_INCLUSION`.
 
 ## Historical review material
+
+- [`state-proof-plan.md`](state-proof-plan.md) — original v1/v2 state
+  commitment investigation and acceptance boundary.
+- [`state-proof-implementation-plan.md`](state-proof-implementation-plan.md)
+  — original envelope and refusal implementation plan.
 
 - [`peer-review.md`](peer-review.md) — original 2026-05 peer-review fix
   list.
