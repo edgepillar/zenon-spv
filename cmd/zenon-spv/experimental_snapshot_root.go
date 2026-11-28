@@ -96,7 +96,7 @@ func runExperimentalSnapshotRoot(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(io.Discard)
 	configPath := fs.String("config", "", "independently selected experimental header configuration")
 	heightText := fs.String("expect-height", "", "independently selected header height")
-	projectionPath := fs.String("projection-report", "", "selected completed S1 projection report")
+	projectionPath := fs.String("projection-report", "", "selected completed or replayed S1 projection report")
 	contextPin, headerPin, projectionPin := new(contextPinFlag), new(contextPinFlag), new(contextPinFlag)
 	fs.Var(contextPin, "expect-header-context", "independently selected experimental header context fingerprint")
 	fs.Var(headerPin, "expect-header-hash", "independently selected header hash")

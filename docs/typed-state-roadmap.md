@@ -437,6 +437,12 @@ and the selected header context, including the depth policy and schedule hash.
 The native comparison reads the report while the projection tool reads the
 ledger stream in one pass.
 
+For incremental snapshots, supply the manifest-backed
+[replay report](../tools/ledger-inventory/README.md) with the same two flags.
+The comparison records the base frontier and the selected plan, patch,
+manifest and output stream pins. Retain those inputs and the independently
+selected report digest to reproduce the replay alongside the header comparison.
+
 The two pinned node revisions share the L1 fold, SMT hash and compute blobs.
 Both use a 20-byte address in that fold. This supports comparison under the
 selected experimental profile and the balance/storage projection. The
