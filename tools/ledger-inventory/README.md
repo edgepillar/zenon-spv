@@ -270,3 +270,12 @@ alone does not authenticate execution. Native verifier source/binary/report,
 independent review and distribution checks remain separate.
 Each job uploads that one small JSON record from its existing test invocation;
 it does not run a second suite or package a dataset for the inventory artifact.
+
+For an eligible inventory-only change, the general CI scope report lists
+`ledger-inventory.yml` under `required_workflows`. Check the corresponding
+inventory job on Linux, macOS and Windows. Each job's
+`ledger-inventory-lane-<platform>` artifact contains one
+`r1-inventory-evidence.json` report with the checkout, workflow attempt,
+source digests and test results. For a full runtime run, the
+`ledger-inventory-<runner>` artifacts in the general workflow contain the
+inventory control records.
