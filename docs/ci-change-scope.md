@@ -97,14 +97,15 @@ files. Regular Markdown may accompany the changes.
 | Directory | Reviewed files | Required workflow |
 | --- | --- | --- |
 | `tools/ledger-transport` | `archive_index.py`, `archive_index_test.py`, `archive_tail.py`, `archive_tail_test.py`, `transport_test.py`, `README.md`, `THIRD_PARTY_NOTICES` | `ledger-transport.yml` |
-| `tools/ledger-transport` | `transport.py` | `ledger-transport.yml` and `ledger-export.yml` |
+| `tools/ledger-transport` | `transport.py` | `ledger-transport.yml`, `ledger-export.yml`, and `ledger-inventory.yml` |
 | `tools/ledger-export` | `inventory_completed_export.py`, `inventory_completed_export_test.py`, `README.md` | `ledger-export.yml` |
 | `tools/ledger-inventory` | `churn.py`, `inventory_test.py`, `README.md` | `ledger-inventory.yml` |
 | `tools/owned-devnet-query` | `engine_test.py`, `images_test.py`, `inputs.py`, `inputs_test.py`, `capture_test.py`, `review.py`, `review_test.py`, `README.md` | `owned-devnet-query.yml` |
 | `tools/owned-devnet-query` | `engine.py`, `node_diagnostics.py`, `node_diagnostics_test.py`, `node_file_logs.py`, `node_file_logs_test.py` | `owned-devnet-query.yml` |
 | `tools/gen-state-root-vectors` | `first-insertion-catchup_test.go.txt`, `first-insertion-cpu_test.go.txt`, `first-insertion-export_test.go.txt`, `qualify_first_insertion.py`, `qualify_first_insertion_test.py` | `first-insertion-catchup.yml` |
 
-The compiled export controls also consume `transport.py`.
+The compiled export controls and the replay target check also consume
+`transport.py`. A reviewed change to that module selects all three workflows.
 The inventory workflow runs the existing Python controls on Linux, macOS and
 Windows. Each platform uploads one source-bound report with the executed test
 names, checkout, tree, workflow attempt and exact dependency bytes. The core
@@ -397,3 +398,15 @@ full runtime route and its native header binding checks.
 | --- | ---: | ---: | --- |
 | Native v3 | 1224 | 125316 | `ef84071adfa6adb4aacf1e00755243723d739a115d7ea0968f88e46b8fc89d8d` |
 | Portable tools | 1202 | 123213 | `827507670c2d7a1f3650a464711d7c0cd1de2b9ffe4330af42ca6233072dd6b2` |
+
+### Replayed target manifest verification
+
+The replay can check the emitted bytes against a selected target manifest.
+The inventory workflow pins the shared transport module used by this check.
+A later eligible transport-module change selects transport, exporter, and
+inventory workflows together. This policy update uses full runtime CI.
+
+| Closure | Entries | Encoded bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| Native v3 | 1224 | 125316 | `31f63c0ffde043f6629186a050906b4d1a3abf8181717ede08ae94ea2ff4ef11` |
+| Portable tools | 1202 | 123213 | `cb79f77b6f9e57e28a7d09d55015b2b023c8b90ad0a9a1a5fadae28066847097` |

@@ -117,9 +117,9 @@ jobs:
                   if shared in names or names & exporter:
                       required['.github/workflows/ledger-export.yml'] = (
                           '8fab1803332f60cac43a20b8940988b19c38b8dd0359f005f605dcc55dcb98fb', 8084)
-                  if names & inventory:
+                  if shared in names or names & inventory:
                       required['.github/workflows/ledger-inventory.yml'] = (
-                          'd3165b0bed13220cb36633e976a4a952cfe0c4709ce800d7d0b78aa69fd7e9ea', 5898)
+                          '8f4ec443f4cd42c5f31d9e2fe3a662db76fc923a095cb3c5b9c8464431e4fb03', 6174)
                   if names & preparation:
                       required['.github/workflows/owned-devnet-query.yml'] = (
                           'cf4ddd4e2c7a5388af336e42e5d47ce43ca112ed2c699731d4b8cd2137977d66', 4453)

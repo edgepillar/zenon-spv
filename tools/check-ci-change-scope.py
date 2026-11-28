@@ -39,7 +39,7 @@ NATIVE_FILES = frozenset("internal/verify/experimental_v3_" + name for name in (
     "retention_test.go"))
 # Every other non-document tree record remains in this reviewed closure,
 # including workflows, research Go sources, Python helpers and fixture data.
-ORACLE_SOURCE_PIN = "ef84071adfa6adb4aacf1e00755243723d739a115d7ea0968f88e46b8fc89d8d"
+ORACLE_SOURCE_PIN = "31f63c0ffde043f6629186a050906b4d1a3abf8181717ede08ae94ea2ff4ef11"
 SHARED_TRANSPORT = "tools/ledger-transport/transport.py"
 TRANSPORT_FILES = frozenset("tools/ledger-transport/" + name for name in (
     "archive_index.py", "archive_index_test.py", "archive_tail.py", "archive_tail_test.py",
@@ -66,8 +66,8 @@ PORTABLE_WORKFLOWS = (
      "ed2edac4230468ec912fa18c1eb377b4006b970eeb052670abc1f57eb9803a24"),
     (".github/workflows/ledger-export.yml", EXPORT_FILES | {SHARED_TRANSPORT}, 8084,
      "8fab1803332f60cac43a20b8940988b19c38b8dd0359f005f605dcc55dcb98fb"),
-    (".github/workflows/ledger-inventory.yml", INVENTORY_FILES, 5898,
-     "d3165b0bed13220cb36633e976a4a952cfe0c4709ce800d7d0b78aa69fd7e9ea"),
+    (".github/workflows/ledger-inventory.yml", INVENTORY_FILES | {SHARED_TRANSPORT}, 6174,
+     "8f4ec443f4cd42c5f31d9e2fe3a662db76fc923a095cb3c5b9c8464431e4fb03"),
     (".github/workflows/owned-devnet-query.yml", PREPARATION_FILES, 4453,
      "cf4ddd4e2c7a5388af336e42e5d47ce43ca112ed2c699731d4b8cd2137977d66"),
     (".github/workflows/first-insertion-catchup.yml",
@@ -76,7 +76,7 @@ PORTABLE_WORKFLOWS = (
 )
 # Keep every remaining non-document dependency, including all workflows.
 # Refresh only after reviewing dependencies and selecting full runtime CI.
-PORTABLE_SOURCE_PIN = "827507670c2d7a1f3650a464711d7c0cd1de2b9ffe4330af42ca6233072dd6b2"
+PORTABLE_SOURCE_PIN = "cb79f77b6f9e57e28a7d09d55015b2b023c8b90ad0a9a1a5fadae28066847097"
 MAX_FILTERED_DIFF_RECORDS = 256
 MAX_TREE_BYTES = 2 << 20
 MAX_TREE_RECORDS = 8192
