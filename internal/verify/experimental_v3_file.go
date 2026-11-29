@@ -3,7 +3,6 @@
 package verify
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -60,7 +59,7 @@ func (f *experimentalV3File) decodeJSON(d *json.Decoder) error {
 // complete stream and its digest before returning any parse outcome.
 func (f *experimentalV3File) readJSON(r io.Reader) (size int64, inputErr, parseErr error) {
 	size, inputErr = readBoundedState(r, MaxExperimentalV3StateBytes, func(input io.Reader) {
-		parseErr = f.decodeJSON(json.NewDecoder(bufio.NewReader(input)))
+		parseErr = f.decodeJSON(json.NewDecoder(input))
 	})
 	return size, inputErr, parseErr
 }
