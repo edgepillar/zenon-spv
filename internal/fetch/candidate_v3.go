@@ -5,14 +5,13 @@ package fetch
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha3"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"strings"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 )

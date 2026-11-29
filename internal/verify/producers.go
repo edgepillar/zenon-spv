@@ -2,6 +2,7 @@ package verify
 
 import (
 	"bytes"
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -9,8 +10,6 @@ import (
 	"io"
 	"os"
 	"time"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 )
@@ -212,25 +211,25 @@ func computeScheduleHash(chainID uint64, coverage []ProducerCoverage, entries []
 	var u8 [8]byte
 
 	binary.BigEndian.PutUint64(u8[:], chainID)
-	d.Write(u8[:])
+	_, _ = d.Write(u8[:])
 
 	binary.BigEndian.PutUint64(u8[:], uint64(len(coverage)))
-	d.Write(u8[:])
+	_, _ = d.Write(u8[:])
 	for _, c := range coverage {
 		binary.BigEndian.PutUint64(u8[:], c.FromHeight)
-		d.Write(u8[:])
+		_, _ = d.Write(u8[:])
 		binary.BigEndian.PutUint64(u8[:], c.ThroughHeight)
-		d.Write(u8[:])
+		_, _ = d.Write(u8[:])
 	}
 
 	binary.BigEndian.PutUint64(u8[:], uint64(len(entries)))
-	d.Write(u8[:])
+	_, _ = d.Write(u8[:])
 	for _, e := range entries {
 		binary.BigEndian.PutUint64(u8[:], e.Height)
-		d.Write(u8[:])
+		_, _ = d.Write(u8[:])
 		binary.BigEndian.PutUint64(u8[:], e.TimestampUnix)
-		d.Write(u8[:])
-		d.Write(e.ProducingAddr[:])
+		_, _ = d.Write(u8[:])
+		_, _ = d.Write(e.ProducingAddr[:])
 	}
 
 	var out chain.Hash

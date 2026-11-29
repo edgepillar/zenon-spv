@@ -4,12 +4,12 @@ package proof
 
 import (
 	"bytes"
+	"crypto/sha3"
 	"encoding/binary"
 	"errors"
 	"math/bits"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
-	"golang.org/x/crypto/sha3"
 )
 
 const (

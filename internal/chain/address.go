@@ -1,10 +1,9 @@
 package chain
 
 import (
+	"crypto/sha3"
 	"encoding/hex"
 	"errors"
-
-	"golang.org/x/crypto/sha3"
 )
 
 // AddressSize is the canonical Zenon address byte length, matching

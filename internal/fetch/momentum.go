@@ -2,11 +2,10 @@ package fetch
 
 import (
 	"context"
+	"crypto/sha3"
 	"encoding/hex"
 	"errors"
 	"fmt"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 )
@@ -249,7 +248,7 @@ func contentHashOf(content []rpcAccountHdr) (chain.Hash, error) {
 
 func sha3sum(b []byte) chain.Hash {
 	d := sha3.New256()
-	d.Write(b)
+	_, _ = d.Write(b)
 	var out chain.Hash
 	copy(out[:], d.Sum(nil))
 	return out

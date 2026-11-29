@@ -1,11 +1,10 @@
 package fetch
 
 import (
+	"crypto/sha3"
 	"encoding/base64"
 	"io"
 	"strings"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 )

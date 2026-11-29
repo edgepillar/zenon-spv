@@ -2,6 +2,7 @@ package conformance_test
 
 import (
 	"crypto/sha256"
+	"crypto/sha3"
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
@@ -9,8 +10,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 	"github.com/0x3639/zenon-spv/internal/fetch"

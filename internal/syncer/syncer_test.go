@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -13,8 +14,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 	"github.com/0x3639/zenon-spv/internal/fetch"
@@ -109,7 +108,7 @@ func chainFixtureRPC(t *testing.T, n int) (verify.GenesisTrustRoot, []chain.Head
 
 func sha3sumLocal(b []byte) chain.Hash {
 	d := sha3.New256()
-	d.Write(b)
+	_, _ = d.Write(b)
 	var out chain.Hash
 	copy(out[:], d.Sum(nil))
 	return out

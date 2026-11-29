@@ -3,9 +3,8 @@ package chain
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha3"
 	"slices"
-
-	"golang.org/x/crypto/sha3"
 )
 
 // MomentumContentHash mirrors go-zenon's MomentumContent.Hash —
@@ -62,7 +61,7 @@ func MomentumContentHash(headers []AccountHeader) Hash {
 			index = order[i]
 		}
 		headers[index].putBytes(&row)
-		d.Write(row[:])
+		_, _ = d.Write(row[:])
 	}
 	var out Hash
 	copy(out[:], d.Sum(nil))

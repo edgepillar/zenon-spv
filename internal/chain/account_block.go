@@ -1,12 +1,11 @@
 package chain
 
 import (
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"math/big"
-
-	"golang.org/x/crypto/sha3"
 )
 
 // Block-type constants mirror reference/go-zenon/chain/nom/account_block.go:18-26.

@@ -5,13 +5,12 @@ package chain
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha3"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-
-	"golang.org/x/crypto/sha3"
 )
 
 // CandidateMomentumVersion3 identifies the selected research layout. It does
