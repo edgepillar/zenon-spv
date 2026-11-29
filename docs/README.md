@@ -10,6 +10,7 @@ audit history.
   separate consensus/state-root research tracks.
 - [`typed-state-roadmap.md`](typed-state-roadmap.md) — experimental typed
   queries, snapshot preparation and production gates.
+- [`STATUS.md`](STATUS.md) — scoped native and Zeno delivery results and open gates.
 - [`typed-query-readiness.md`](typed-query-readiness.md) — acceptance
   scope, selected sources and recorded attempts.
 - [`retention-policy.md`](retention-policy.md) — independent K/W settings,
