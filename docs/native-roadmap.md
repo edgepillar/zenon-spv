@@ -53,27 +53,20 @@ authenticated distribution remain distinct requirements.
 
 ## Current delivery order
 
-The [current D0-D6 plan](typed-state-roadmap.md) is the planning baseline.
+The [typed-state delivery plan](typed-state-roadmap.md) defines the acceptance
+gates and historical M0-M5 mapping. The [readiness ledger](typed-query-readiness.md)
+binds completed evidence to the original source and trust scope.
 Track delivery in [#293](https://github.com/edgepillar/zenon-spv/issues/293).
-Historical M0-M5 records below and in the research appendix retain their original
-sources and outcomes; the plan includes an explicit milestone mapping.
-The [dated readiness ledger](typed-query-readiness.md) maps implemented
-controls, C01-C15 and G0-G7 to the actual remaining exits. Preparation, source
-qualification and actual selected-network acceptance retain separate states.
 
 | Delivery | Current state and required exit |
 | --- | --- |
-| D0: one query/source contract | Planned. Select network, genesis, anchor, producer schedule, Settlement/domain/batch identity, source/profile pins, trust and limits independently of gateway replies. |
-| D1: conformance and devnet profile | Planned, reusing existing primitives. Qualify all 18 vector cases' root/proof/path/applier obligations, canonical encoding, limits and the actual v1-genesis to first-incoming-v3 boundary. |
-| D2: owned accepted-v3 headers | Planned after D1. Connect bounded RPC, hash/signature/producer checks, immutable state, context and persistence under the selected experimental profile; preserve v1/v2 compatibility. |
-| D3: first typed BatchEntry | Planned after D2. Header-derived StateRoot, local typed key, bounded proof, exact ABI and one actual consumer must complete together. A provider root or experimental flag cannot create acceptance authority. |
-| D4: selected L2 reads | After D3 and actual demand. Add one state path, then receipt/outbox paths with separate identity, temporal and availability controls. |
-| D5: functional host integration | After D3. Run the chosen Go/CLI consumer; browser or WASI needs its actual host, not compilation alone. |
-| D6: scoped reviewed distribution | Open, scope-dependent. Native inclusion, experimental devnet preview and production state proofs have separate prerequisites; no fixed release date. |
-
-These delivery states describe acceptance exits. The readiness ledger records
-the later D0-D3 implementation and qualification; none of the rows claims that
-the selected real experiment has already completed.
+| D0, one query and source contract | The selected owned chain-69 run bound domain 1, batch 0, its exact source and contract, H2 anchor, and finite schedule. The intended-network selection remains open. |
+| D1, conformance and devnet profile | The selected fixture observed v1 H1/H2 and v3 H3, with the captured H3–H127 range checked under configured authorization. Supported mixed-version profiles and general node recovery await separate review. |
+| D2, owned accepted-v3 headers | The owned run accepted the captured range and selected header-derived StateRoot. Trusted local checkpoint persistence has its own path and provenance requirements. |
+| D3, first typed BatchEntry | The [28 November owned query](typed-query-evidence-2026-11-27.md#successful-owned-batchentry-query-on-28-november) completed at H126. The CLI verified all three present rows at one root and matched 17 stored gateway fields. |
+| D4, selected L2 reads | The staged [read-only implementation](https://github.com/edgepillar/zenon-spv/pull/464) verified a scoped absence under the retained empty L2 commitment. The first positive vault read needs a selected deployment, account, asset and proof for a post-deposit batch committed by accepted L1 evidence. Receipt and outbox results require their own contracts. |
+| D5, functional host integration | The existing native CLI consumed the selected owned query. Browser and WASI require execution on the selected host if pursued. |
+| D6, scoped reviewed distribution | Independent acceptance and authenticated delivery remain open for each proposed candidate. Native inclusion, experimental devnet preview and production state proofs have separate prerequisites. |
 
 Native M1 inclusion and its historical/read-only x402 adapter (X1) do not depend
 on D3 or Zeno activation. A second operator is not a prerequisite for an explicitly
@@ -207,6 +200,13 @@ Use the existing [block observer](block-observer.md) and
 checks exact targets, context/tip, required guarantees and allowed trust.
 The [outer reader](observer-report-consumer.md) additionally checks the actual
 observer completion through its protected report channel.
+
+The [archived native CLI replay](native-archived-cli-replay.md) records five
+preselected v2 testnet targets and the actual wrong-target refusal using the
+exact runtime binaries. The private macOS installation rehearsal covers the
+same historical inputs. Independent consumer selection, authenticated trust
+inputs, Linux and Windows target-host execution and reviewed distribution
+remain open.
 
 The ordinary observer also routes Linux/macOS interrupt and termination
 signals through cancellation, joined child completion and private staging
