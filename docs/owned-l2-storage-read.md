@@ -89,6 +89,13 @@ path has the same experimental trust assumptions and performs zero RPC
 requests. [Three-row CLI contract](experimental-batch-context-query.md)
 [Gateway proof response](https://github.com/Zeno-L2/zeno-executor/blob/a14bf0e08dad8eabeb1a0e0add9bbaf1e2adac9f/internal/gateway/api.go#L517-L532)
 
+To reuse an exported trusted checkpoint, also supply `--trusted-state`
+and the independently selected `--expect-state-sha256`. Keep both context
+pins and the selected query height and tip. The bundle can carry the three
+L1 witnesses with an empty `momentums` array when the checkpoint already
+covers the selected range. The checkpoint requires trusted local provenance.
+[Checkpoint export and resume](experimental-checkpoint-export.md)
+
 The native replay used the original chain-69 L1 rows from attempt 1 and a
 locally derived canonical L2 proof for the proven empty commitment. It
 reproduced the original three-row result with all 17 gateway fields

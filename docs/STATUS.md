@@ -1,9 +1,8 @@
 # Status
 
-**Evidence cut: 28 November 2026.** Main
-[`76b25d7`](https://github.com/edgepillar/zenon-spv/commit/76b25d7d547ea98a2c42ca1c6509f2758d25e53b)
-includes [PR #450](https://github.com/edgepillar/zenon-spv/pull/450).
-The selected owned experiment ran at `c64f545`. Its Linux consumer and
+The selected owned experiment ran on 28 November 2026 at `c64f545`.
+[PR #450](https://github.com/edgepillar/zenon-spv/pull/450) records that result.
+Its Linux consumer and
 parent oracle use the separately qualified source `58e03fa`. The frozen
 native review candidate remains `6ecc231`. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
@@ -23,7 +22,7 @@ native review candidate remains `6ecc231`. [Source and evidence details](typed-q
 | Active track | Next action |
 | --- | --- |
 | Zeno read-only | Select one post-deposit vault balance and obtain its bounded proof for the exact batch already bound on L1, or obtain the accepted L1 batch evidence alongside that proof. |
-| Native v1/v2 | Retain the native CLI as the first candidate interface. Select one historical inclusion query with an independent expected account-block identity, trust inputs and a named consumer. [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
+| Native v1/v2 | The native CLI replay matched five preselected v2 testnet targets. Choose the next account-block identity, trust inputs and named consumer independently for acceptance. [Historical replay](native-archived-cli-replay.md) · [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
 
 ## Retained reference-gas renewal attempts
 
