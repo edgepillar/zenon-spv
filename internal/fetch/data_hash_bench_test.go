@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Isolate data-preimage decode and hashing, excluding JSON/RPC conversion and

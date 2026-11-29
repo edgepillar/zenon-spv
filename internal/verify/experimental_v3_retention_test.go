@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 func experimentalV3RetentionInputs(t testing.TB, retain, batch uint32) experimentalV3Fixture {

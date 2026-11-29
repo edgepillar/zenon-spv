@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/fetch"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 const l2StorageTestPath = "60b8073d7cee456c7eb5e738b72fc6c84227560337ee22a52ff7136bd6588789"

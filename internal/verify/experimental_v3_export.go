@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 const experimentalV3ExportSource = "exported experimental checkpoint"

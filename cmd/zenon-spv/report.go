@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/statelock"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/statelock"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 // verificationReport is a local diagnostic, not a signed proof receipt. Keep

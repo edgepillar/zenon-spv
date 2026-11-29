@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Exact helper body from de6f10b083fe1b692c082b5d5a75b2c8fea3e445, with

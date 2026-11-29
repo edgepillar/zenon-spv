@@ -10,7 +10,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 const syntheticAnchorHash = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"

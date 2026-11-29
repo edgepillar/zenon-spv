@@ -7,7 +7,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 var errExperimentalV3Opaque = errors.New("use experimental v3 Save or LoadTrustedExperimentalV3State instead of encoding an owned handle")

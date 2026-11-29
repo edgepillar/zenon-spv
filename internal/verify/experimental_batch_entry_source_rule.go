@@ -7,7 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 // ExperimentalBatchEntrySourceRule selects a bounded subset of the phase1

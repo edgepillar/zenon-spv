@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
 )
 
 type collectionCLITransport func(*http.Request) (*http.Response, error)

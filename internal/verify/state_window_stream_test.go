@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Frozen whole-window decoder from 8ada23c4614de8d2770958304076d1ff834d9c1a.

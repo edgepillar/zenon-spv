@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"unicode/utf8"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 // MaxCandidateBatchBundleBytes caps the complete experimental provider document.

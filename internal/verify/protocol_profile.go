@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // ProtocolProfile is an operator-attested activation policy bound to an exact

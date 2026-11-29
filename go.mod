@@ -1,4 +1,4 @@
-module github.com/0x3639/zenon-spv
+module github.com/edgepillar/zenon-spv
 
 go 1.25.0
 

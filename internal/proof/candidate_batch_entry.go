@@ -6,7 +6,7 @@ import (
 	"crypto/sha3"
 	"encoding/binary"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // CandidateSettlementBatchEntryKey derives the selected node's 35-byte L1

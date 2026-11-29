@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/fetch"
-	"github.com/0x3639/zenon-spv/internal/statelock"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/statelock"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 func TestRunStateCountBoundStopsBeforeRPCOrPersistence(t *testing.T) {

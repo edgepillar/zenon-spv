@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/statelock"
+	"github.com/edgepillar/zenon-spv/internal/statelock"
 )
 
 func TestCLIStateWriterLockAndReadOnlyQueries(t *testing.T) {

@@ -81,13 +81,13 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/0x3639/zenon-spv/internal/buildinfo"
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/fetch"
-	"github.com/0x3639/zenon-spv/internal/proof"
-	"github.com/0x3639/zenon-spv/internal/statelock"
-	"github.com/0x3639/zenon-spv/internal/syncer"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/buildinfo"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/statelock"
+	"github.com/edgepillar/zenon-spv/internal/syncer"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 const usage = `zenon-spv — resource-bounded Zenon SPV verifier
@@ -358,16 +358,9 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 		return verifierContext{}, 70
 	}
 	out.stage = "bundle"
-	bundle, err := proof.LoadHeaderBundleWithLimits(bundlePath, policy.MaxBundleBytes, proof.DecodeLimits{
-		MaxHeaders: policy.MaxHeaders, MaxCommitments: policy.MaxCommitments,
-		MaxSegments: policy.MaxSegments, MaxStateValueProofs: policy.MaxStateValueProofs,
-		MaxFlatEvidenceMembers: policy.MaxFlatEvidenceMembers, MaxTotalFlatEvidenceMembers: policy.MaxTotalFlatEvidenceMembers,
-		MaxSegmentBlocks: policy.MaxSegmentBlocks, MaxTotalSegmentBlocks: policy.MaxTotalSegmentBlocks,
-		MaxAccountAmountBytes: proof.DefaultMaxAccountAmountBytes,
-		MaxStateProofNodes:    policy.MaxStateProofNodes, MaxStateProofBytes: policy.MaxStateProofBytes,
-	})
+	bundle, err := proof.LoadHeaderBundleWithLimits(bundlePath, policy.MaxBundleBytes, policy.BundleDecodeLimits())
 	if err != nil {
-		if reason, oversized := bundleLoadLimitReason(err); oversized {
+		if reason, oversized := verify.BundleLoadLimitReason(err); oversized {
 			// REFUSED, not REJECT: too-big is a guardrail breach,
 			// not proof of badness. Exit code 2 per the documented
 			// matrix.
@@ -489,35 +482,6 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 		retainedOnly: *retainedOnly,
 		output:       out,
 	}, 0
-}
-
-func bundleLoadLimitReason(err error) (verify.ReasonCode, bool) {
-	if errors.Is(err, proof.ErrBundleTooLarge) {
-		return verify.ReasonOversizedBundle, true
-	}
-	var size *proof.BundleByteLimitError
-	if errors.As(err, &size) {
-		switch size.Field {
-		case "state_value_proofs.proof_nodes":
-			return verify.ReasonOversizedStateProof, true
-		case "segments.blocks.amount":
-			return verify.ReasonOversizedSegment, true
-		}
-	}
-	var count *proof.BundleCountLimitError
-	if errors.As(err, &count) {
-		switch count.Field {
-		case "headers":
-			return verify.ReasonOversizedHeaders, true
-		case "commitments", "commitments.flat.sorted_headers", "total_flat_evidence_members":
-			return verify.ReasonOversizedEvidence, true
-		case "segments", "segments.blocks", "total_segment_blocks":
-			return verify.ReasonOversizedSegment, true
-		case "state_value_proofs", "state_value_proofs.proof_nodes":
-			return verify.ReasonOversizedStateProof, true
-		}
-	}
-	return verify.ReasonOK, false
 }
 
 // preflightBundleBounds enforces per-bundle resource caps before evaluation.

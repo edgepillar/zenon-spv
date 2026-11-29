@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/buildinfo"
+	"github.com/edgepillar/zenon-spv/internal/buildinfo"
 )
 
 func sampleCandidate(t *testing.T) (string, pilotReport) {

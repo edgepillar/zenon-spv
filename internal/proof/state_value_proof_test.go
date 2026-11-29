@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // bannedStateCommitmentKinds returns the forbidden wire strings and
@@ -119,9 +119,9 @@ func sampleStateValueProof() StateValueProof {
 		Key: []byte{
 			// global key form per docs/state-commitment-audit.md §Q4:
 			// accountStorePrefix || address || balanceKeyPrefix || zts
-			0x03,                                                                   // accountStorePrefix
+			0x03,                                                          // accountStorePrefix
 			0xAA, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // address (20b)
-			0x03, // balanceKeyPrefix
+			0x03,                               // balanceKeyPrefix
 			'z', 'n', 'n', 0, 0, 0, 0, 0, 0, 0, // tokenStandard (10b)
 		},
 		ClaimedValue:   []byte{0x01, 0xF4}, // 500 big-endian

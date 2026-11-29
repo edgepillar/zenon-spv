@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "anchor": {
+    "chain_id": 99,
+    "height": 5000,
+    "header_hash": "a3666be365c3c14efa2adc6631c73a0321e31517f380847a0d4c54f01989abaa"
+  },
+  "v2_from_height": 5009,
+  "valid_through": 5019,
+  "source": "Offline delayed inclusion fixture"
+}

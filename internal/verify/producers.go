@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // ProducerDecision is the tri-state result of producer authorization.
@@ -345,6 +345,15 @@ func decodeProducerSchedule(r io.Reader, maxBytes int64) (*ProducerSchedule, err
 	}
 	if int64(len(b)) > maxBytes {
 		return nil, fmt.Errorf("%w: file exceeds %d bytes", ErrProducerScheduleTooLarge, maxBytes)
+	}
+	return DecodeProducerScheduleJSON(b)
+}
+
+// DecodeProducerScheduleJSON validates bounded schedule bytes supplied by a
+// caller. The schedule's provenance remains an independent trust input.
+func DecodeProducerScheduleJSON(b []byte) (*ProducerSchedule, error) {
+	if len(b) > MaxProducerScheduleFileBytes {
+		return nil, fmt.Errorf("%w: input exceeds %d bytes", ErrProducerScheduleTooLarge, MaxProducerScheduleFileBytes)
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	var s ProducerSchedule

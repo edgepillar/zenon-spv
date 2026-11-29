@@ -1,6 +1,6 @@
 package verify
 
-import "github.com/0x3639/zenon-spv/internal/chain"
+import "github.com/edgepillar/zenon-spv/internal/chain"
 
 // RetainedSummary describes the effective window under the handle's captured
 // policy. It does not authenticate file provenance, recover evicted ancestry,

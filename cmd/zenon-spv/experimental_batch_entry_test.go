@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/fetch"
-	"github.com/0x3639/zenon-spv/internal/proof"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 const experimentalCLIHeaderPin = "1f6961594b3e8950a1dad80f0a1e26b491e743e0a8f527e91802698b5084bdd2"

@@ -6,7 +6,7 @@ import (
 	"crypto/sha3"
 	"encoding/binary"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // CandidateSettlementDomainRecordKey derives the selected node's full 27-byte

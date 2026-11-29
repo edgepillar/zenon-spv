@@ -3,7 +3,7 @@ package verify
 import (
 	"fmt"
 
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 // VerifyStateValue validates a StateValueProof against a verified

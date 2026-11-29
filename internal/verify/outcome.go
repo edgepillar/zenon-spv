@@ -1,6 +1,10 @@
 package verify
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/edgepillar/zenon-spv/internal/chain"
+)
 
 // Outcome is the tri-state verifier result per
 // zenon-spv-vault/spec/spv-implementation-guide.md §4.1.
@@ -220,6 +224,13 @@ type Result struct {
 	// retained-window assumptions, or schedule assumptions used by this
 	// verifier path.
 	TrustAssumptions []TrustAssumption
+
+	commitment chain.HashHeight
+}
+
+// Commitment identifies the retained header used to accept this inclusion.
+func (r Result) Commitment() (chain.HashHeight, bool) {
+	return r.commitment, r.Outcome == OutcomeAccept && r.commitment.Height != 0
 }
 
 // String renders a single-line diagnostic suitable for CLI output and

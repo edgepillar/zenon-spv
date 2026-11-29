@@ -1,0 +1,324 @@
+/*
+Package spv verifies native Zenon v1/v2 headers and account-block inclusion
+offline. It operates under caller-selected anchor, profile, producer schedule,
+and retention assumptions. It establishes bounded inclusion claims about the
+accepted suffix. Canonicality, consensus finality, and state values remain
+outside those claims.
+*/
+package spv
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/verify"
+)
+
+// HeaderBundle contains a version 1 JSON bundle. Use separate header and proof
+// bundles. Keep the bytes stable until the call returns.
+type HeaderBundle []byte
+
+// GenesisTrustRoot identifies an independently selected starting momentum.
+type GenesisTrustRoot struct {
+	ChainID    uint64
+	Height     uint64
+	HeaderHash [32]byte
+}
+
+// Policy sets required successor depth W and retained capacity K. A zero W
+// selects six successors. Zero RetainHeaders selects W+1. Explicit K requires
+// W < K <= 4096. Native default bundle resource limits always apply.
+type Policy struct {
+	W             uint64
+	RetainHeaders int
+}
+
+// VerifyOptions carries caller-selected verification settings. The profile
+// and schedule use the native CLI JSON formats. An empty profile selects v1.
+// A supplied schedule makes producer-slot authorization required. The
+// optional ExpectedContext pins these settings and is required for resume.
+// Inputs must remain stable during construction and may be reused afterward.
+type VerifyOptions struct {
+	Policy               Policy
+	ProtocolProfileJSON  []byte
+	ProducerScheduleJSON []byte
+	ExpectedContext      *[32]byte
+}
+
+// Outcome is the verifier's tri-state decision. An empty Outcome has no result.
+type Outcome string
+
+const (
+	// OutcomeAccept establishes only the guarantees in the result.
+	OutcomeAccept Outcome = "ACCEPT"
+	// OutcomeReject reports contradictory or invalid verification evidence.
+	OutcomeReject Outcome = "REJECT"
+	// OutcomeRefused reports unavailable, unsupported, or oversized evidence.
+	OutcomeRefused Outcome = "REFUSED"
+)
+
+// Guarantee names a claim in the verifier's bounded guarantee vocabulary.
+type Guarantee string
+
+// TrustAssumption names an external input or condition the result relies on.
+type TrustAssumption string
+
+// Result carries a decision, native reason code and diagnostic details.
+// FailedAt is the verifier's input index or -1 when there is no index.
+// For batches and segments, Items are in input order and the top-level
+// decision is the worst outcome (REJECT, REFUSED, ACCEPT). Proof claims
+// and identities are on the individual items. HasTarget marks an accepted
+// inclusion and identifies the exact account block and committing momentum.
+type Result struct {
+	Outcome          Outcome
+	Reason           string
+	Message          string
+	FailedAt         int
+	Proven           []Guarantee
+	NotProven        []Guarantee
+	TrustAssumptions []TrustAssumption
+	Items            []Result
+
+	HasTarget      bool
+	TargetAddress  [20]byte
+	TargetHeight   uint64
+	TargetHash     [32]byte
+	MomentumHeight uint64
+	MomentumHash   [32]byte
+}
+
+// VerifiedState is an immutable verified window. Copies can be used
+// concurrently. The zero value cannot provide evidence.
+type VerifiedState struct {
+	state  verify.VerifiedState
+	anchor GenesisTrustRoot
+}
+
+// NewVerifiedState constructs an empty window. Supply headers with Extend.
+func NewVerifiedState(anchor GenesisTrustRoot, opts VerifyOptions) (VerifiedState, error) {
+	native, err := nativeOptions(opts)
+	if err != nil {
+		return VerifiedState{}, err
+	}
+	state, err := verify.NewVerifiedState(nativeAnchor(anchor), native)
+	if err != nil {
+		return VerifiedState{}, err
+	}
+	if opts.ExpectedContext != nil {
+		if err := state.RequireContextFingerprint(*opts.ExpectedContext); err != nil {
+			return VerifiedState{}, err
+		}
+	}
+	return VerifiedState{state: state, anchor: anchor}, nil
+}
+
+// LoadTrustedState opens an existing trusted local checkpoint. ExpectedContext
+// must be selected independently of the checkpoint. It pins the verification
+// settings. The caller supplies trust in the file and its evicted ancestry.
+func LoadTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions) (VerifiedState, error) {
+	if opts.ExpectedContext == nil || *opts.ExpectedContext == [32]byte{} {
+		return VerifiedState{}, errors.New("trusted state requires an independently selected context fingerprint")
+	}
+	native, err := nativeOptions(opts)
+	if err != nil {
+		return VerifiedState{}, err
+	}
+	state, err := verify.LoadPinnedTrustedState(path, nativeAnchor(anchor), native, *opts.ExpectedContext)
+	if err != nil {
+		return VerifiedState{}, err
+	}
+	return VerifiedState{state: state, anchor: anchor}, nil
+}
+
+// Extend verifies a header-only bundle. It returns the original state unless
+// the whole extension is accepted. Malformed input returns a Go error.
+func (s VerifiedState) Extend(headers HeaderBundle) (Result, VerifiedState, error) {
+	bundle, result, err := s.decodeBundle(headers, true)
+	if err != nil || result.Outcome != "" {
+		return result, s, err
+	}
+	r, next := s.state.Extend(bundle.Headers)
+	return publicResult(r), VerifiedState{state: next, anchor: s.anchor}, nil
+}
+
+// VerifyCommitment checks the indexed commitment in a proof-only bundle.
+func (s VerifiedState) VerifyCommitment(proofs HeaderBundle, index int) (Result, error) {
+	bundle, result, err := s.decodeBundle(proofs, false)
+	if err != nil || result.Outcome != "" {
+		return result, err
+	}
+	if index < 0 || index >= len(bundle.Commitments) {
+		return decision(OutcomeRefused, verify.ReasonMissingEvidence, "commitment index outside bundle"), nil
+	}
+	evidence := bundle.Commitments[index]
+	return inclusionResult(s.state.VerifyCommitment(evidence), evidence.Target), nil
+}
+
+// VerifyCommitments checks all commitments in a proof-only bundle.
+func (s VerifiedState) VerifyCommitments(proofs HeaderBundle) (Result, error) {
+	bundle, result, err := s.decodeBundle(proofs, false)
+	if err != nil || result.Outcome != "" {
+		return result, err
+	}
+	if len(bundle.Commitments) == 0 {
+		return decision(OutcomeRefused, verify.ReasonMissingEvidence, "bundle carries no commitments"), nil
+	}
+	rows := s.state.VerifyCommitments(bundle.Commitments)
+	items := make([]Result, len(rows))
+	for i, row := range rows {
+		items[i] = inclusionResult(row, bundle.Commitments[i].Target)
+	}
+	return aggregate(items), nil
+}
+
+// VerifySegment checks the indexed account segment and its commitment
+// candidates in a proof-only bundle. Each accepted block identifies the
+// committing momentum selected by verification.
+func (s VerifiedState) VerifySegment(proofs HeaderBundle, index int) (Result, error) {
+	bundle, result, err := s.decodeBundle(proofs, false)
+	if err != nil || result.Outcome != "" {
+		return result, err
+	}
+	if index < 0 || index >= len(bundle.Segments) {
+		return decision(OutcomeRefused, verify.ReasonMissingEvidence, "segment index outside bundle"), nil
+	}
+	segment := bundle.Segments[index]
+	rows := s.state.VerifySegment(segment, bundle.Commitments).Blocks
+	if len(segment.Blocks) == 0 {
+		return publicResult(rows[0]), nil
+	}
+	items := make([]Result, len(rows))
+	for i, row := range rows {
+		block := segment.Blocks[i]
+		items[i] = inclusionResult(row, chain.AccountHeader{Address: block.Address, Height: block.Height, Hash: block.BlockHash})
+	}
+	return aggregate(items), nil
+}
+
+// Save atomically replaces the given local checkpoint. The caller coordinates
+// exclusive writes to the path and protects the resulting file's provenance.
+func (s VerifiedState) Save(path string) error {
+	return s.state.Save(path)
+}
+
+// Tip returns the newest retained height and hash, when present.
+func (s VerifiedState) Tip() (height uint64, hash [32]byte, ok bool) {
+	h, ok := s.state.Tip()
+	return h.Height, h.HeaderHash, ok
+}
+
+// HeaderAtHeight returns the hash of a retained header, when present.
+func (s VerifiedState) HeaderAtHeight(height uint64) (hash [32]byte, ok bool) {
+	h, ok := s.state.HeaderAtHeight(height)
+	return h.HeaderHash, ok
+}
+
+func nativeAnchor(anchor GenesisTrustRoot) verify.GenesisTrustRoot {
+	return verify.GenesisTrustRoot{ChainID: anchor.ChainID, Height: anchor.Height, HeaderHash: anchor.HeaderHash}
+}
+
+func nativeOptions(opts VerifyOptions) (verify.VerifyOptions, error) {
+	policy := verify.DefaultPolicy()
+	if opts.Policy.W != 0 {
+		policy.W = opts.Policy.W
+	}
+	policy.RetainHeaders = opts.Policy.RetainHeaders
+	if len(opts.ProtocolProfileJSON) > 0 {
+		if len(opts.ProtocolProfileJSON) > verify.MaxProtocolProfileBytes {
+			return verify.VerifyOptions{}, errors.New("protocol profile exceeds 16 KiB")
+		}
+		var profile verify.ProtocolProfile
+		if err := json.Unmarshal(opts.ProtocolProfileJSON, &profile); err != nil {
+			return verify.VerifyOptions{}, fmt.Errorf("protocol profile: %w", err)
+		}
+		policy.ProtocolProfile = &profile
+	}
+	native := verify.VerifyOptions{Policy: policy}
+	if len(opts.ProducerScheduleJSON) > 0 {
+		schedule, err := verify.DecodeProducerScheduleJSON(opts.ProducerScheduleJSON)
+		if err != nil {
+			return verify.VerifyOptions{}, err
+		}
+		native.ProducerAuth = verify.ProducerAuthOptions{
+			Mode: verify.ProducerAuthRequired, Authorizer: verify.NewScheduleAuthorizer(schedule),
+		}
+	}
+	return native, nil
+}
+
+func (s VerifiedState) decodeBundle(data HeaderBundle, headersOnly bool) (proof.HeaderBundle, Result, error) {
+	if s.anchor.Height == 0 {
+		return proof.HeaderBundle{}, decision(OutcomeRefused, verify.ReasonUninitializedState, "verified state is not initialized"), nil
+	}
+	policy := verify.DefaultPolicy()
+	bundle, err := proof.UnmarshalHeaderBundleJSONWithLimits(data, policy.MaxBundleBytes, policy.BundleDecodeLimits())
+	if err != nil {
+		if reason, limited := verify.BundleLoadLimitReason(err); limited {
+			return proof.HeaderBundle{}, decision(OutcomeRefused, reason, err.Error()), nil
+		}
+		return proof.HeaderBundle{}, Result{}, err
+	}
+	switch {
+	case bundle.ChainID != s.anchor.ChainID:
+		return proof.HeaderBundle{}, decision(OutcomeReject, verify.ReasonChainIDMismatch, "bundle chain ID differs from the anchor"), nil
+	case bundle.ClaimedGenesis != s.anchor.HeaderHash:
+		return proof.HeaderBundle{}, decision(OutcomeReject, verify.ReasonGenesisMismatch, "bundle claims a different anchor"), nil
+	case headersOnly && (len(bundle.Commitments) != 0 || len(bundle.Segments) != 0 || len(bundle.StateValueProofs) != 0):
+		return proof.HeaderBundle{}, Result{}, errors.New("extend requires a header-only bundle")
+	case !headersOnly && len(bundle.Headers) != 0:
+		return proof.HeaderBundle{}, Result{}, errors.New("verification requires a proof-only bundle")
+	case len(bundle.StateValueProofs) != 0:
+		return proof.HeaderBundle{}, decision(OutcomeRefused, verify.ReasonUnsupportedStateCommitment, "native inclusion has no state-value verifier"), nil
+	}
+	return bundle, Result{}, nil
+}
+
+func decision(outcome Outcome, reason verify.ReasonCode, message string) Result {
+	return Result{Outcome: outcome, Reason: reason.String(), Message: message, FailedAt: -1}
+}
+
+func publicResult(r verify.Result) Result {
+	return Result{
+		Outcome: Outcome(r.Outcome.String()), Reason: r.Reason.String(), Message: r.Message, FailedAt: r.FailedAt,
+		Proven: copyLabels[Guarantee](r.Proven), NotProven: copyLabels[Guarantee](r.NotProven),
+		TrustAssumptions: copyLabels[TrustAssumption](r.TrustAssumptions),
+	}
+}
+
+func copyLabels[To, From ~string](labels []From) []To {
+	if len(labels) == 0 {
+		return nil
+	}
+	out := make([]To, len(labels))
+	for i, label := range labels {
+		out[i] = To(label)
+	}
+	return out
+}
+
+func inclusionResult(r verify.Result, target chain.AccountHeader) Result {
+	result := publicResult(r)
+	if momentum, ok := r.Commitment(); ok {
+		result.HasTarget = true
+		result.TargetAddress, result.TargetHeight, result.TargetHash = target.Address, target.Height, target.Hash
+		result.MomentumHeight, result.MomentumHash = momentum.Height, momentum.Hash
+	}
+	return result
+}
+
+func aggregate(items []Result) Result {
+	result := decision(OutcomeAccept, verify.ReasonOK, "")
+	for _, item := range items {
+		if item.Outcome == OutcomeReject || (item.Outcome == OutcomeRefused && result.Outcome == OutcomeAccept) {
+			result.Outcome, result.Reason, result.Message, result.FailedAt = item.Outcome, item.Reason, item.Message, item.FailedAt
+			if item.Outcome == OutcomeReject {
+				break
+			}
+		}
+	}
+	result.Items = items
+	return result
+}

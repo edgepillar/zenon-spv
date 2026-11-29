@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/0x3639/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
 )
 
 type collectionConfiguration struct {

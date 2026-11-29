@@ -51,7 +51,7 @@ def source_bytes(report, requirements=None):
                            if commands else "nil")
         rows.append("{" + ",".join(json.dumps(case[key]) for key in ("id", "package", "test"))
                     + "," + command_literal + "},\n")
-    tail = ('}\nconst modulePath = "github.com/0x3639/zenon-spv"\n'
+    tail = ('}\nconst modulePath = "github.com/edgepillar/zenon-spv"\n'
             'const binaryMarker = "offline-pilot-binary "\nvar corpusPaths = []string{\n'
             + "".join(json.dumps(name) + ",\n" for name in F.checker.CORPUS) + "}\n")
     return (HEADER + "".join(rows) + tail).encode()

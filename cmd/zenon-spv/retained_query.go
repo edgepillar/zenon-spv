@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 // stateForProof separates a normal header extension from an explicit query of

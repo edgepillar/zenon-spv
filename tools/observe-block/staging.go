@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 // The caller owns and protects the private run directory. Stage through one

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 func candidateSettlementFields(t *testing.T) map[string]json.RawMessage {

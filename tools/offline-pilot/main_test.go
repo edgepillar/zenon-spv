@@ -119,11 +119,16 @@ func TestSourceFingerprintBindsNamesBytesAndFixtures(t *testing.T) {
 	write("go.sum", "")
 	write(filepath.Join("internal", "example_test.go"), "test input")
 	write(filepath.Join("internal", "fixture.json"), "fixture input")
+	write("spv.go", "public API input")
+	if err := os.Mkdir("examples", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join("examples", "fixture.json"), "public example input")
 	before, err := captureSource()
 	if err != nil || !hexDigest(before.InputsSHA256, 64) || before.Revision != nil || before.Modified != nil {
 		t.Fatal("source archive did not retain explicit unknown revision metadata")
 	}
-	for _, path := range []string{"internal/example_test.go", "internal/fixture.json", "go.sum"} {
+	for _, path := range []string{"internal/example_test.go", "internal/fixture.json", "go.sum", "spv.go", "examples/fixture.json"} {
 		t.Run(path, func(t *testing.T) {
 			write(path, "changed")
 			after, err := captureSource()

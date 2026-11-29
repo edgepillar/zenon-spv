@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 // VerifyCommitment proves that evidence.Target was committed in the
@@ -132,7 +132,9 @@ func verifyCommitmentWithFlatContent(state HeaderState, evidence proof.Commitmen
 			FailedAt: -1,
 		}
 	}
-	return withProtocolTrust(accept().
+	result := accept()
+	result.commitment = chain.HashHeight{Height: header.Height, Hash: header.HeaderHash}
+	return withProtocolTrust(result.
 		WithProven(
 			GuaranteeContentInclusion,
 		).

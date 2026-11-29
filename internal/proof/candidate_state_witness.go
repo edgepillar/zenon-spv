@@ -2,7 +2,7 @@
 
 package proof
 
-import "github.com/0x3639/zenon-spv/internal/chain"
+import "github.com/edgepillar/zenon-spv/internal/chain"
 
 // CandidateStateWitness is untrusted RPC data. Root is only a consistency hint;
 // the verifier must obtain its authoritative root from owned header state.

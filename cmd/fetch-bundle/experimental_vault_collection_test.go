@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
 )
 
 func TestExperimentalVaultCollection(t *testing.T) {

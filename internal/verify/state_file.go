@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // stateFileVersion identifies legacy state without an activation profile.
@@ -215,10 +215,14 @@ func decodeHeaderState(r io.Reader, maxBytes int64) (HeaderState, error) {
 // cannot recover evicted history. Schema 3 requires explicit K on resume.
 // The owned loader also authorizes the full saved window before resizing.
 func LoadOrInit(path string, genesis GenesisTrustRoot, policy Policy) (HeaderState, error) {
-	return loadOrInit(path, genesis, policy, true, nil)
+	state, err := loadRetainedState(path, genesis, policy, true, nil)
+	if errors.Is(err, os.ErrNotExist) {
+		return newHeaderState(genesis, policy, true), nil
+	}
+	return state, err
 }
 
-func loadOrInit(path string, genesis GenesisTrustRoot, policy Policy, reserveCapacity bool, authorize func(HeaderState) error) (HeaderState, error) {
+func loadRetainedState(path string, genesis GenesisTrustRoot, policy Policy, reserveCapacity bool, authorize func(HeaderState) error) (HeaderState, error) {
 	if err := policy.ValidateRetention(); err != nil {
 		return HeaderState{}, fmt.Errorf("%w: %w", ErrInvalidRetainedState, err)
 	}
@@ -226,9 +230,6 @@ func loadOrInit(path string, genesis GenesisTrustRoot, policy Policy, reserveCap
 		return HeaderState{}, err
 	}
 	loaded, err := LoadHeaderState(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return newHeaderState(genesis, policy, reserveCapacity), nil
-	}
 	if err != nil {
 		return HeaderState{}, err
 	}

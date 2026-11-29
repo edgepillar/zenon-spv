@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/statelock"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/statelock"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 // Each invocation starts ordinary watch/collector/verifier/consumer processes.

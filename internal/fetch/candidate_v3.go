@@ -13,7 +13,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // These are local candidate-decoding budgets, not agreed network limits.

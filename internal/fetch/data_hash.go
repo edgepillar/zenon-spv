@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Small inputs keep the existing direct decode. For larger valid inputs, only

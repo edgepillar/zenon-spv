@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/buildinfo"
+	"github.com/edgepillar/zenon-spv/internal/buildinfo"
 )
 
 type pilotReport struct {

@@ -11,7 +11,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULE = "github.com/0x3639/zenon-spv"
+MODULE = "github.com/edgepillar/zenon-spv"
 TESTS = {
     "internal/chain": (
         "TestCandidateV3HeaderRecordedNodeBytes",

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Exact top-level decoder body from 1535fe57199295e13e64c007629abfa24b0d3328,

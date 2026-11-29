@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Tiny JSON elements can expand into large header structs. Enforce the count

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Exact bodies from bbd5546d63b3657f5119ff57a86b23d473283d73, with only
