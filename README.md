@@ -110,7 +110,7 @@ and checkpoint reuse.
 
 ```bash
 make build      # builds ./zenon-spv and ./fetch-bundle
-make test-fast  # selected native tests for development
+make test-fast  # short Go suite across native core packages
 make test       # full test suite
 make bench      # repeated local verification benchmarks
 make vet        # go vet
@@ -122,23 +122,18 @@ Requires Go 1.25+. Use `GOWORK=off` to build this repository independently of an
 
 ### Fast local tests
 
-`make test-fast` uses Python 3.9+ and runs the reviewed test roots in
-[the test selection](tools/test-fast.py). Use `make test-fast PYTHON=python`
-when the interpreter is named `python`, or invoke
-`python -I -B tools/test-fast.py` directly. Go reuses compiled packages
-and runs the selected tests on every invocation. Every selected root and
-package must report a pass.
+`make test-fast` runs `go test -short -count=1 -timeout=2m . ./cmd/... ./internal/... ./examples/...`
+with the standalone module settings. The root package, both commands, all
+internal packages and the example build are included. Go discovers tests
+within those packages, including the RPC, sync, state lock and L2 storage
+tests. Go reuses compiled packages and runs the tests on every invocation.
 
-| Package | Coverage in the fast target |
-| --- | --- |
-| `internal/chain` | Native momentum content hashing and recorded v3 header bytes and version boundaries |
-| `internal/proof` | Bounded bundle decoding, recorded SMT proofs, and typed batch entry and domain configuration decoding |
-| `internal/verify` | Header depth, native commitment and segment inclusion, pinned contexts, and the owned v3 typed query |
-| `cmd/zenon-spv` | Read-only retained queries, policy drift, bundle limits, and typed CLI results and refusals |
-
-Use `make test` for the full Go suite. The hosted workflows provide the
-cross-platform, race, persistence, resource, and recorded-oracle evidence
-for their selected scopes.
+Use `make test-fast PYTHON=python` when the interpreter is named `python`,
+or run `python3 -I -B tools/test-fast.py` directly. The wrapper disables
+ambient Go workspace and flag configuration to keep test discovery consistent.
+Compiled CLI conformance tests that build fresh process binaries defer to
+the full Go suite. Run `make test` for that suite and use the hosted workflows
+for source-bound platform, race, resource and recorded-oracle qualification.
 
 ## Quickstart
 
