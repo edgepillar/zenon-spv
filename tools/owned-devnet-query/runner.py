@@ -2,6 +2,7 @@
 """Manual owned chain-69 execution on one fresh GitHub-hosted runner."""
 from __future__ import annotations
 
+from dataclasses import replace
 import os
 from pathlib import Path
 import platform
@@ -26,6 +27,7 @@ import node_file_logs
 from packages import Preparer as Packages, installed_entries
 from process import CommandFailed, Recorder, regular_pin
 from sources import Preparer as Sources
+import vault_capture
 
 SYSTEM = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "LANG": "C",
           "GOTOOLCHAIN": "local", "GOMAXPROCS": "2", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -64,6 +66,7 @@ def dispatch(recorder, environment, gh_environment, checkout, workspace):
     inputs = event.get("inputs")
     require(type(inputs) is dict and "ack_contract_sha256" in inputs, "dispatch_inputs")
     contract = model.read_selected_contract(HERE, inputs["ack_contract_sha256"])
+    vault = vault_capture.dispatch_selection(contract, inputs.get("vault_selection", ""))
     # Check exact inputs before any artifact transport or Docker operation.
     result = recorder.run("dispatch-api", ["/usr/bin/gh", "api", "--method", "GET",
         f"repos/edgepillar/zenon-spv/actions/runs/{run_id}/attempts/1"], workspace,
@@ -71,6 +74,10 @@ def dispatch(recorder, environment, gh_environment, checkout, workspace):
     execution = model.require_dispatch_metadata(contract, environment, event,
         api_json(result.stdout(API_LIMIT)), revision)
     verify_checkout(recorder, checkout, execution, "initial")
+    if vault is not None:
+        raw = canonical(vault)
+        recorder.seal(vault_capture.SELECTOR, raw)
+        execution = replace(execution, vault_selection=raw)
     recorder.seal("dispatch-selection.json", canonical({"format": "owned-devnet-dispatch-selection/v1",
         "repository": "edgepillar/zenon-spv", "source_revision": revision, "contract_sha256": contract.sha256,
         "run_id": execution.run_id, "run_attempt": execution.run_attempt, "actor": execution.actor,
@@ -89,7 +96,7 @@ def verify_checkout(recorder, checkout, execution, phase):
             "runner_source_checkout_changed")
 
 
-def fixture_flow(contract, recorder, engine, sources, node, prepared, phase, guard):
+def fixture_flow(contract, recorder, engine, sources, node, prepared, phase, guard, *, observer=None):
     source_root = sources.paths["devnet"]
     timeout = FIXTURE_PHASE_SECONDS
     if phase == "configure":
@@ -113,9 +120,14 @@ def fixture_flow(contract, recorder, engine, sources, node, prepared, phase, gua
     environment = prepared.environment
     environment.update({key: value for key, value in engine.environment.items() if key.startswith("DOCKER_")})
     tsx = source_root / "node_modules/tsx/dist/cli.mjs"
+    overlay = None
+    if observer is not None:
+        require(phase == "deposit", "vault_fixture_phase")
+        overlay = vault_capture.prepare_overlay(source_root, recorder)
+        script = "flows/d4-observed-deposit.ts"
     try:
-        recorder.run("fixture-" + phase, [str(node.node), str(tsx), script, *arguments], source_root,
-                     environment, guard=guard, timeout=timeout, stdout_cap=model.FIXTURE_OUTPUT_BYTES,
+        result = recorder.run("fixture-" + phase, [str(node.node), str(tsx), script, *arguments], source_root,
+                     environment, guard=guard if observer is None else observer, timeout=timeout, stdout_cap=model.FIXTURE_OUTPUT_BYTES,
                      stderr_cap=model.FIXTURE_OUTPUT_BYTES)
     except CommandFailed as error:
         if reference_gas and error.result.receipt["reason"] == "timeout":
@@ -124,6 +136,10 @@ def fixture_flow(contract, recorder, engine, sources, node, prepared, phase, gua
         raise
     sources.verify()
     engine.require_running_closure(NODE_ROLES if phase == "configure" else model.SERVICES)
+    if observer is not None:
+        for name, pin in overlay.items():
+            same(regular_pin(source_root / "flows" / name, pin["bytes"]), pin, "vault_fixture_overlay_changed")
+        return observer.finish(result)
 
 
 def wait_for_initial_height(rpc, height, *, observe_nodes=None):
@@ -252,11 +268,12 @@ def execute(environment, workspace, checkout):
     gh_environment = dict(tool_environment, GH_TOKEN=environment["GH_TOKEN"],
         GH_HOST="github.com", GH_CONFIG_DIR=str(private / "gh"), GH_PROMPT_DISABLED="1",
         GH_NO_UPDATE_NOTIFIER="1", GH_NO_EXTENSION_UPDATE_NOTIFIER="1")
-    engine = budget = execution = contract = rpc = closed_opening = None
+    engine = budget = execution = contract = rpc = closed_opening = observer = None
     stage, outcome, reason = "dispatch", "UNKNOWN", None
     extra = set()
     try:
         contract, execution = dispatch(record, environment, gh_environment, checkout, workspace)
+        vault = None if execution.vault_selection is None else api_json(execution.vault_selection, 2048)
         descriptor, profile = capture.selected_profile(contract, checkout)
         # Take the reviewed supervisor bytes before dependency scripts run.
         # The privileged interpreter executes this snapshot, not a later path.
@@ -275,7 +292,8 @@ def execute(environment, workspace, checkout):
         budget.bind_engine_filesystem(engine.docker_root)
         stage = "inputs"
         artifacts = Artifacts(contract, transport, workspace / "binaries", ["/usr/bin/gh"],
-                              gh_environment, guard)
+                              gh_environment, guard, consumer=None if vault is None else (
+                                  vault_capture.CONSUMER_SOURCE, vault_capture.CONSUMER))
         artifacts.preflight()
         stage = "sources"
         sources = Sources(contract, record, workspace / "source", ["/usr/bin/git"],
@@ -332,13 +350,16 @@ def execute(environment, workspace, checkout):
             engine.create(role, images.image_for(role), files)
             engine.start(role)
         rpc.wait_gateway()
-        fixture_flow(contract, record, engine, sources, node, prepared, "deposit", guard)
-        selected = rpc.select_query_header()
+        if vault is not None:
+            observer = vault_capture.Observe(record, rpc, vault, consumer, workspace,
+                                             tool_environment, guard, capture.GATEWAY_URL)
+        captured = fixture_flow(contract, record, engine, sources, node, prepared, "deposit", guard, observer=observer)
+        selected = rpc.select_query_header(captured)
         rpc.wait_height(selected.height + contract.data["limits"]["header_depth"])
         stage = "provider-capture"
         engine.stop_producers_and_clients()
         window = capture.collect(contract, record, rpc, consumer, opening, selected,
-                                 workspace, tool_environment, guard)
+                                 workspace, tool_environment, guard, vault=captured)
         extra.add("provider.json")
         stage = "closed-ledger"
         ledger = engine.close_rpc()
@@ -348,7 +369,7 @@ def execute(environment, workspace, checkout):
             extra.update({f"parent-oracle-{index:02d}.request.json", f"parent-oracle-{index:02d}.stdout"})
         stage = "consumer"
         matched = capture.query(contract, record, window, schedule, descriptor, profile, consumer,
-                                workspace, tool_environment, guard)
+                                workspace, tool_environment, guard, vault=captured)
         extra.add(capture.CONSUMER_STDOUT)
         verify_checkout(record, checkout, execution, "final")
         budget.check(force=True)
@@ -411,6 +432,9 @@ def execute(environment, workspace, checkout):
             extra.add(node_diagnostics.REPORT)
         if node_file_logs.REPORT in record.names:
             extra.add(node_file_logs.REPORT)
+        extra.update(record.names & vault_capture.FILES)
+        if observer is not None:
+            extra.update(observer.request_names)
         entries = evidence_index((record, transport), {"evidence": extra})
         index = canonical({"format": "owned-devnet-evidence-index/v1",
             "files": entries, "transport_archive_copies": 0,

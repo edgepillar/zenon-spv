@@ -226,7 +226,7 @@ class LocalRpc:
             connect_limit = f"{min(2, http_seconds):.3f}"
             http_limit = f"{http_seconds:.3f}"
             command_limit = http_seconds + 2
-        url = GATEWAY_URL if method == "zeno_getHead" else RPC_URL
+        url = GATEWAY_URL if method in ("zeno_getHead", "zeno_getReceipt", "zeno_getBatch") else RPC_URL
         label = f"rpc-{self.calls + 1:02d}"
         if startup_role is not None:
             require(type(startup_role) is str and startup_role in STARTUP_FRONTIER_URLS
@@ -457,12 +457,14 @@ class LocalRpc:
         return self._wait(lambda: self._read("zeno_getHead", [domain], 32 << 10),
                           lambda row: row.get("status") == "OK", starting=True)
 
-    def select_query_header(self):
+    def select_query_header(self, vault=None):
         selection = self.contract.data["selection"]
-        batch = int(selection["batch_id_decimal"])
+        batch = int(selection["batch_id_decimal"]) if vault is None else vault.batch_id
         row = self._read("embedded.settlement.getBatch", [selection["domain_id"], batch], 32 << 10)
         same(row.get("domainId"), selection["domain_id"], "selected_batch_domain")
         same(row.get("batchId"), batch, "selected_batch_identity")
+        if vault is not None:
+            same(row.get("postStateRoot"), vault.root.hex(), "vault_selected_batch_root_observation")
         # This DTO is a readiness observation. Its fields never select proof
         # bytes, a new batch, or the header's StateRoot.
         header = self.frontier()
@@ -502,7 +504,7 @@ class Window:
     provider_result: object
 
 
-def collect(contract, recorder, rpc, binaries, opening, query, directory, environment, guard):
+def collect(contract, recorder, rpc, binaries, opening, query, directory, environment, guard, *, vault=None):
     """Collect only after the controller stops the producers and clients."""
     frontier = rpc.frontier()
     selection, limits = contract.data["selection"], contract.data["limits"]
@@ -511,14 +513,16 @@ def collect(contract, recorder, rpc, binaries, opening, query, directory, enviro
             and 1 <= frontier.height - anchor.height < limits["max_header_targets"],
             "selected_header_range_or_depth")
     recorder.seal("selected-capture-frontier.json", canonical(frontier.identifier()))
-    require(binaries.verify() == contract.data["qualified_components"]["consumer"]["binaries"],
+    pinned_binaries = contract.data["qualified_components"]["consumer"]["binaries"] if vault is None else vault.binary_pins
+    batch = selection["batch_id_decimal"] if vault is None else str(vault.batch_id)
+    require(binaries.verify() == pinned_binaries,
             "selected_consumer_binary_pins")
     result = recorder.run("collect-provider", [str(binaries.directory / "fetch-bundle"),
         "experimental-batch-context", "--rpc", RPC_URL, "--chain-id", str(selection["chain_id"]),
         "--anchor-height", str(anchor.height), "--anchor-hash", anchor.hash,
         "--height", str(query.height), "--header-hash", query.hash,
         "--tip-height", str(frontier.height), "--tip-hash", frontier.hash,
-        "--domain-id", str(selection["domain_id"]), "--batch-id", selection["batch_id_decimal"],
+        "--domain-id", str(selection["domain_id"]), "--batch-id", batch,
         "--compare-gateway"], directory, environment, stdout_name="provider.json",
         timeout=120, stdout_cap=limits["stdout_bytes"], stderr_cap=16 << 10, guard=guard)
     provider = api_json(result.stdout(limits["stdout_bytes"]), limits["stdout_bytes"])
@@ -618,7 +622,7 @@ def selected_profile(contract, checkout):
     return descriptor, profile
 
 
-def query_inputs(contract, window, schedule, profile):
+def query_inputs(contract, window, schedule, profile, *, batch_id=None):
     selected, limits = contract.data["selection"], contract.data["limits"]
     genesis, anchor, first = window.headers[:3]
     tip, target = window.headers[-1], window.query
@@ -635,7 +639,8 @@ def query_inputs(contract, window, schedule, profile):
                           "max_batch_headers": tip.height - anchor.height},
         "producer_schedule": schedule, "query_profile": profile}
     request = {"context": fingerprints(config)["context"], "height": target.height, "header_hash": target.hash,
-               "tip_height": tip.height, "tip_hash": tip.hash, "batch_id": int(selected["batch_id_decimal"])}
+               "tip_height": tip.height, "tip_hash": tip.hash,
+               "batch_id": int(selected["batch_id_decimal"]) if batch_id is None else batch_id}
     return config, request, fingerprints(config, request)
 
 
@@ -741,12 +746,13 @@ def retainable_consumer_failure(result):
     return True
 
 
-def query(contract, recorder, window, schedule, descriptor, profile, binaries, directory, environment, guard):
-    config, request, pins = query_inputs(contract, window, schedule, profile)
+def query(contract, recorder, window, schedule, descriptor, profile, binaries, directory, environment, guard, *, vault=None):
+    config, request, pins = query_inputs(contract, window, schedule, profile, batch_id=None if vault is None else vault.batch_id)
     config_file = recorder.seal("query-config.json", canonical(config))
     request_file = recorder.seal("query-request.json", canonical(request))
     recorder.seal("query-context-pins.json", canonical(pins))
-    same(binaries.verify(), contract.data["qualified_components"]["consumer"]["binaries"],
+    pinned_binaries = contract.data["qualified_components"]["consumer"]["binaries"] if vault is None else vault.binary_pins
+    same(binaries.verify(), pinned_binaries,
          "selected_consumer_binary_pins")
     provider = window.provider_result
     with provider.open_stdout(contract.data["limits"]["stdout_bytes"]):
@@ -754,9 +760,12 @@ def query(contract, recorder, window, schedule, descriptor, profile, binaries, d
             "query-experimental-batch-context", "--config", str(recorder.directory / config_file["file"]),
             "--request", str(recorder.directory / request_file["file"]),
             "--expect-header-context", pins["header_context"], "--expect-query-context", pins["context"],
+            *([] if vault is None else vault.cli_arguments()),
             "--compare-gateway", str(provider.directory / provider.stdout_name)],
             directory, environment, guard=guard, timeout=60, stdout_cap=256 << 10, stderr_cap=4096)
     report = api_json(result.stdout(256 << 10), 256 << 10)
     matched = consumer_result(report, config, request, window.provider, window.query.root, descriptor)
+    if vault is not None:
+        recorder.seal(vault.comparison_file, canonical(vault.compare(report, request)))
     recorder.seal("consumer-comparison.json", canonical(matched))
     return matched

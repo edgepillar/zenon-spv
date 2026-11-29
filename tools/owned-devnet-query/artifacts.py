@@ -54,17 +54,21 @@ def _number(actual, expected, reason):
     require(type(actual) is int and actual == expected, reason)
 
 
-def bind_metadata(contract, role, run, artifact):
+def component_selection(contract, role, consumer=None):
+    components = contract.data["qualified_components"]
+    return consumer if role == "consumer" and consumer is not None else (components["source_revision"], components[role])
+
+
+def bind_metadata(contract, role, run, artifact, *, consumer=None):
     require(type(role) is str and role in WORKFLOWS, "artifact_component")
     require(type(run) is dict and type(artifact) is dict, "artifact_metadata")
-    components = contract.data["qualified_components"]
-    selected = components[role]
+    revision, selected = component_selection(contract, role, consumer)
     _number(run.get("id"), selected["run_id"], "artifact_run_id")
     _number(run.get("run_attempt"), selected["run_attempt"], "artifact_run_attempt")
     require(run.get("status") == "completed" and run.get("conclusion") == "success"
             and run.get("event") == "push" and run.get("head_branch") == "main"
             and run.get("path") == WORKFLOWS[role]
-            and run.get("head_sha") == components["source_revision"], "artifact_run_source")
+            and run.get("head_sha") == revision, "artifact_run_source")
     for name in ("repository", "head_repository"):
         value = run.get(name)
         require(type(value) is dict and value.get("full_name") == REPOSITORY
@@ -81,9 +85,9 @@ def bind_metadata(contract, role, run, artifact):
     _number(owner.get("repository_id"), run["repository"]["id"], "artifact_workflow_repository")
     _number(owner.get("head_repository_id"), run["head_repository"]["id"],
             "artifact_workflow_repository")
-    require(owner.get("head_sha") == components["source_revision"], "artifact_workflow_revision")
+    require(owner.get("head_sha") == revision, "artifact_workflow_revision")
     return {"component": role, "repository": REPOSITORY,
-            "source_revision": components["source_revision"],
+            "source_revision": revision,
             "workflow": WORKFLOWS[role], "run_id": selected["run_id"],
             "run_attempt": selected["run_attempt"], "artifact_id": selected["artifact_id"],
             "archive": selected["archive"], "authenticated_distribution": False,
@@ -110,8 +114,9 @@ class Materialized:
 class Artifacts:
     """A failed attempt is terminal here; it is never treated as a cache hit."""
 
-    def __init__(self, contract, recorder, directory, command, environment, guard):
+    def __init__(self, contract, recorder, directory, command, environment, guard, *, consumer=None):
         self.contract, self.recorder = contract, recorder
+        self.consumer = consumer
         self.directory = Path(directory)
         require(not self.directory.exists() and not self.directory.is_symlink(),
                 "artifact_directory_exists")
@@ -148,12 +153,12 @@ class Artifacts:
                                  guard=self.guard)
 
     def _select(self, role):
-        selected = self.contract.data["qualified_components"][role]
+        _, selected = component_selection(self.contract, role, self.consumer)
         label = "input-" + role.replace("_", "-")
         run = self._request(label + "-run", f"runs/{selected['run_id']}/attempts/{selected['run_attempt']}")
         artifact = self._request(label + "-metadata", f"artifacts/{selected['artifact_id']}")
         return bind_metadata(self.contract, role, api_json(run.stdout(API_LIMIT)),
-                             api_json(artifact.stdout(API_LIMIT)))
+                             api_json(artifact.stdout(API_LIMIT)), consumer=self.consumer)
 
     def preflight(self):
         """Select the whole required input set before transporting any archive."""
@@ -175,7 +180,7 @@ class Artifacts:
         require(self.preflight_bindings is None or role in self.preflight_bindings,
                 "artifact_preflight_incomplete")
         self.attempted.add(role)
-        selected = self.contract.data["qualified_components"][role]
+        _, selected = component_selection(self.contract, role, self.consumer)
         label = "input-" + role.replace("_", "-")
 
         with self.lease(selected):

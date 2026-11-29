@@ -262,6 +262,27 @@ class ReferenceGasTests(unittest.TestCase):
             recorder.run.assert_not_called()
             recorder.seal.assert_not_called()
 
+    def test_vault_dispatch_uses_explicit_selection_with_the_renewal_contract(self):
+        from query_checks import address_text
+        import vault_capture
+
+        contract = model.read_contract(HERE / "reference-gas-renewal-1-contract.json")
+        with tempfile.TemporaryDirectory(prefix="regular-vault-dispatch-") as temporary:
+            path = Path(temporary) / "event.json"
+            environment, event, run = self.dispatch_environment(path, contract)
+            vault = {"format": "owned-devnet-positive-vault/v1",
+                     "fixture_account": address_text(bytes.fromhex("00" + "11" * 19)),
+                     "l2_chain_id": "22" * 32}
+            event["inputs"]["vault_selection"] = model.canonical(vault).decode("utf-8")
+            path.write_bytes(model.canonical(event))
+            recorder = mock.Mock()
+            recorder.run.return_value.stdout.return_value = model.canonical(run)
+            with mock.patch.object(runner, "verify_checkout"):
+                selected, execution = runner.dispatch(recorder, environment, {}, ROOT, Path(temporary))
+            self.assertEqual(selected, contract)
+            self.assertEqual(execution.vault_selection, model.canonical(vault))
+            recorder.seal.assert_any_call(vault_capture.SELECTOR, model.canonical(vault))
+
     def test_archive_inspection_can_explicitly_select_another_contract_file(self):
         raw, specification = helper()
         # This tiny synthetic ZIP tests the CLI selection; it is not a CI binary.

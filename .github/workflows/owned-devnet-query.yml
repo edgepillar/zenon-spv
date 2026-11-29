@@ -28,6 +28,11 @@ on:
         description: Full commit of the reviewed runner source
         type: string
         required: true
+      vault_selection:
+        description: Reviewed positive vault selection JSON. Leave empty for the original BatchEntry experiment.
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read

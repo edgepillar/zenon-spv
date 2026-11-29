@@ -23,7 +23,7 @@ import inputs
 import model
 import node_diagnostics as node_diag
 import node_file_logs
-from artifacts import API_LIMIT, REPOSITORY, WORKFLOWS, api_json
+from artifacts import API_LIMIT, REPOSITORY, WORKFLOWS, api_json, component_selection
 from model import Refused, canonical, exact_keys, require, same
 from process import FILE
 from query_checks import consumer_result, opening_batch_witness
@@ -351,12 +351,11 @@ def recorded_dispatch_selection(evidence, selection):
          "explicit_dispatch_selected": True}, "review_dispatch_binding")
 
 
-def recorded_input_component(evidence, contract, role):
-    components = contract.data["qualified_components"]
-    component = components[role]
+def recorded_input_component(evidence, contract, role, *, consumer=None):
+    revision, component = component_selection(contract, role, consumer)
     label = "input-" + role.replace("_", "-")
     same(evidence.json(label + "-selection.json", folder="transport"), {
-        "component": role, "repository": REPOSITORY, "source_revision": components["source_revision"],
+        "component": role, "repository": REPOSITORY, "source_revision": revision,
         "workflow": WORKFLOWS[role], "authenticated_distribution": False, "new_ci_execution_qualified": False,
         **{key: component[key] for key in ("run_id", "run_attempt", "artifact_id", "archive")}},
         "review_component_binding")
@@ -432,10 +431,71 @@ def recorded_closed_opening(evidence, contract, selection, terminal, timeout, op
             "v3_schedule_hash": schedule["schedule_hash"], "accepted_header_authority": False}
 
 
+def recorded_vault(evidence, contract):
+    # Imported here because the standalone storage reviewer also uses this module.
+    import vault_capture as vault
+
+    if "evidence/" + vault.SELECTOR not in evidence.pins:
+        require(not any("evidence/" + name in evidence.pins for name in vault.FILES), "review_vault_without_selection")
+        return None
+    dispatch = vault.dispatch_selection(contract, evidence.bytes("evidence/" + vault.SELECTOR, 2048).decode("utf-8"))
+    require(dispatch is not None, "review_vault_dispatch")
+    selection = evidence.json(vault.SELECTION, 2048)
+    original = evidence.json(vault.OVERLAY, 8192)
+    same(original["devnet_revision"], vault.DEVNET_REVISION, "review_vault_overlay_source")
+    same(original["original"], {"lib.ts": dict(zip(("bytes", "sha256"), vault.LIB_PIN)),
+         "deposit.ts": dict(zip(("bytes", "sha256"), vault.DEPOSIT_PIN))}, "review_vault_overlay_pins")
+    exact_keys(original["observed"], {"d4-observed-lib.ts", "d4-observed-deposit.ts"}, "review_vault_overlay_files")
+    for item in original["observed"].values():
+        model.pin(item, 64 << 10)
+    marker = {"format": "owned-devnet-vault-sends/v1", "sender": selection["deposit"]["sender"],
+              "deposit_send_hash": selection["deposit"]["send_hash"], "deployment_send_hash": selection["deployment"]["send_hash"],
+              "deposit_amount_base_units": selection["deposit_amount_base_units"], "contract_id": selection["contract_id"],
+              "code_hash": selection["code_hash"]}
+    observed = vault.MARKER + json.dumps(marker).encode("ascii") + b"\n"
+    same(selection, vault.capture_selection(observed, dispatch["fixture_account"], dispatch["l2_chain_id"]),
+         "review_vault_fixture_selection")
+    fixture = recorded_completion(evidence, "fixture-deposit")
+    same(evidence.json(vault.FIXTURE_OUTPUT, 4096), {"format": "owned-devnet-vault-fixture-output/v1",
+         "stdout": fixture["outputs"]["stdout"], "capture_selection": evidence.pins["evidence/" + vault.SELECTION]},
+         "review_vault_fixture_output")
+    bindings = evidence.json(vault.RPC_BINDING, 4096)
+    names = bindings["requests"]
+    require(type(names) is list and len(names) == 3, "review_vault_request_count")
+
+    def response(index, method, params, filename):
+        match = re.fullmatch(r"rpc-([0-9]{2})\.request\.json", names[index])
+        require(match is not None, "review_vault_request_name")
+        number = model.uint(int(match[1]), capture.RPC_CALL_LIMIT)
+        same(evidence.json(names[index]), {"jsonrpc": "2.0", "id": number, "method": method, "params": params},
+             "review_vault_rpc_request")
+        recorded_output(evidence, f"rpc-{number:02d}", filename)
+        return capture.rpc_result(evidence.bytes("evidence/" + filename, 128 << 10), number, 128 << 10)
+
+    deploy = response(0, "zeno_getReceipt", [selection["deployment"]["send_hash"]], vault.DEPLOYMENT)
+    deposit = response(1, "zeno_getReceipt", [selection["deposit"]["send_hash"]], vault.DEPOSIT)
+    deploy_batch, deploy_index = vault.receipt_identity(deploy, selection, True)
+    batch, index = vault.receipt_identity(deposit, selection, False)
+    require(deploy_batch <= batch and deploy_index < index, "review_vault_deposit_order")
+    batch_row = response(2, "zeno_getBatch", [1, batch], vault.BATCH)
+    root = vault.deposit_batch(batch_row, batch, index, selection["deposit"]["send_hash"])
+    storage, _, path = vault.storage_selection(selection)
+    same(evidence.json(vault.STORAGE_REQUEST, 2048), storage, "review_vault_storage_request")
+    witness_pin = recorded_output(evidence, "collect-vault", vault.WITNESS)
+    same(bindings, {"format": "owned-devnet-vault-rpc-binding/v1", "requests": names,
+         "batch_id_decimal": str(batch), "post_state_root": root.hex(), "proof_result": witness_pin},
+         "review_vault_capture_binding")
+    witness = evidence.bytes("evidence/" + vault.WITNESS, vault.PROOF_CAP)
+    vault.checked_value(witness, batch, root, path)
+    return vault, selection, batch, root, witness, witness_pin
+
+
 def recorded_consumer(evidence, contract, checkout, selection, opening):
     recorded_dispatch_selection(evidence, selection)
+    captured = recorded_vault(evidence, contract)
+    consumer = None if captured is None else (captured[0].CONSUMER_SOURCE, captured[0].CONSUMER)
     for role in WORKFLOWS:
-        recorded_input_component(evidence, contract, role)
+        recorded_input_component(evidence, contract, role, consumer=consumer)
 
     provider = evidence.json("provider.json", contract.data["limits"]["stdout_bytes"])
     recorded_output(evidence, "collect-provider", "provider.json")
@@ -455,7 +515,8 @@ def recorded_consumer(evidence, contract, checkout, selection, opening):
                                        evidence.json("closed-ledger-provenance.json"))
 
     descriptor, profile = capture.selected_profile(contract, checkout)
-    config, request, pins = capture.query_inputs(contract, window, schedule, profile)
+    config, request, pins = capture.query_inputs(contract, window, schedule, profile,
+                                                 batch_id=None if captured is None else captured[2])
     for name, expected in (("query-config.json", config), ("query-request.json", request),
                            ("query-context-pins.json", pins)):
         same(evidence.json(name, 256 << 10), expected, "review_query_inputs")
@@ -463,6 +524,11 @@ def recorded_consumer(evidence, contract, checkout, selection, opening):
     recorded_output(evidence, "consume-query", capture.CONSUMER_STDOUT)
     matched = consumer_result(result, config, request, provider, query.root, descriptor)
     same(evidence.json("consumer-comparison.json"), matched, "review_consumer_comparison")
+    if captured is not None:
+        vault, chosen, batch, root, witness, witness_pin = captured
+        checked = vault.compare_consumer(result, request, chosen, batch, root, witness, witness_pin)
+        same(evidence.json(vault.COMPARISON), checked, "review_vault_consumer_comparison")
+        matched["positive_vault"] = checked
     return matched
 
 
