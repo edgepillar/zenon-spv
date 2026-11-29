@@ -24,3 +24,20 @@ type CandidateSettlementBatch struct {
 	Entry       CandidateBatchEntry
 	IsFinalized bool
 }
+
+// CandidateZenoStorageSelection identifies one numeric batch and one L2 path.
+type CandidateZenoStorageSelection struct {
+	DomainID uint32
+	BatchID  uint64
+	Path     chain.Hash
+}
+
+// CandidateZenoStorageWitness carries the gateway's untrusted identity and
+// value hints. Acceptance requires independent batch context and proof checks.
+type CandidateZenoStorageWitness struct {
+	CandidateZenoStorageSelection
+	Root    chain.Hash
+	Present bool
+	Value   []byte
+	Proof   []byte
+}

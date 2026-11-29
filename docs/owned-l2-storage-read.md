@@ -61,10 +61,16 @@ A caller with verified configuration and proofs from a different selected
 batch can use the ordinary read-only three-row CLI. The two L2 file options
 are paired and belong to the query command. Select the L1 request, both
 context pins, and the contract ID and local key independently of the proof
-provider. The storage request file contains exactly `contract_id` and
-`local_key_hex`, both lowercase hex. The ID is 32 bytes and the local key
-is at most 32 bytes. For a typed vault key, use the pinned vault interface
-and its storage-key codec before preparing this file.
+provider. A raw storage request contains `contract_id` and `local_key_hex`,
+both lowercase hex. The ID is 32 bytes and the local key is at most 32
+bytes. The typed vault form below derives that key in the verifier.
+
+Either form can add a local `profile` object with `version`, `max_proof_bytes`,
+`max_value_bytes` and `max_siblings`. Version 1 requires a proof cap between
+99 and 12,391 bytes, a value cap from 1 to 4,096 bytes and a sibling cap from
+0 to 256. Zero siblings permits only proofs with no encoded siblings. Legacy
+requests without a profile use the previous maximum limits. An explicit
+profile must specify every field and satisfy the local ceilings.
 
 ```sh
 zenon-spv query-experimental-batch-context \
@@ -81,7 +87,10 @@ the configured header and then checks the one path against the
 `PostStateRoot` of that exact proven BatchEntry. The selected domain, batch,
 root and locally derived path must match the result object. A successful
 report adds `l2_storage` with the bound identity, presence, raw value and
-proof digest. Present-empty is `""` and proven absence is `null`.
+proof digest. Present-empty is `""` and proven absence is `null`. The core
+binds the L2 query to the accepted three-row result before checking the proof.
+The gateway result is decoded under the selected byte limits before the
+verifier folds the proof under the same byte and sibling limits.
 A JSON null witness is unavailable and returns exit 2. A mismatched identity
 or invalid proof returns exit 1. These outcomes carry no typed result or L2
 storage claim. The optional inputs are capped at 2 KiB and 64 KiB. This
@@ -126,6 +135,12 @@ prefix. The contract ID, L1 account and ZTS identifier use 32, 20 and
   "vault_balance": {
     "account_hex": "<40 hex digits>",
     "token_standard_hex": "<20 hex digits>"
+  },
+  "profile": {
+    "version": 1,
+    "max_proof_bytes": 8327,
+    "max_value_bytes": 32,
+    "max_siblings": 256
   }
 }
 ```
@@ -170,10 +185,50 @@ witness. A pruned batch supplied no proof. The present u256 control used
 an independent single-leaf oracle, and a present-empty leaf refused the
 vault value decoding.
 
-The next consumer query is one vault balance stored in the contract's
-`balances` mapping at an explicitly selected post-deposit batch. It needs
-the exact vault ID from its deployment record, the local key derived under
-the pinned vault interface, the selected batch's verified L1 commitment and
-one matching gateway witness. The empty batch-0 result covers historical
-absence at the probe path. Execution correctness, settlement, release and
-spendability remain separate. [Pinned balance caller](https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/flows/lib.ts#L475-L480)
+## First positive post-deposit read
+
+The retained attempt 1 archive ends with batch 0 at H126 and a zero L2
+commitment. Its fixture command completed and its runtime closed. Use an
+existing read-only capture if it contains the deployment, deposit and
+positive batch evidence below. The empty commitment stays evidence for
+the earlier absence probe. [Retained attempt](typed-query-evidence-2026-11-27.md#successful-owned-batchentry-query-on-28-november)
+
+1. **Select one deployment and account.** Record the selected chain and
+   domain, component source revisions, the deployment completion receipt or
+   authenticated deployment record, the actual deployed `contract_id`,
+   and its deployed module and interface digests. The pinned devnet flow
+   takes the ID from the successful finalize receipt. Match the interface
+   to the pinned SDK vault. Record the account and ZTS before collection.
+   Derive the local balances key and proof path from those independent
+   inputs. [Finalize receipt](https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/flows/lib.ts#L448-L459)
+   [Pinned vault interface](https://github.com/Zeno-L2/zeno-contract-sdk-rs/blob/bc1548d75473797f24bb3eb79f5594969c596e39/examples/vault/artifacts/vault.interface.json)
+2. **Select the deposit and exact batch while its state is retained.** Tie
+   the selected account and asset to a successful applied deposit. Select
+   one numeric batch incorporating that deposit and containing a nonzero
+   `PostStateRoot`. In a fresh owned fixture, derive the expected base-unit
+   balance from the initial balance and deposit amount. Retain the corresponding
+   L1 query height/hash, accepted tip, independent anchor, profile, producer
+   schedule and both context pins. Verify all three L1 rows at that header
+   before using the proven BatchEntry root. [Three-row query contract](experimental-batch-context-query.md)
+3. **Collect one proof and run the offline consumer.** Use the exact
+   numeric batch with `experimental-vault-balance` and retain the original
+   `zeno_getProof` result, the request and the real exit/completeness records.
+   Run the CLI above with the typed profile in the example. The 8,327-byte
+   cap covers the 32-byte value, framing and up to 256 encoded siblings.
+   Match the domain, batch, derived path and proven root. Keep the source
+   revisions, archive digests, accepted L1 envelope and CLI output bound
+   to this attempt. [Pinned gateway API](https://github.com/Zeno-L2/zeno-executor/blob/a14bf0e08dad8eabeb1a0e0add9bbaf1e2adac9f/docs/gateway-api.md)
+
+The acceptance record needs exit 0, `l2_storage.present: true`, a canonical
+proof of an exact 32-byte value and a positive typed `amount_base_units`.
+Compare the exact amount with the independently determined fixture
+expectation when one is available. A zero root, absent or zero value, or
+unavailable, inconsistent or pruned witness leaves this gate open. Keep
+the gateway available through evidence collection. An owned fixture
+requiring new deployment or deposit signatures needs separate authorization.
+For one isolated chain-69 attempt, use the previous experiment's planning
+bounds of 50 minutes, at most 8 GiB of new disk use and at least 19 GiB
+free at start. Stop at the first complete positive result or the cap.
+The positive read has the same experimental
+configured-header and deployment trust scope. Execution correctness,
+settlement, release and spendability are separate gates.

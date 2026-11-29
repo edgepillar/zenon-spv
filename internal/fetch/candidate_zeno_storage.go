@@ -23,22 +23,20 @@ var (
 	ErrCandidateZenoStorageInvalid     = errors.New("invalid Zeno storage witness")
 )
 
-type CandidateZenoStorageSelection struct {
-	DomainID uint32
-	BatchID  uint64
-	Path     chain.Hash
-}
-
-type CandidateZenoStorageWitness struct {
-	Present bool
-	Value   []byte
-	Proof   []byte
-}
+type CandidateZenoStorageSelection = proof.CandidateZenoStorageSelection
+type CandidateZenoStorageWitness = proof.CandidateZenoStorageWitness
 
 // DecodeCandidateZenoStorageWitness checks the bounded, single-path gateway
 // result. Only an independently verified caller can supply an accepted root.
 func DecodeCandidateZenoStorageWitness(raw []byte, selection CandidateZenoStorageSelection, acceptedRoot *chain.Hash) (CandidateZenoStorageWitness, error) {
-	if len(raw) > MaxCandidateZenoStorageResultBytes || !utf8.Valid(raw) {
+	return DecodeCandidateZenoStorageWitnessWithLimits(raw, selection, acceptedRoot,
+		proof.CandidateSMTLimits{MaxProofBytes: proof.CandidateSMTMaxProofBytes, MaxValueBytes: proof.CandidateSMTMaxValueBytes})
+}
+
+// DecodeCandidateZenoStorageWitnessWithLimits checks the selected byte budgets
+// before decoding hex proof or value bytes.
+func DecodeCandidateZenoStorageWitnessWithLimits(raw []byte, selection CandidateZenoStorageSelection, acceptedRoot *chain.Hash, limits proof.CandidateSMTLimits) (CandidateZenoStorageWitness, error) {
+	if !limits.Valid() || len(raw) > MaxCandidateZenoStorageResultBytes || !utf8.Valid(raw) {
 		return CandidateZenoStorageWitness{}, ErrCandidateZenoStorageInvalid
 	}
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
@@ -65,7 +63,7 @@ func DecodeCandidateZenoStorageWitness(raw []byte, selection CandidateZenoStorag
 	}
 	var path, encodedProof string
 	var value *string
-	var witness CandidateZenoStorageWitness
+	witness := CandidateZenoStorageWitness{CandidateZenoStorageSelection: selection, Root: chain.Hash(rootBytes)}
 	if decodeCandidateRPCObjectNullable(rows[0], map[string]any{
 		"path": &path, "present": &witness.Present, "value": &value, "proof": &encodedProof,
 	}, "value") != nil || witness.Present != (value != nil) {
@@ -74,12 +72,12 @@ func DecodeCandidateZenoStorageWitness(raw []byte, selection CandidateZenoStorag
 	if path != hex.EncodeToString(selection.Path[:]) {
 		return CandidateZenoStorageWitness{}, ErrCandidateZenoStorageIdentity
 	}
-	witness.Proof, err = decodeZenoStorageHex(encodedProof, proof.CandidateSMTMaxProofBytes)
+	witness.Proof, err = decodeZenoStorageHex(encodedProof, limits.MaxProofBytes)
 	if err != nil || len(witness.Proof) < 99 {
 		return CandidateZenoStorageWitness{}, ErrCandidateZenoStorageInvalid
 	}
 	if value != nil {
-		witness.Value, err = decodeZenoStorageHex(*value, proof.CandidateSMTMaxValueBytes)
+		witness.Value, err = decodeZenoStorageHex(*value, limits.MaxValueBytes)
 		if err != nil {
 			return CandidateZenoStorageWitness{}, ErrCandidateZenoStorageInvalid
 		}

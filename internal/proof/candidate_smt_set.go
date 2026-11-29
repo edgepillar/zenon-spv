@@ -56,7 +56,7 @@ func ReadCandidateSMTProofSet(root chain.Hash, inputs []CandidateSMTProofInput, 
 	}
 	remainingProofBytes := limits.MaxTotalProofBytes
 	for i, input := range inputs {
-		if !validCandidateSMTLimits(input.Limits) || input.MaxSiblings < 0 || input.MaxSiblings > 256 ||
+		if !input.Limits.Valid() || input.MaxSiblings < 0 || input.MaxSiblings > 256 ||
 			len(input.Proof) > input.Limits.MaxProofBytes || len(input.Proof) > remainingProofBytes {
 			return nil, ErrCandidateSMTBounds
 		}
