@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 func sampleBundle() HeaderBundle {
@@ -153,5 +153,18 @@ func TestLoadHeaderBundleBounded_ZeroCapDisables(t *testing.T) {
 	}
 	if got.Version != WireVersion {
 		t.Fatalf("version: %d", got.Version)
+	}
+}
+
+func TestUnmarshalHeaderBundleJSONWithLimits(t *testing.T) {
+	raw, err := MarshalHeaderBundleJSON(sampleBundle())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnmarshalHeaderBundleJSONWithLimits(raw, int64(len(raw)), DecodeLimits{MaxHeaders: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnmarshalHeaderBundleJSONWithLimits(raw, int64(len(raw)-1), DecodeLimits{}); !errors.Is(err, ErrBundleTooLarge) {
+		t.Fatalf("expected byte limit, got %v", err)
 	}
 }

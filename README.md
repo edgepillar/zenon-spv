@@ -92,6 +92,20 @@ proof acceptance unqualified.
 
 Every ACCEPT carries a machine-readable trust audit + a human-readable caveat. See the bounded-verification frame at `zenon-spv-vault/spec/architecture/bounded-verification-boundaries.md` for the formal G1–G3 guarantees and NG1–NG6 non-guarantees this verifier inherits.
 
+## Go integration
+
+Import `github.com/edgepillar/zenon-spv` as package `spv` for offline native
+v1/v2 header and account inclusion checks. Run the example from this checkout.
+
+```bash
+go run ./examples/verify-bundle
+```
+
+The example uses a pinned mixed-version fixture and compares the accepted
+block and committing momentum with the consumer's expected identities.
+See the [public Go API](docs/public-go-api.md) for bundle formats, trust inputs,
+and checkpoint reuse.
+
 ## Build
 
 ```bash

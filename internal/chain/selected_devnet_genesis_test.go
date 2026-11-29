@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // This replays a retained unsigned H1 projection. It does not reconstruct the

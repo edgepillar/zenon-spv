@@ -3,7 +3,7 @@ package verify
 import (
 	"fmt"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // HeaderState carries the verifier's retained policy window and the

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/statelock"
+	"github.com/edgepillar/zenon-spv/internal/statelock"
 )
 
 const concurrentProcessSummary = "{\"schema_version\":1,\"status\":\"matched\",\"category\":null,\"checked_targets\":1}\n"

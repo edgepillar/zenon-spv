@@ -19,8 +19,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 // These are mathematical fixture checks, not an accepted header/profile or an

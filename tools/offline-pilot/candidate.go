@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/0x3639/zenon-spv/internal/buildinfo"
+	"github.com/edgepillar/zenon-spv/internal/buildinfo"
 )
 
 const candidateExportEnvironment = "ZENON_SPV_PILOT_EXPORT_DIR"

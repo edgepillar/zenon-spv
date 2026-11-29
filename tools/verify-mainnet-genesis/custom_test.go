@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 // Recompute both the observation and its explicit pin so rejection exercises

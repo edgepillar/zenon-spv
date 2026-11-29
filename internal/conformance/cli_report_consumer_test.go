@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/proof"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 // Expectations come from the pinned node corpus and explicitly selected local

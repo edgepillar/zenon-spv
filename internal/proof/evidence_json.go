@@ -6,7 +6,7 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Budgets belong to one decode, never to a caller's reusable policy. Every

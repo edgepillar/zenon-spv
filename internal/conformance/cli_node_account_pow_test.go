@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 // Recorded node work and method outcomes supply neither the consumer's original

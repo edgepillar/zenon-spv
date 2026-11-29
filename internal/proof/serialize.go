@@ -82,6 +82,15 @@ func UnmarshalHeaderBundleJSON(data []byte) (HeaderBundle, error) {
 	return unmarshalHeaderBundleJSON(data, DecodeLimits{})
 }
 
+// UnmarshalHeaderBundleJSONWithLimits applies the same policy bounds as the
+// file loader to an already available byte slice.
+func UnmarshalHeaderBundleJSONWithLimits(data []byte, maxBytes int64, limits DecodeLimits) (HeaderBundle, error) {
+	if maxBytes > 0 && int64(len(data)) > maxBytes {
+		return HeaderBundle{}, ErrBundleTooLarge
+	}
+	return unmarshalHeaderBundleJSON(data, limits)
+}
+
 func unmarshalHeaderBundleJSON(data []byte, limits DecodeLimits) (HeaderBundle, error) {
 	var hb HeaderBundle
 	// Preserve whole-document syntax and nesting checks before streaming fields.

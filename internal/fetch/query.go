@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // ErrInvalidQuery identifies an invalid local range or account address.

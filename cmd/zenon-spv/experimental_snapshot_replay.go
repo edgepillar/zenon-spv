@@ -5,7 +5,7 @@ package main
 import (
 	"crypto/sha256"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 const replayedSnapshotProjectionFormat = "zenon-r1-ledger-churn-transport/v1"

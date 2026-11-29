@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/statelock"
+	"github.com/edgepillar/zenon-spv/internal/statelock"
 )
 
 const pilotHelperEnvironment = "SPV_PILOT_PROCESS_HELPER"

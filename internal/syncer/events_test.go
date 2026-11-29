@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/fetch"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 func decodeWatchEvent(t *testing.T, p []byte) watchEvent {

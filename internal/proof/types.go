@@ -1,7 +1,7 @@
 package proof
 
 import (
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // HeaderBundle is the wire payload consumed by the SPV verifier.
@@ -43,10 +43,10 @@ type HeaderBundle struct {
 //
 // Defined per ADR 0001. Verifier in internal/verify/segment.go runs:
 //
-//   1. Per-block: recompute ComputeHash, verify Ed25519 signature.
-//   2. Account-chain linkage: PreviousHash + Height monotonicity.
-//   3. Per-block: look up the matching CommitmentEvidence in
-//      HeaderBundle.Commitments and run VerifyCommitment.
+//  1. Per-block: recompute ComputeHash, verify Ed25519 signature.
+//  2. Account-chain linkage: PreviousHash + Height monotonicity.
+//  3. Per-block: look up the matching CommitmentEvidence in
+//     HeaderBundle.Commitments and run VerifyCommitment.
 //
 // Caveat (per bounded-verification §G1, NG1, NG2): ACCEPT proves
 // that THIS sequence of (address, height, hash) triples was committed

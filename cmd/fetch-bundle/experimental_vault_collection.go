@@ -12,8 +12,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/fetch"
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 const experimentalVaultCollectionCommand = "experimental-vault-balance"

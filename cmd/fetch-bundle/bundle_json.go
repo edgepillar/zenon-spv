@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 // encodeBundleBounded accumulates at most maxBytes of compact wire JSON,

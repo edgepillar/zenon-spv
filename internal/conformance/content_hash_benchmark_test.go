@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Include unsorted inputs when evaluating hash allocation changes. Every

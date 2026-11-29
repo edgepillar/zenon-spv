@@ -24,7 +24,7 @@ WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 SCENARIO_PATH = "tools/offline-pilot/manifest.go"
 DEPENDENCIES = {
     "check-candidate-archive.py": (34806, "795f5a456576256b80239c89fbb8543aad50f901bdc24b2f77504b39c45cb14d"),
-    "check-exported-candidate.py": (10446, "bb2d20cb30ee31ae004b6d050bf51fa96f95594e0ea31755e928f6a726a708ba"),
+    "check-exported-candidate.py": (10939, "d611654d431acc2c554b330ea4d7633fc64de4d6c0ba89e32b6ef9881551e2cf"),
 }
 _PRIMITIVES = None
 
@@ -195,7 +195,7 @@ def parse_scenarios(raw):
         require(len(rows) <= 256, "scenario_source_syntax")
     take("punctuation", "}")
     require(bool(rows), "scenario_source_syntax")
-    tail = ('const modulePath = "github.com/0x3639/zenon-spv"\n'
+    tail = ('const modulePath = "github.com/edgepillar/zenon-spv"\n'
             'const binaryMarker = "offline-pilot-binary "\nvar corpusPaths = []string{\n'
             + "".join(json.dumps(name) + ",\n" for name in c.CORPUS) + "}\n")
     require(selected[position:] == tokens(tail), "scenario_source_syntax")

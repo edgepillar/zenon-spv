@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // The preceding whole-object encoder is an independent byte-format reference.

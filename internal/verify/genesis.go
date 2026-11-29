@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Mainnet genesis trust root for Zenon Network of Momentum (chain_id=1).

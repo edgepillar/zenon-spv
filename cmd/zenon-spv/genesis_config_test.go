@@ -13,8 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 var anchorEnvNames = []string{"ZENON_SPV_GENESIS_HASH", "ZENON_SPV_CHAIN_ID", "ZENON_SPV_GENESIS_HEIGHT"}

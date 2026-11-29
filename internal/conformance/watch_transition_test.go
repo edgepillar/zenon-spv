@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x3639/zenon-spv/internal/fetch"
-	"github.com/0x3639/zenon-spv/internal/syncer"
-	"github.com/0x3639/zenon-spv/internal/verify"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/syncer"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 func TestWatchNodeTransitionPersistsV2Progress(t *testing.T) {

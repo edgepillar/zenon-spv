@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // Exact prior helper body from b4ef6d48aa9cabe8a6353cd8e42418ba072ad854,

@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 func delayedSegmentFixture(t *testing.T) (GenesisTrustRoot, []chain.Header, proof.AccountSegment, []proof.CommitmentEvidence) {

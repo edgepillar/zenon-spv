@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/0x3639/zenon-spv/internal/chain"
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 // VerifiedState owns an immutable retained window and its verification options.
@@ -58,6 +58,17 @@ func NewVerifiedState(anchor GenesisTrustRoot, opts VerifyOptions) (VerifiedStat
 // Integrity, anchor/profile matching, and retained producer authorization are
 // rechecked; evicted ancestry and file authenticity cannot be reconstructed.
 func LoadTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions) (VerifiedState, error) {
+	return loadTrustedState(path, anchor, opts, nil)
+}
+
+// LoadPinnedTrustedState requires both a context match and an existing file.
+// The pin is checked before accessing the file. File provenance remains a
+// separate caller trust input.
+func LoadPinnedTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions, expected chain.Hash) (VerifiedState, error) {
+	return loadTrustedState(path, anchor, opts, &expected)
+}
+
+func loadTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions, expected *chain.Hash) (VerifiedState, error) {
 	if path == "" {
 		return VerifiedState{}, errors.New("trusted state path is empty")
 	}
@@ -65,12 +76,21 @@ func LoadTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions) 
 	if err != nil {
 		return VerifiedState{}, err
 	}
-	state, err := loadOrInit(path, anchor, opts.Policy, false, func(full HeaderState) error {
+	if expected != nil {
+		initial := VerifiedState{data: &verifiedStateData{state: newHeaderState(anchor, opts.Policy, false), opts: opts}}
+		if err := initial.RequireContextFingerprint(*expected); err != nil {
+			return VerifiedState{}, err
+		}
+	}
+	state, err := loadRetainedState(path, anchor, opts.Policy, false, func(full HeaderState) error {
 		if r := AuthorizeRetainedWindow(full, opts); r.Outcome != OutcomeAccept {
 			return &StateAuthorizationError{Result: r}
 		}
 		return nil
 	})
+	if expected == nil && errors.Is(err, os.ErrNotExist) {
+		state, err = newHeaderState(anchor, opts.Policy, false), nil
+	}
 	if err != nil {
 		return VerifiedState{}, err
 	}

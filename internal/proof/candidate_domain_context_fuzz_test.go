@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/0x3639/zenon-spv/internal/proof"
+	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 // This independent encoder also checks every accepted fuzz result against the

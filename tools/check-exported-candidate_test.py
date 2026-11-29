@@ -156,6 +156,24 @@ class ExportCheckTests(unittest.TestCase):
             (root / "internal" / "facts.json").write_bytes(b"changed\n")
             self.assertNotEqual(export.input_fingerprint(root), hashlib.sha256(wire).hexdigest())
 
+    def test_current_source_fingerprint_includes_facade_and_example(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            values = source_fixture(root)
+            values.update({"go.mod": b"module github.com/edgepillar/zenon-spv\n",
+                           "spv.go": b"package spv\n",
+                           "examples/verify-bundle/testdata/input.json": b"{}\n"})
+            for name, raw in values.items():
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(raw)
+            digest = hashlib.sha256()
+            for name, raw in sorted(values.items()):
+                encoded = name.encode()
+                digest.update(len(encoded).to_bytes(8, "big") + encoded)
+                digest.update(len(raw).to_bytes(8, "big") + raw)
+            self.assertEqual(export.input_fingerprint(root), digest.hexdigest())
+
     def test_source_type_entry_and_byte_bounds(self):
         for mode in ("missing", "module", "extra_cr", "directory", "bytes", "entries", "depth"):
             with self.subTest(control=mode), tempfile.TemporaryDirectory() as directory:

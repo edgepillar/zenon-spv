@@ -73,7 +73,7 @@ var scenarios = []scenario{
 	{"process_lock_release", "internal/statelock", "TestStateLockReleasedOnProcessExitOrKill", nil},
 }
 
-const modulePath = "github.com/0x3639/zenon-spv"
+const modulePath = "github.com/edgepillar/zenon-spv"
 const binaryMarker = "offline-pilot-binary "
 
 var corpusPaths = []string{

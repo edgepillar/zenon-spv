@@ -9,7 +9,8 @@ import (
 )
 
 // Match the independent exported-candidate checker. Count every child entry,
-// including directories and unselected extensions; the three roots have depth 1.
+// including directories and unselected extensions. At the repository root,
+// only top-level Go inputs and the examples tree contribute to the budget.
 const maxSourceEntries = 32768
 const maxSourceDepth = 32
 const sourceDirectoryPage = 64
@@ -56,6 +57,7 @@ func sourceInputPaths(openDirectory func(string) (sourceDirectory, error)) ([]st
 			return err
 		}
 		readErr := func() error {
+			rootEntries := 0
 			for {
 				// A single overflow entry proves refusal without reading a full
 				// page beyond the remaining aggregate budget.
@@ -65,6 +67,24 @@ func sourceInputPaths(openDirectory func(string) (sourceDirectory, error)) ([]st
 					return os.ErrInvalid
 				}
 				for _, child := range page {
+					if depth == 0 {
+						rootEntries++
+						if rootEntries > maxSourceEntries {
+							return os.ErrInvalid
+						}
+						if child.Name() == "examples" {
+							if err := walk("examples", 1); err != nil {
+								return err
+							}
+							continue
+						}
+						if !strings.HasSuffix(child.Name(), ".go") {
+							continue
+						}
+						if child.IsDir() {
+							return os.ErrInvalid
+						}
+					}
 					entries++
 					if entries > maxSourceEntries || child.Type()&os.ModeSymlink != 0 {
 						return os.ErrInvalid
@@ -96,6 +116,9 @@ func sourceInputPaths(openDirectory func(string) (sourceDirectory, error)) ([]st
 		if err := walk(root, 1); err != nil {
 			return nil, err
 		}
+	}
+	if err := walk(".", 0); err != nil {
+		return nil, err
 	}
 	slices.Sort(paths)
 	return paths, nil

@@ -59,10 +59,20 @@ def input_fingerprint(root):
         module = b"".join(chunks(stream, size, "source"))
     line = module.split(b"\n", 1)[0]
     line = line[:-1] if line.endswith(b"\r") else line
-    checker.require(line == b"module github.com/0x3639/zenon-spv", "source")
+    current = line == b"module github.com/edgepillar/zenon-spv"
+    checker.require(current or line == b"module github.com/0x3639/zenon-spv", "source")
     paths = ["go.mod", "go.sum"]
     pending = [(root / name, 1) for name in ("cmd", "internal", "tools")]
     entries = 0
+    if current:
+        with os.scandir(root) as children:
+            for count, child in enumerate(children, start=1):
+                checker.require(count <= SOURCE_ENTRIES, "source")
+                if child.name == "examples":
+                    pending.append((Path(child.path), 1))
+                elif child.name.endswith(".go"):
+                    entries += 1
+                    paths.append(child.name)
     while pending:
         directory, depth = pending.pop()
         checker.require(depth <= 32 and directory.is_dir() and not directory.is_symlink(), "source")
