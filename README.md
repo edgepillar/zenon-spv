@@ -405,7 +405,14 @@ already rule out?":
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+The Go verifier under `cmd/` and `internal/` is covered by the root
+[MIT license](LICENSE). Any future public Go facade will use the same license.
+
+Research and qualification tools under `tools/` include `GPL-3.0-only` files.
+Individual SPDX headers identify their licenses. The
+[exporter notices](tools/ledger-export/THIRD_PARTY_NOTICES) and
+[transport notices](tools/ledger-transport/THIRD_PARTY_NOTICES) record the
+terms for those packages.
 
 ## See also
 
