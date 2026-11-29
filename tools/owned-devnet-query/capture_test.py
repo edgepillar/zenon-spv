@@ -1254,7 +1254,8 @@ class HostBoundaryTests(unittest.TestCase):
                     if case == "bad-packages":
                         trace.prepare_packages.side_effect = model.Refused(reason)
 
-                    def stop_at_fixture(*args):
+                    def stop_at_fixture(*args, observer=None):
+                        self.assertIsNone(observer)
                         self.assertIs(args[4], mock.sentinel.executable_node)
                         self.assertIs(args[5], mock.sentinel.prepared_packages)
                         phase = args[-2]
@@ -1267,7 +1268,8 @@ class HostBoundaryTests(unittest.TestCase):
                         if not consumer_failed:
                             raise model.Refused("test_fixture_boundary")
 
-                    def reject_query(contract, record, *args):
+                    def reject_query(contract, record, *args, vault=None):
+                        self.assertIsNone(vault)
                         trace.consume_query()
                         return record.run("consume-query", [sys.executable, "-I", "-B", "-c",
                             "import sys; sys.stdout.buffer.write(" + repr(consumer_failure_fixture()) + "); sys.exit(2)"],

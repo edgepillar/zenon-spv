@@ -246,6 +246,17 @@ expectation when one is available. A zero root, absent or zero value, or
 unavailable, inconsistent or pruned witness leaves this gate open. Keep
 the gateway available through evidence collection. An owned fixture
 requiring new deployment or deposit signatures needs separate authorization.
+
+The owned runner selects the positive read with the reviewed reference-gas
+renewal contract and an explicit `vault_selection` dispatch input. Supply a
+JSON object with format `owned-devnet-positive-vault/v1`, the independently
+selected `fixture_account` and its `l2_chain_id`. The runner retains the
+witness while the gateway serves the deposit batch and carries its numeric
+identity into the L1 query. The closed-ledger oracle and the vault-capable
+consumer each use their own source and archive pins. The archive reader
+checks the original gateway responses, the three accepted L1 rows and the
+exact typed vault amount.
+
 For one isolated chain-69 attempt, use the previous experiment's planning
 bounds of 50 minutes, at most 8 GiB of new disk use and at least 19 GiB
 free at start. Stop at the first complete positive result or the cap.

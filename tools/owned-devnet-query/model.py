@@ -389,6 +389,7 @@ class ExecutionIdentity:
     run_id: int
     run_attempt: int
     actor: str
+    vault_selection: bytes | None = None
 
 
 def require_dispatch_metadata(contract, environment, event, run, source_revision):
@@ -414,8 +415,9 @@ def require_dispatch_metadata(contract, environment, event, run, source_revision
             "workflow_run_id")
     require(environment.get("GITHUB_RUN_ATTEMPT") == "1", "workflow_rerun")
     inputs = event.get("inputs")
-    exact_keys(inputs, {"execute_owned_fixture", "ack_contract_sha256",
-                       "expected_source_revision"}, "dispatch_inputs")
+    fields = {"execute_owned_fixture", "ack_contract_sha256", "expected_source_revision"}
+    require(type(inputs) is dict and fields <= set(inputs) <= fields | {"vault_selection"}
+            and type(inputs.get("vault_selection", "")) is str, "dispatch_inputs")
     execute = inputs["execute_owned_fixture"]
     require(execute is True or (type(execute) is str and execute == "true"),
             "dispatch_not_selected")
