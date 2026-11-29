@@ -442,12 +442,11 @@ def recorded_vault(evidence, contract):
     require(dispatch is not None, "review_vault_dispatch")
     selection = evidence.json(vault.SELECTION, 2048)
     original = evidence.json(vault.OVERLAY, 8192)
+    exact_keys(original, {"devnet_revision", "original", "observed"}, "review_vault_overlay_fields")
     same(original["devnet_revision"], vault.DEVNET_REVISION, "review_vault_overlay_source")
     same(original["original"], {"lib.ts": dict(zip(("bytes", "sha256"), vault.LIB_PIN)),
          "deposit.ts": dict(zip(("bytes", "sha256"), vault.DEPOSIT_PIN))}, "review_vault_overlay_pins")
-    exact_keys(original["observed"], {"d4-observed-lib.ts", "d4-observed-deposit.ts"}, "review_vault_overlay_files")
-    for item in original["observed"].values():
-        model.pin(item, 64 << 10)
+    same(original["observed"], vault.OVERLAY_PINS, "review_vault_overlay_output_pins")
     marker = {"format": "owned-devnet-vault-sends/v1", "sender": selection["deposit"]["sender"],
               "deposit_send_hash": selection["deposit"]["send_hash"], "deployment_send_hash": selection["deployment"]["send_hash"],
               "deposit_amount_base_units": selection["deposit_amount_base_units"], "contract_id": selection["contract_id"],

@@ -11,6 +11,7 @@ from unittest.mock import patch
 import artifacts
 import model
 from query_checks import address_text
+import review
 import vault_capture as vault
 
 HERE = Path(__file__).resolve().parent
@@ -123,6 +124,30 @@ class FixtureVaultTests(unittest.TestCase):
         self.assertEqual(artifacts.component_selection(CONTRACT, "parent_oracle", chosen),
                          artifacts.component_selection(CONTRACT, "parent_oracle"))
         self.assertNotEqual(artifacts.component_selection(CONTRACT, "consumer"), chosen)
+
+    def test_review_requires_exact_observed_source(self):
+        observed = {
+            **vault.OVERLAY_PINS,
+            "d4-observed-deposit.ts": {**vault.OVERLAY_PINS["d4-observed-deposit.ts"], "sha256": "11" * 32},
+        }
+        documents = {
+            vault.SELECTION: self.selection,
+            vault.OVERLAY: {
+                "devnet_revision": vault.DEVNET_REVISION,
+                "original": {
+                    "lib.ts": dict(zip(("bytes", "sha256"), vault.LIB_PIN)),
+                    "deposit.ts": dict(zip(("bytes", "sha256"), vault.DEPOSIT_PIN)),
+                },
+                "observed": observed,
+            },
+        }
+        evidence = SimpleNamespace(
+            pins={"evidence/" + vault.SELECTOR: {}},
+            bytes=lambda name, limit: model.canonical(self.dispatch),
+            json=lambda name, limit: documents[name],
+        )
+        with self.assertRaisesRegex(model.Refused, "review_vault_overlay_output_pins"):
+            review.recorded_vault(evidence, CONTRACT)
 
     def test_observer_validates_completed_command(self):
         recorded = {}

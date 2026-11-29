@@ -16,6 +16,14 @@ from review_l2_storage import gateway_witness
 DEVNET_REVISION = "cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f"
 LIB_PIN = (24841, "e70394b06701bfa56eb124d671412880f36b0cdb23605624f781117fd79ce0ba")
 DEPOSIT_PIN = (977, "3045d3fca9e73dd65eb3887298f8120dd3b1518237cfb0670f25b0c0bda81938")
+OVERLAY_PINS = {
+    "d4-observed-lib.ts": {
+        "bytes": 24939, "sha256": "1eb3a78ee3480b8a7f39af5966b9be4d004db42f94ba14c72c665dc8ba0d1ae5",
+    },
+    "d4-observed-deposit.ts": {
+        "bytes": 1441, "sha256": "a2c6728ff8d2c1564a75c0d0d69456d851eaf8152ea807f453483555fb577613",
+    },
+}
 MARKER = b"D4_VAULT_SELECTION "
 VAULT_CODE = "f7de3e6f84434ce1ade0c45d91c0720c36d2892db3eef80c1e742717753569ff"
 VAULT_INTERFACE = "26f4d8c1b1d1cbf9dcf2ed4d99fcbc4b8e81af5bfb476c756bfd99b759fefba9"
@@ -183,6 +191,7 @@ def prepare_overlay(source_root, recorder):
             os.fsync(stream.fileno())
         file.chmod(0o400)
         report[name] = regular_pin(file, len(raw))
+    same(report, OVERLAY_PINS, "vault_overlay_output_pins")
     recorder.seal(OVERLAY, canonical({"devnet_revision": DEVNET_REVISION,
         "original": {name: dict(zip(("bytes", "sha256"), pin(raw))) for name, raw in amounts.items()},
         "observed": report}))
