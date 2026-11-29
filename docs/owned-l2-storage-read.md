@@ -159,9 +159,12 @@ The collector derives the path and issues one bounded
 `zeno_getProof(domainId, [path], batchId)` request. Use the witness file
 after a successful process exit. An unavailable or pruned batch returns
 exit 2 and supplies no witness. A response for a different batch, domain
-or path is refused. In the offline CLI the accepted L1 `BatchEntry`
-supplies the root, and the verifier derives the same path from the
-separate request.
+or path is refused. For a pinned nonzero candidate root, pass
+`--expect-post-state-root "$POST_STATE_ROOT"` using the independently
+selected lowercase 32-byte hex value. The collector refuses a different
+root before writing witness bytes. The offline CLI gets root authority
+from its accepted L1 `BatchEntry` and derives the path from the separate
+request.
 [Pinned gateway API](https://github.com/Zeno-L2/zeno-executor/blob/a14bf0e08dad8eabeb1a0e0add9bbaf1e2adac9f/docs/gateway-api.md)
 
 The SDK maps the L1 account to
@@ -218,9 +221,10 @@ before shutdown. An existing read-only capture can supply the same inputs.
    data selects the experiment's deposit and batch.
    [Pinned deposit flow](https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/flows/deposit.ts#L16-L31)
 3. **Capture while the gateway retains the batch.** Use
-   `experimental-vault-balance` for the chosen numeric batch while
-   the gateway still retains it, even if the L1 header window is still
-   being collected. Retain the original `zeno_getProof` result and the
+   `experimental-vault-balance` with the chosen numeric batch and
+   `--expect-post-state-root "$POST_STATE_ROOT"` while the gateway still
+   retains the batch. Capture can run before the L1 header window is ready.
+   Retain the original `zeno_getProof` result and the
    request and exit/completeness records. An unavailable or pruned
    batch ends the selected attempt. A replacement batch needs a new
    explicit selection.

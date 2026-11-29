@@ -26,15 +26,21 @@ func TestExperimentalVaultCollection(t *testing.T) {
 		batch, strings.Repeat("00", 32), path, path, strings.Repeat("00", 66))
 	options := []string{"--domain-id", "1", "--batch-id", batch, "--contract-id", strings.Repeat("11", 32),
 		"--account-hex", "00" + strings.Repeat("22", 19), "--token-standard-hex", strings.Repeat("33", 10)}
+	root := strings.Repeat("1a", 32)
+	rootBoundResult := strings.Replace(result, strings.Repeat("00", 32), root, 1)
+	rootPin := []string{"--expect-post-state-root", root}
 	for _, c := range []struct {
-		name, body string
-		code       int
+		name, body, want string
+		flags            []string
+		code             int
 	}{
-		{"exact selection", `"result":` + result, 0},
-		{"other batch", `"result":` + strings.Replace(result, batch, "9007199254740994", 1), 1},
-		{"pruned batch", `"error":{"code":-32002,"message":"PRIVATE response text"}`, 2},
-		{"unavailable", `"result":null`, 2},
-		{"response limit", `"result":` + strings.Repeat(" ", fetch.MaxCandidateZenoStorageResultBytes+2048) + result, 1},
+		{"exact selection", `"result":` + result, result, nil, 0},
+		{"matching root pin", `"result":` + rootBoundResult, rootBoundResult, rootPin, 0},
+		{"mismatched root pin", `"result":` + result, "", rootPin, 1},
+		{"other batch", `"result":` + strings.Replace(rootBoundResult, batch, "9007199254740994", 1), "", rootPin, 1},
+		{"pruned batch", `"error":{"code":-32002,"message":"PRIVATE response text"}`, "", rootPin, 2},
+		{"unavailable", `"result":null`, "", nil, 2},
+		{"response limit", `"result":` + strings.Repeat(" ", fetch.MaxCandidateZenoStorageResultBytes+2048) + result, "", nil, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -55,12 +61,13 @@ func TestExperimentalVaultCollection(t *testing.T) {
 			}))
 			defer server.Close()
 			args := append([]string{"--rpc", server.URL}, options...)
+			args = append(args, c.flags...)
 			var out, stderr bytes.Buffer
 			code := runExperimentalVaultCollection(context.Background(), args, &out, &stderr, fetch.NewClient)
 			if code != c.code || calls.Load() != 1 || strings.Contains(stderr.String(), "PRIVATE") {
 				t.Fatal("unexpected collector completion", code, calls.Load(), stderr.String())
 			}
-			if code == 0 && (out.String() != result+"\n" || stderr.Len() != 0) || code != 0 && out.Len() != 0 {
+			if code == 0 && (out.String() != c.want+"\n" || stderr.Len() != 0) || code != 0 && out.Len() != 0 {
 				t.Fatal("collector exposed an incomplete or changed result")
 			}
 		})
@@ -73,8 +80,19 @@ func TestExperimentalVaultCollection(t *testing.T) {
 	if code := runExperimentalVaultCollection(context.Background(), options, &out, &stderr, noClient); code != 64 || out.Len() != 0 {
 		t.Fatal("missing endpoint was accepted")
 	}
-	options = append(options, "--rpc", "http://127.0.0.1:1", "--batch-id", "0")
-	if code := runExperimentalVaultCollection(context.Background(), options, &out, &stderr, noClient); code != 64 || out.Len() != 0 {
-		t.Fatal("duplicate batch option was accepted")
+	endpointOptions := append([]string{"--rpc", "http://127.0.0.1:1"}, options...)
+	for _, invalid := range [][]string{
+		{"--batch-id", "0"},
+		{"--expect-post-state-root", ""},
+		{"--expect-post-state-root", strings.Repeat("00", 32)},
+		{"--expect-post-state-root", strings.ToUpper(root)},
+		{"--expect-post-state-root", "0x" + root},
+		{"--expect-post-state-root", root[:62]},
+		{"--expect-post-state-root", root, "--expect-post-state-root", root},
+	} {
+		args := append(append([]string(nil), endpointOptions...), invalid...)
+		if code := runExperimentalVaultCollection(context.Background(), args, &out, &stderr, noClient); code != 64 || out.Len() != 0 {
+			t.Fatal("invalid or duplicate option was accepted")
+		}
 	}
 }

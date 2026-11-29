@@ -12,12 +12,13 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/fetch"
 	"github.com/edgepillar/zenon-spv/internal/proof"
 )
 
 const experimentalVaultCollectionCommand = "experimental-vault-balance"
-const experimentalVaultCollectionUsage = "Usage: fetch-bundle experimental-vault-balance --rpc <url> --domain-id <u32> --batch-id <u64> --contract-id <64-hex> --account-hex <40-hex> --token-standard-hex <20-hex> [--timeout <duration>]\n"
+const experimentalVaultCollectionUsage = "Usage: fetch-bundle experimental-vault-balance --rpc <url> --domain-id <u32> --batch-id <u64> --contract-id <64-hex> --account-hex <40-hex> --token-standard-hex <20-hex> [--expect-post-state-root <64-hex>] [--timeout <duration>]\n"
 
 func runExperimentalVaultCollection(parent context.Context, args []string, stdout, stderr io.Writer, clientFor func(string) *fetch.Client) int {
 	fail := func(code int, message string) int {
@@ -32,6 +33,7 @@ func runExperimentalVaultCollection(parent context.Context, args []string, stdou
 	contract := fs.String("contract-id", "", "selected vault contract ID")
 	account := fs.String("account-hex", "", "selected L1 account bytes")
 	token := fs.String("token-standard-hex", "", "selected token standard bytes")
+	postStateRoot := fs.String("expect-post-state-root", "", "selected nonzero post-state root")
 	timeout := fs.Duration("timeout", 30*time.Second, "overall timeout (positive, at most 10m)")
 	guards := make(map[string]*collectionFlag)
 	fs.VisitAll(func(f *flag.Flag) {
@@ -47,7 +49,7 @@ func runExperimentalVaultCollection(parent context.Context, args []string, stdou
 		return fail(64, "invalid arguments")
 	}
 	for name, guard := range guards {
-		if guard.invalid || !guard.supplied && name != "timeout" {
+		if guard.invalid || !guard.supplied && name != "timeout" && name != "expect-post-state-root" {
 			return fail(64, "invalid arguments")
 		}
 	}
@@ -60,13 +62,21 @@ func runExperimentalVaultCollection(parent context.Context, args []string, stdou
 	if err != nil {
 		return fail(64, "invalid arguments")
 	}
+	var expectedRoot *chain.Hash
+	if guards["expect-post-state-root"].supplied {
+		root, ok := collectionHash(*postStateRoot)
+		if !ok {
+			return fail(64, "invalid arguments")
+		}
+		expectedRoot = &root
+	}
 	key := vault.LocalKey()
 	selection := fetch.CandidateZenoStorageSelection{DomainID: uint32(*domain), BatchID: *batch,
 		Path: proof.CandidatePhase1StoragePath(vault.ContractID, key[:])}
 
 	ctx, cancel := context.WithTimeout(parent, *timeout)
 	defer cancel()
-	raw, err := clientFor(*rpc).FetchCandidateZenoStorage(ctx, selection)
+	raw, err := clientFor(*rpc).FetchCandidateZenoStorage(ctx, selection, expectedRoot)
 	if errors.Is(err, fetch.ErrCandidateZenoStorageUnavailable) {
 		return fail(2, "proof unavailable")
 	}
