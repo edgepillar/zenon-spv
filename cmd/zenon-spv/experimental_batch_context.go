@@ -42,7 +42,7 @@ type experimentalContextCLIReport struct {
 	StateOutput                   *experimentalContextStateOutput                 `json:"state_output,omitempty"`
 	Result                        *verify.ExperimentalBatchContextResult          `json:"result"`
 	Gateway                       *verify.ExperimentalBatchEntryGatewayComparison `json:"gateway_comparison"`
-	L2Storage                     *experimentalL2StorageReport                    `json:"l2_storage,omitempty"`
+	L2Storage                     *verify.ExperimentalL2StorageResult             `json:"l2_storage,omitempty"`
 	Persistence                   string                                          `json:"persistence"`
 	RPCRequests                   uint32                                          `json:"rpc_requests"`
 	ProductionStateValueGuarantee bool                                            `json:"production_state_value_guarantee"`
@@ -244,7 +244,16 @@ func runExperimentalBatchContext(command string, args []string, stdout, stderr i
 	if err != nil {
 		return finish(70, "query", "invalid_configuration")
 	}
-	result, err := query.QueryWitnesses(request, bundle.Witnesses)
+	var result verify.ExperimentalBatchContextResult
+	var l2Query verify.ExperimentalL2StorageQuery
+	if l2Requested {
+		result, l2Query, err = query.QueryWitnessesForL2Storage(request, bundle.Witnesses, l2Request.selection, l2Request.profile)
+	} else {
+		result, err = query.QueryWitnesses(request, bundle.Witnesses)
+	}
+	if errors.Is(err, verify.ErrExperimentalL2StorageProfile) {
+		return finish(2, "l2_storage_witness", "unsupported_profile")
+	}
 	if err != nil {
 		code, category := experimentalBatchContextQueryError(err)
 		return finish(code, "query", category)
@@ -254,15 +263,21 @@ func runExperimentalBatchContext(command string, args []string, stdout, stderr i
 		if err != nil {
 			return finish(70, "l2_storage_witness", "invalid_input")
 		}
-		storage, err := checkExperimentalL2Storage(result, l2Request, raw)
+		selection, root, ok := l2Query.Selection()
+		if !ok {
+			return finish(70, "l2_storage_witness", "invalid_configuration")
+		}
+		witness, err := fetch.DecodeCandidateZenoStorageWitnessWithLimits(raw, selection, &root, l2Request.profile.ProofLimits())
+		var storage verify.ExperimentalL2StorageResult
+		if err == nil {
+			storage, err = l2Query.VerifyWitness(witness)
+		}
 		switch {
-		case errors.Is(err, errExperimentalL2StorageProfile):
-			return finish(2, "l2_storage_witness", "unsupported_profile")
 		case errors.Is(err, fetch.ErrCandidateZenoStorageUnavailable):
 			return finish(2, "l2_storage_witness", "unavailable")
-		case errors.Is(err, fetch.ErrCandidateZenoStorageIdentity):
+		case errors.Is(err, fetch.ErrCandidateZenoStorageIdentity), errors.Is(err, verify.ErrExperimentalL2StorageIdentity):
 			return finish(1, "l2_storage_witness", "identity_mismatch")
-		case errors.Is(err, errExperimentalVaultValue):
+		case errors.Is(err, verify.ErrExperimentalVaultValue):
 			return finish(1, "l2_storage_witness", "invalid_vault_value")
 		case err != nil:
 			return finish(1, "l2_storage_witness", "invalid_witness")

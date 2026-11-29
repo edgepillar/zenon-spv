@@ -116,7 +116,7 @@ func CheckCandidateBalanceProof(claim CandidateBalanceClaim, raw []byte, limits 
 }
 
 func checkCandidateSMT(root, path chain.Hash, value, raw []byte, present, compare bool, limits CandidateSMTLimits) (CandidateSMTMatch, error) {
-	if !validCandidateSMTLimits(limits) || len(raw) > limits.MaxProofBytes || len(value) > limits.MaxValueBytes {
+	if !limits.Valid() || len(raw) > limits.MaxProofBytes || len(value) > limits.MaxValueBytes {
 		return CandidateSMTMatch{}, ErrCandidateSMTBounds
 	}
 	view, err := parseCandidateSMT(raw, limits)
@@ -131,7 +131,8 @@ func checkCandidateSMT(root, path chain.Hash, value, raw []byte, present, compar
 	return match, nil
 }
 
-func validCandidateSMTLimits(limits CandidateSMTLimits) bool {
+// Valid reports whether both limits fit the candidate proof format and local work ceiling.
+func (limits CandidateSMTLimits) Valid() bool {
 	return limits.MaxProofBytes >= 99 && limits.MaxProofBytes <= CandidateSMTMaxProofBytes &&
 		limits.MaxValueBytes > 0 && limits.MaxValueBytes <= CandidateSMTMaxValueBytes
 }
@@ -147,7 +148,7 @@ type candidateSMTView struct {
 }
 
 func parseCandidateSMT(raw []byte, limits CandidateSMTLimits) (candidateSMTView, error) {
-	if !validCandidateSMTLimits(limits) || len(raw) > limits.MaxProofBytes {
+	if !limits.Valid() || len(raw) > limits.MaxProofBytes {
 		return candidateSMTView{}, ErrCandidateSMTBounds
 	}
 	if len(raw) < 99 || raw[0] > 1 {
