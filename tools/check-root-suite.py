@@ -16,7 +16,7 @@ import sys
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
-DEPENDENCY = (17361, "dc1a5068520a202076c552d3fce04510eb6f717d7e0f5f4b502a16108b53da94")
+DEPENDENCY = (17365, "70565cfda5d8764b1c540773ded5e8ccd5467dd2891d8421dd4e16873b9c02bd")
 MODULE = "github.com/edgepillar/zenon-spv"
 SOURCE_ROOT_GROUP = "compiled-source-enumeration/v1"
 COMPILED_NATIVE_OBSERVER_GROUP = "compiled-native-observers/v1"
