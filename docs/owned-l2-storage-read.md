@@ -188,36 +188,52 @@ vault value decoding.
 ## First positive post-deposit read
 
 The retained attempt 1 archive ends with batch 0 at H126 and a zero L2
-commitment. Its fixture command completed and its runtime closed. Use an
-existing read-only capture if it contains the deployment, deposit and
-positive batch evidence below. The empty commitment stays evidence for
-the earlier absence probe. [Retained attempt](typed-query-evidence-2026-11-27.md#successful-owned-batchentry-query-on-28-november)
+commitment. The indexed requests cover 38 L1 JSON-RPC calls and the archive
+records both fixture command exits. A positive replay needs additional
+evidence from the L2 gateway and the selected deployment.
+[Retained attempt](typed-query-evidence-2026-11-27.md#successful-owned-batchentry-query-on-28-november)
 
-1. **Select one deployment and account.** Record the selected chain and
-   domain, component source revisions, the deployment completion receipt or
-   authenticated deployment record, the actual deployed `contract_id`,
-   and its deployed module and interface digests. The pinned devnet flow
-   takes the ID from the successful finalize receipt. Match the interface
-   to the pinned SDK vault. Record the account and ZTS before collection.
-   Derive the local balances key and proof path from those independent
-   inputs. [Finalize receipt](https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/flows/lib.ts#L448-L459)
+The D3 runner selects batch 0 and stops the gateway and executor before
+its final L1 provider capture. A new owned D4 attempt needs a reviewed
+capture contract that selects an eligible batch and retains the L2 proof
+before shutdown. An existing read-only capture can supply the same inputs.
+[Archived batch selection](https://github.com/edgepillar/zenon-spv/blob/c64f5453521f4f334bcb6205bbe00d9adfed3980/tools/owned-devnet-query/model.py#L60-L70)
+[Archived capture order](https://github.com/edgepillar/zenon-spv/blob/c64f5453521f4f334bcb6205bbe00d9adfed3980/tools/owned-devnet-query/runner.py#L330-L345)
+[Gateway and executor shutdown](https://github.com/edgepillar/zenon-spv/blob/c64f5453521f4f334bcb6205bbe00d9adfed3980/tools/owned-devnet-query/engine.py#L584-L588)
+
+1. **Select one deployment and account.** Record the chain, domain,
+   component source revisions, successful deployment finalize receipt or
+   authenticated deployment record, actual deployed `contract_id` and
+   deployed module and interface digests. Match the interface to the
+   pinned SDK vault. Record the account and ZTS independently and derive
+   the balances key and proof path before requesting a witness.
+   [Finalize receipt](https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/flows/lib.ts#L448-L459)
    [Pinned vault interface](https://github.com/Zeno-L2/zeno-contract-sdk-rs/blob/bc1548d75473797f24bb3eb79f5594969c596e39/examples/vault/artifacts/vault.interface.json)
-2. **Select the deposit and exact batch while its state is retained.** Tie
-   the selected account and asset to a successful applied deposit. Select
-   one numeric batch incorporating that deposit and containing a nonzero
-   `PostStateRoot`. In a fresh owned fixture, derive the expected base-unit
-   balance from the initial balance and deposit amount. Retain the corresponding
-   L1 query height/hash, accepted tip, independent anchor, profile, producer
-   schedule and both context pins. Verify all three L1 rows at that header
-   before using the proven BatchEntry root. [Three-row query contract](experimental-batch-context-query.md)
-3. **Collect one proof and run the offline consumer.** Use the exact
-   numeric batch with `experimental-vault-balance` and retain the original
-   `zeno_getProof` result, the request and the real exit/completeness records.
-   Run the CLI above with the typed profile in the example. The 8,327-byte
-   cap covers the 32-byte value, framing and up to 256 encoded siblings.
-   Match the domain, batch, derived path and proven root. Keep the source
-   revisions, archive digests, accepted L1 envelope and CLI output bound
-   to this attempt. [Pinned gateway API](https://github.com/Zeno-L2/zeno-executor/blob/a14bf0e08dad8eabeb1a0e0add9bbaf1e2adac9f/docs/gateway-api.md)
+2. **Freeze one numeric batch.** Record the successful deposit receipt,
+   its transaction and input identity, domain, vault, account and asset.
+   Select one retained numeric batch with a nonzero candidate
+   `PostStateRoot` and record its link to the deposit before requesting
+   the proof. Derive the expected base-unit balance from the selected
+   fixture's initial balance and deposit amount when available. Receipt
+   data selects the experiment's deposit and batch.
+   [Pinned deposit flow](https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/flows/deposit.ts#L16-L31)
+3. **Capture while the gateway retains the batch.** Use
+   `experimental-vault-balance` for the chosen numeric batch while
+   the gateway still retains it, even if the L1 header window is still
+   being collected. Retain the original `zeno_getProof` result and the
+   request and exit/completeness records. An unavailable or pruned
+   batch ends the selected attempt. A replacement batch needs a new
+   explicit selection.
+   [Pinned gateway retention and proof API](https://github.com/Zeno-L2/zeno-executor/blob/a14bf0e08dad8eabeb1a0e0add9bbaf1e2adac9f/docs/gateway-api.md#L5-L9)
+4. **Bind the saved witness to the L1 result offline.** Capture the
+   selected L1 query height/hash, accepted tip, independent anchor, profile,
+   producer schedule and both context pins. Run the CLI above with the
+   typed profile in the example. The 8,327-byte cap covers the 32-byte
+   value, framing and up to 256 encoded siblings. Verify all three L1
+   rows at the selected header. Match the saved witness's domain, batch,
+   derived path and root to the proven BatchEntry. Retain the source
+   revisions, archive digests, accepted L1 envelope and CLI output for
+   this attempt. [Three-row query contract](experimental-batch-context-query.md)
 
 The acceptance record needs exit 0, `l2_storage.present: true`, a canonical
 proof of an exact 32-byte value and a positive typed `amount_base_units`.
