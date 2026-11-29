@@ -61,7 +61,7 @@ func MomentumContentHash(headers []AccountHeader) Hash {
 			index = order[i]
 		}
 		headers[index].putBytes(&row)
-		d.Write(row[:])
+		_, _ = d.Write(row[:])
 	}
 	var out Hash
 	copy(out[:], d.Sum(nil))

@@ -59,7 +59,7 @@ func TestMomentumContentHash_KnownFixture(t *testing.T) {
 	// Compute expected hash from the canonical serialization:
 	// address(20B) || uint64BE(42) || hash(32B), single-row, no sort.
 	d := sha3.New256()
-	d.Write(header.Bytes())
+	_, _ = d.Write(header.Bytes())
 	wantBytes := d.Sum(nil)
 	wantHex := hex.EncodeToString(wantBytes)
 

@@ -108,7 +108,7 @@ func chainFixtureRPC(t *testing.T, n int) (verify.GenesisTrustRoot, []chain.Head
 
 func sha3sumLocal(b []byte) chain.Hash {
 	d := sha3.New256()
-	d.Write(b)
+	_, _ = d.Write(b)
 	var out chain.Hash
 	copy(out[:], d.Sum(nil))
 	return out

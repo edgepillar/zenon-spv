@@ -150,20 +150,20 @@ func (s VerifiedState) VerificationContextJSON() ([]byte, error) {
 func contextFingerprint(c VerificationContext) chain.Hash {
 	d := sha3.New256()
 	if c.SchemaVersion == 2 {
-		d.Write([]byte("zenon-spv/verification-context/v2\x00"))
+		_, _ = d.Write([]byte("zenon-spv/verification-context/v2\x00"))
 	} else {
-		d.Write([]byte("zenon-spv/verification-context/v1\x00"))
+		_, _ = d.Write([]byte("zenon-spv/verification-context/v1\x00"))
 	}
 	var buf [8]byte
 	u64 := func(v uint64) {
 		binary.BigEndian.PutUint64(buf[:], v)
-		d.Write(buf[:])
+		_, _ = d.Write(buf[:])
 	}
-	text := func(v string) { u64(uint64(len(v))); d.Write([]byte(v)) }
+	text := func(v string) { u64(uint64(len(v))); _, _ = d.Write([]byte(v)) }
 	u64(uint64(c.SchemaVersion))
 	u64(c.Anchor.ChainID)
 	u64(c.Anchor.Height)
-	d.Write(c.Anchor.HeaderHash[:])
+	_, _ = d.Write(c.Anchor.HeaderHash[:])
 	p := c.Policy
 	u64(p.W)
 	if c.SchemaVersion == 2 {
@@ -189,12 +189,12 @@ func contextFingerprint(c VerificationContext) chain.Hash {
 		u64(0)
 	} else {
 		u64(1)
-		d.Write(c.Producer.ScheduleHash[:])
+		_, _ = d.Write(c.Producer.ScheduleHash[:])
 	}
 	u64(uint64(len(c.Checkpoints)))
 	for _, cp := range c.Checkpoints {
 		u64(cp.Height)
-		d.Write(cp.HeaderHash[:])
+		_, _ = d.Write(cp.HeaderHash[:])
 	}
 	var out chain.Hash
 	copy(out[:], d.Sum(nil))

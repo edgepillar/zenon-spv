@@ -272,7 +272,7 @@ func descendantBlocksHash(descendants []rpcDescendant) (chain.Hash, error) {
 		if err != nil {
 			return chain.Hash{}, fmt.Errorf("descendant[%d].hash: %w", i, err)
 		}
-		d.Write(h[:])
+		_, _ = d.Write(h[:])
 	}
 	var out chain.Hash
 	copy(out[:], d.Sum(nil))
