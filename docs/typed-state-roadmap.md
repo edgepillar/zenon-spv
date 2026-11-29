@@ -600,6 +600,56 @@ Recommended maximum two active implementation items: one primary Zeno integratio
 This change adopts the planning text only. It does not change repository
 instructions, hooks, storage-tool code, module identity, release tags or historical evidence.
 
+### Isolate core PR checks and research qualification
+
+At `5bb0b60`, the workflow contains 587 authored steps across four job
+definitions. Its main run reported 952 step entries across seven runner jobs,
+77.1 runner-minutes in total, and 25m 03s from the start of selection to the last
+job completing. The tracked state-root research directory contains 480 files
+totalling 35,219,734 logical bytes. These counts describe the pinned source and
+one run. [Source](https://github.com/edgepillar/zenon-spv/tree/5bb0b604b1900941b251837f6b1e0d347d53b9a7) ·
+[Main CI](https://github.com/edgepillar/zenon-spv/actions/runs/46261652781/attempts/1)
+
+| Proposed lane | Required coverage | Expanded authored step budget |
+| --- | --- | ---: |
+| Selection and source binding | Resolve base, feature and checkout revisions and bind the tested tree and changed inputs. Route missing, mixed or unrecognized inputs to full qualification. | 10 |
+| Core Linux | Run the short suite, build both commands and the public example, and check lint, vet and module integrity. Retain the source-bound result. | 16 |
+| Core macOS and Windows | Run the same short suite and builds for both native platforms with platform skips recorded. | 24 total |
+| Core result verification | Check expected platform results and receipt pins. Hold the required check when any expected result is unavailable. | 6 |
+| Full qualification | Keep the native root suites, compiled CLI cases, race, recorded oracles, resource jobs and candidate archives for changes that affect their inputs and for runtime and release qualification. | Measured separately |
+
+Plan the split in this order.
+
+1. **Inventory dependencies.** Record the Git blob and SHA-256 of each moved or
+   referenced input and distinguish inputs required by Go tests from
+   provenance-only references and research jobs. For example, the core
+   `internal/chain` and `internal/proof` tests open
+   `tools/gen-state-root-vectors/testdata/candidate-v3-balances.json`, and
+   the selected devnet genesis test opens its lifecycle harness. Keep those
+   inputs available at their pinned paths during the split. Check all callers
+   in the workflow selectors, ledger transport and reconstruction before
+   considering any directory move.
+2. **Qualify the routing alongside the current workflow.** Compare the core
+   result and qualification selection on the same tree for Go-only, research,
+   cross-boundary and documentation changes. Include a missing or invalid
+   selection case. Record cold and warm results for elapsed time, queue time,
+   runner-minutes, expanded step count and artifact bytes. The core route
+   targets at most 100 reported steps and 10 minutes of wall time after
+   excluding queue time. Preserve full qualification whenever the dependency
+   scope or evidence is uncertain.
+3. **Switch only after reviewing coverage and required checks.** Check exact
+   source and workflow pins for the selected full qualification jobs before
+   changing which checks block merges. Keep the current workflow available
+   for rollback. A later authorized relocation needs a mapping from the
+   original commit, path and blob to the destination commit, path and digest,
+   with license notices and reproduction commands. Keep the frozen
+   `6ecc231` review candidate, original manifests, identity mappings,
+   historical paths and successful, failed and interrupted records (F09).
+
+The first step is read-only. Workflow separation, a change to required checks
+and any relocation each need their own review. D2.5 remains paused pending
+upstream N2 and profile feedback. [Mixed-version profile ADR](mixed-version-profile-adr.md)
+
 ## Deferred scope
 
 - Receipt, event, outbox, every Settlement record and all host adapters in the first month.

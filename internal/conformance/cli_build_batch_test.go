@@ -144,6 +144,9 @@ type queryCLIBatchBinary struct {
 }
 
 func TestQueryCLIBuildBatch(t *testing.T) {
+	if testing.Short() {
+		t.Skip("comparing independent CLI builds requires the full suite")
+	}
 	// Existing candidate evidence is a separate file set. Repeated builds must
 	// compare it without replacement, including after mutation of a private output.
 	exports := t.TempDir()

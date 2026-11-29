@@ -1,74 +1,53 @@
 # SPDX-License-Identifier: MIT
-"""Check that a zero Go exit cannot hide incomplete fast test selection."""
+"""Check collection of short Go tests and propagation of the Go tool exit."""
 
+import contextlib
+import errno
 import importlib.util
 import io
-import json
+import os
 from pathlib import Path
+import subprocess
 import unittest
+from unittest.mock import patch
 
 
 SPEC = importlib.util.spec_from_file_location("test_fast", Path(__file__).with_name("test-fast.py"))
 FAST = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(FAST)
 
-PACKAGE = "example.org/verifier"
-EXPECTED = {(PACKAGE, "TestSelected")}
 
+class FastSuiteTests(unittest.TestCase):
+    def test_runs_short_suite_in_all_core_package_trees(self):
+        ambient = {
+            "PATH": "local-toolchain",
+            "GOWORK": "unrelated.go.work",
+            "GOENV": "unrelated-go-env",
+            "GOFLAGS": "-run=^$",
+        }
+        with patch.dict(os.environ, ambient, clear=True):
+            with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+                self.assertEqual(FAST.main(), 0)
 
-def event(action, name=None, **fields):
-    data = {"Action": action, "Package": PACKAGE, **fields}
-    if name is not None:
-        data["Test"] = name
-    return json.dumps(data).encode() + b"\n"
-
-
-class FastSelectionTests(unittest.TestCase):
-    def check(self, *lines):
-        output = io.StringIO()
-        return FAST.check_events(lines, EXPECTED, output), output.getvalue()
-
-    def test_selected_root_subtest_and_package_pass(self):
-        errors, output = self.check(
-            event("run", "TestSelected"),
-            event("run", "TestSelected/child/with/slashes"),
-            event("output", Output="fixture output\n"),
-            event("pass", "TestSelected/child/with/slashes"),
-            event("pass", "TestSelected"),
-            event("pass"),
+        run.assert_called_once_with(
+            ["go", "test", "-short", "-count=1", "-timeout=2m",
+             ".", "./cmd/...", "./internal/...", "./examples/..."],
+            cwd=Path(__file__).resolve().parent.parent,
+            env={"PATH": "local-toolchain", "GOWORK": "off", "GOENV": "off", "GOFLAGS": ""},
         )
-        self.assertEqual(errors, [])
-        self.assertEqual(output, "fixture output\n")
 
-    def test_passing_package_with_no_selected_test_fails(self):
-        errors, _ = self.check(event("pass"))
-        self.assertEqual(errors, [f"Missing passing test {PACKAGE} TestSelected"])
+    def test_preserves_nonzero_exit_and_signal_status(self):
+        for result, expected in ((1, 1), (2, 2), (-9, 137)):
+            with self.subTest(result=result):
+                with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], result)):
+                    self.assertEqual(FAST.main(), expected)
 
-    def test_skipped_subtest_fails(self):
-        errors, _ = self.check(
-            event("run", "TestSelected"),
-            event("run", "TestSelected/child"),
-            event("skip", "TestSelected/child"),
-            event("pass", "TestSelected"),
-            event("pass"),
-        )
-        self.assertTrue(errors)
-
-    def test_missing_package_completion_fails(self):
-        errors, _ = self.check(event("run", "TestSelected"), event("pass", "TestSelected"))
-        self.assertEqual(errors, [f"Missing passing package {PACKAGE}"])
-
-    def test_unexpected_repeated_or_incomplete_events_fail(self):
-        for records in (
-            (event("run", "TestOther"), event("pass", "TestOther")),
-            (event("run", "TestSelected"),),
-            (b'{"Action":\n',),
-        ):
-            with self.subTest(records=records):
-                errors, _ = self.check(
-                    event("run", "TestSelected"), *records, event("pass", "TestSelected"), event("pass")
-                )
-                self.assertTrue(errors)
+    def test_missing_go_tool_fails(self):
+        missing = FileNotFoundError(errno.ENOENT, "Go executable unavailable")
+        with patch.object(subprocess, "run", side_effect=missing):
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(FAST.main(), 1)
+        self.assertIn("Unable to run the fast native tests", stderr.getvalue())
 
 
 if __name__ == "__main__":

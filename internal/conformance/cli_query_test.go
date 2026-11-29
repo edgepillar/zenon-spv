@@ -304,6 +304,9 @@ func selectQueryCLIOption(args []string, name, value string) []string {
 
 func buildQueryCLIs(t *testing.T, names ...string) map[string]string {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("building CLI binaries for conformance requires the full suite")
+	}
 	// Register CLI sources and their internal helpers as test inputs. Some
 	// helpers are only imported by the commands, not by this test package.
 	// Their edits must invalidate a previously cached compiled-workflow pass.

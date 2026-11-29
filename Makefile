@@ -6,7 +6,7 @@ help:
 	@echo "Targets:"
 	@echo "  make build      Build the zenon-spv and fetch-bundle binaries"
 	@echo "  make test       Run the test suite"
-	@echo "  make test-fast  Run the selected native tests for local feedback"
+	@echo "  make test-fast  Run the short Go suite across native core packages"
 	@echo "  make bench      Repeat native verification benchmarks"
 	@echo "  make vet        go vet ./..."
 	@echo "  make lint       golangci-lint run"
