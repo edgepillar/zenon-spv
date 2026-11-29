@@ -35,6 +35,23 @@ markers on the selected node. The existing [resource report][query] records
 a sampled peak of 3.18 GiB of new disk use for the whole fixture. Retain
 these phase boundaries when deciding where to measure or optimize next.
 
+## First-insertion catch-up and readiness
+
+At the pinned reference-gas node, the synchronous [point listener][points]
+fills completed periods and epochs before returning from the insertion
+callback. The 15 November window in the isolated unsigned H2 fixture produced
+182,718 period points, 365,945 database Gets and 183,353 Puts. In the initial
+unconstrained observations the listener took 38.8–52.2 seconds across three
+hosts. [Measurement and fixture scope][catchup]
+
+Two paired Linux trials used the same binary within each pair, fresh databases
+and one Go worker. With a 0.5 CPU quota the listener took 90.9 and 96.4 seconds
+for the same workload, compared with 44.3 and 46.6 seconds without the quota.
+Both capped samples exceeded the recorded 90-second readiness deadline. The
+cause of the signed fixture's readiness timeout remains open. Time the
+listener and the first successful full-identifier read separately on the
+selected node. [First pair][cpu-first] · [Second pair][cpu-second]
+
 ## Full height and hash across recovery
 
 The [original-node replay][replay] used the same reference-gas node revision,
@@ -79,6 +96,10 @@ under that selection. G4 uses the separate [representative-data intake][r1].
 
 [archive]: https://github.com/edgepillar/zenon-spv/actions/runs/46148797542/artifacts/15265652595
 [query]: typed-query-evidence-2026-11-27.md#successful-owned-batchentry-query-on-28-november
+[points]: https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/consensus/points.go#L71
+[catchup]: first-insertion-catchup.md
+[cpu-first]: https://github.com/edgepillar/zenon-spv/actions/runs/44947831301/attempts/1
+[cpu-second]: https://github.com/edgepillar/zenon-spv/actions/runs/44944760245/attempts/1
 [replay]: typed-query-evidence-2026-11-27.md#cross-the-v3-activation-boundary-and-reopen-a-replacement-branch
 [patched]: typed-query-evidence-2026-11-27.md#replay-with-experimentally-hash-bound-node-storage
 [profile]: mixed-version-profile-adr.md
