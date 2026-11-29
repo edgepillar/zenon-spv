@@ -3,10 +3,10 @@
 package proof
 
 import (
+	"crypto/sha3"
 	"encoding/binary"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
-	"golang.org/x/crypto/sha3"
 )
 
 // CandidateSettlementDomainRecordKey derives the selected node's full 27-byte

@@ -2,6 +2,7 @@ package verify
 
 import (
 	"bytes"
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -9,8 +10,6 @@ import (
 	"io"
 	"os"
 	"time"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 )

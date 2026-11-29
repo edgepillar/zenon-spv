@@ -2,13 +2,12 @@ package fetch
 
 import (
 	"context"
+	"crypto/sha3"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/big"
 	"strings"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 )

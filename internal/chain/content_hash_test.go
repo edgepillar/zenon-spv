@@ -1,10 +1,9 @@
 package chain
 
 import (
+	"crypto/sha3"
 	"encoding/hex"
 	"testing"
-
-	"golang.org/x/crypto/sha3"
 )
 
 // TestMomentumContentHash_EmptyMatchesSha3Empty locks in that

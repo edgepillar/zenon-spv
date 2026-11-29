@@ -1,14 +1,13 @@
 package main
 
 import (
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
-
-	"golang.org/x/crypto/sha3"
 )
 
 type contextFingerprintVector struct {

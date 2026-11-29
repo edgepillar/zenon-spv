@@ -1,11 +1,10 @@
 package chain
 
 import (
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-
-	"golang.org/x/crypto/sha3"
 )
 
 // HashSize is the canonical Zenon hash byte length.

@@ -5,6 +5,7 @@ package proof_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -18,7 +19,6 @@ import (
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 	"github.com/0x3639/zenon-spv/internal/proof"
-	"golang.org/x/crypto/sha3"
 )
 
 type candidateDomainRecordVector struct {

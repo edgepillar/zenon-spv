@@ -3,10 +3,10 @@
 package proof
 
 import (
+	"crypto/sha3"
 	"encoding/binary"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
-	"golang.org/x/crypto/sha3"
 )
 
 // CandidateSettlementBatchEntryKey derives the selected node's 35-byte L1

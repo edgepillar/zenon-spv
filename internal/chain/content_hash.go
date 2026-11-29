@@ -3,9 +3,8 @@ package chain
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha3"
 	"slices"
-
-	"golang.org/x/crypto/sha3"
 )
 
 // MomentumContentHash mirrors go-zenon's MomentumContent.Hash —

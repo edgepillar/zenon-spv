@@ -5,6 +5,7 @@ package proof_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -20,7 +21,6 @@ import (
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 	"github.com/0x3639/zenon-spv/internal/proof"
-	"golang.org/x/crypto/sha3"
 )
 
 // These are mathematical fixture checks, not an accepted header/profile or an

@@ -1,10 +1,9 @@
 package main
 
 import (
+	"crypto/sha3"
 	"encoding/binary"
 	"encoding/hex"
-
-	"golang.org/x/crypto/sha3"
 )
 
 // This is a diagnostic schema, not a deserializable verifier state. Encode its

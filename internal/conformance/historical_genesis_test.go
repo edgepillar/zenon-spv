@@ -1,14 +1,13 @@
 package conformance_test
 
 import (
+	"crypto/sha3"
 	"encoding/base64"
 	"encoding/json"
 	"os"
 	"reflect"
 	"slices"
 	"testing"
-
-	"golang.org/x/crypto/sha3"
 
 	"github.com/0x3639/zenon-spv/internal/chain"
 	"github.com/0x3639/zenon-spv/internal/verify"
