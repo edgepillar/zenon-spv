@@ -27,15 +27,15 @@ type CandidateZenoStorageSelection = proof.CandidateZenoStorageSelection
 type CandidateZenoStorageWitness = proof.CandidateZenoStorageWitness
 
 // DecodeCandidateZenoStorageWitness checks the bounded, single-path gateway
-// result. Only an independently verified caller can supply an accepted root.
-func DecodeCandidateZenoStorageWitness(raw []byte, selection CandidateZenoStorageSelection, acceptedRoot *chain.Hash) (CandidateZenoStorageWitness, error) {
-	return DecodeCandidateZenoStorageWitnessWithLimits(raw, selection, acceptedRoot,
+// result. The caller supplies any expected root and establishes its authority.
+func DecodeCandidateZenoStorageWitness(raw []byte, selection CandidateZenoStorageSelection, expectedRoot *chain.Hash) (CandidateZenoStorageWitness, error) {
+	return DecodeCandidateZenoStorageWitnessWithLimits(raw, selection, expectedRoot,
 		proof.CandidateSMTLimits{MaxProofBytes: proof.CandidateSMTMaxProofBytes, MaxValueBytes: proof.CandidateSMTMaxValueBytes})
 }
 
 // DecodeCandidateZenoStorageWitnessWithLimits checks the selected byte budgets
 // before decoding hex proof or value bytes.
-func DecodeCandidateZenoStorageWitnessWithLimits(raw []byte, selection CandidateZenoStorageSelection, acceptedRoot *chain.Hash, limits proof.CandidateSMTLimits) (CandidateZenoStorageWitness, error) {
+func DecodeCandidateZenoStorageWitnessWithLimits(raw []byte, selection CandidateZenoStorageSelection, expectedRoot *chain.Hash, limits proof.CandidateSMTLimits) (CandidateZenoStorageWitness, error) {
 	if !limits.Valid() || len(raw) > MaxCandidateZenoStorageResultBytes || !utf8.Valid(raw) {
 		return CandidateZenoStorageWitness{}, ErrCandidateZenoStorageInvalid
 	}
@@ -58,7 +58,7 @@ func DecodeCandidateZenoStorageWitnessWithLimits(raw []byte, selection Candidate
 		return CandidateZenoStorageWitness{}, ErrCandidateZenoStorageInvalid
 	}
 	if domain != selection.DomainID || batch != selection.BatchID ||
-		acceptedRoot != nil && chain.Hash(rootBytes) != *acceptedRoot {
+		expectedRoot != nil && chain.Hash(rootBytes) != *expectedRoot {
 		return CandidateZenoStorageWitness{}, ErrCandidateZenoStorageIdentity
 	}
 	var path, encodedProof string
@@ -92,9 +92,10 @@ func decodeZenoStorageHex(text string, limit int) ([]byte, error) {
 	return hex.DecodeString(text)
 }
 
-// FetchCandidateZenoStorage issues one numeric-batch proof read. The raw
-// result remains a candidate and carries no accepted root or storage claim.
-func (c *Client) FetchCandidateZenoStorage(ctx context.Context, selection CandidateZenoStorageSelection) (json.RawMessage, error) {
+// FetchCandidateZenoStorage issues one numeric-batch proof read and checks
+// the selected identity and optional expected root. The raw result is a
+// candidate witness for separate verification.
+func (c *Client) FetchCandidateZenoStorage(ctx context.Context, selection CandidateZenoStorageSelection, expectedRoot *chain.Hash) (json.RawMessage, error) {
 	if selection.DomainID == 0 || selection.Path.IsZero() {
 		return nil, ErrCandidateZenoStorageIdentity
 	}
@@ -109,7 +110,7 @@ func (c *Client) FetchCandidateZenoStorage(ctx context.Context, selection Candid
 		}
 		return nil, err
 	}
-	if _, err := DecodeCandidateZenoStorageWitness(raw, selection, nil); err != nil {
+	if _, err := DecodeCandidateZenoStorageWitness(raw, selection, expectedRoot); err != nil {
 		return nil, err
 	}
 	return raw, nil
