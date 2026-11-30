@@ -1,0 +1,76 @@
+name: Core CI comparison
+
+'on':
+  pull_request:
+    branches: [main]
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    if: >-
+      github.repository == 'edgepillar/zenon-spv' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/core-ci-comparison-bc4890d' &&
+      github.event.pull_request.base.sha == 'bc4890d628eba5997609685049f22beeea84ae8c'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOENV: 'off'
+      GOFLAGS: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.25'
+          cache: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Prepare root module dependencies
+        shell: bash
+        run: |
+          go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+      - name: Measure cold and warm core commands
+        id: comparison
+        shell: bash
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+          CORE_BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+          CORE_FEATURE_REVISION: ${{ github.event.pull_request.head.sha }}
+          CORE_RUNNER_LABEL: ${{ matrix.os }}
+        run: python -I -B tools/compare-core-ci.py
+      - name: Pinned lint schema bytes
+        if: runner.os == 'Linux'
+        run: python -I -B -c "import hashlib; from pathlib import Path; assert hashlib.sha256(Path('.github/schemas/golangci.v2.6.2.jsonschema.json').read_bytes()).hexdigest() == 'fb4e21238eb335951ed287f36dd46edb56f741fbef22a27c6d89bd697fa7468f'"
+      - name: Lint
+        if: runner.os == 'Linux'
+        uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7
+        with:
+          version: v2.6.2
+          verify: false
+      - name: Verify pinned lint configuration
+        if: runner.os == 'Linux'
+        run: golangci-lint config verify --schema .github/schemas/golangci.v2.6.2.jsonschema.json
+      - name: Upload core comparison receipt
+        if: ${{ !cancelled() && steps.comparison.outcome != 'skipped' }}
+        uses: ./.github/actions/upload-runtime-evidence
+        with:
+          name: core-ci-comparison-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/core-ci-comparison.json
+          if-no-files-found: error
+          retention-days: 14
