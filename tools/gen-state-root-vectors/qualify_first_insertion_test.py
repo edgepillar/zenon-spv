@@ -215,6 +215,48 @@ class Controls(unittest.TestCase):
         self.assertEqual(result["observations"]["fixture-window"]["completed_periods"], 182718)
         self.assertEqual(result["frontier_visibility"], VISIBILITY)
 
+    def test_fixed_window_timing_binds_frontiers_and_the_registered_listener(self):
+        historical = encoded(events())
+        self.assertNotIn("fixture_window_timing", Q.native_controls(historical))
+        with self.assertRaisesRegex(Q.Refused, "native_trace_count"):
+            Q.native_controls(historical, require_fixture_window_timing=True)
+
+        timing = {"format": "first-insertion-fixture-window-timing/v1",
+                  "rpc_method": "ledger.getFrontierMomentum", "rpc_transport": "in-memory-http",
+                  "before_height": 1, "before_hash": Q.RECORDED_H2["parent_hash"],
+                  "visible_height": 2, "visible_hash": "5" * 64, "after_height": 2, "after_hash": "5" * 64,
+                  "rpc_h2_visible_ns": 10_000_000, "listener_start_ns": 12_000_000,
+                  "listener_return_ns": 1_512_000_000, "insert_return_ns": 1_520_000_000,
+                  "accepted_header_authority": False}
+        rows = events()
+        name = Q.TEST + "/fixture-window"
+        measurement = next(row for row in rows if row.get("Test") == name and row["Action"] == "output")
+        trace = json.loads(measurement["Output"].split(Q.MARKER, 1)[1])
+        trace["unsigned_insert_seconds"] = 1.52
+        measurement["Output"] = Q.MARKER + json.dumps(trace) + "\n"
+        observation = {"Action": "output", "Package": Q.PACKAGE, "Test": name,
+                       "Output": Q.FIXTURE_WINDOW_TIMING_MARKER + json.dumps(timing) + "\n"}
+        position = rows.index(measurement) + 1
+        rows.insert(position, observation)
+        self.assertEqual(Q.native_controls(encoded(rows), require_fixture_window_timing=True)["fixture_window_timing"],
+                         timing)
+        for changes, reason in (
+                ({"after_hash": "6" * 64}, "fixture_window_timing_frontier"),
+                ({"listener_start_ns": 1}, "fixture_window_timing_order"),
+                ({"insert_return_ns": 1_521_000_000}, "fixture_window_timing_durations"),
+                ({"accepted_header_authority": True}, "fixture_window_timing_scope")):
+            with self.subTest(reason=reason):
+                attempt = list(rows)
+                attempt[position] = {**observation, "Output": Q.FIXTURE_WINDOW_TIMING_MARKER
+                                     + json.dumps({**timing, **changes}) + "\n"}
+                with self.assertRaisesRegex(Q.Refused, reason):
+                    Q.native_controls(encoded(attempt), require_fixture_window_timing=True)
+
+    def test_fixed_window_timing_marker_refuses_a_foreign_case(self):
+        rows = add_one_period_observation(events(), Q.FIXTURE_WINDOW_TIMING_MARKER, {})
+        with self.assertRaisesRegex(Q.Refused, "foreign_fixture_window_timing"):
+            Q.native_controls(encoded(rows))
+
     def test_archived_callback_report_cannot_qualify_the_original_listener_gate(self):
         rows = events()
         marker = next(row for row in rows if Q.VISIBILITY_MARKER in row.get("Output", ""))

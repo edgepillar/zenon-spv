@@ -52,6 +52,23 @@ cause of the signed fixture's readiness timeout remains open. Time the
 listener and the first successful full-identifier read separately on the
 selected node. [First pair][cpu-first] · [Second pair][cpu-second]
 
+The later D4 attempt at `c405dc7` stopped during the 180-second startup wait.
+The first transport call returned no response bytes. The following readiness
+reads recorded H1 16 times and then H2 13 times. After the deadline, sync
+reported current height 2 and target height 3. Sequential frontier reads
+observed the pillar at H6 and the RPC node at H2. The runner observed its
+runtime closed before reaching vault setup. [D4 attempt][d4-startup]
+
+Both runs used the same startup wait implementation. An offline replay of
+their retained responses reached H3 on the final probe of the earlier
+successful query. The D4 attempt first observed H2 two probes later than
+that earlier run. On the configured cadence, this leaves about 75 seconds
+after the first H2 observation. The replay uses a simulated clock and the
+recorded response order. The cause of the live follower stall remains open.
+Measure H2 visibility, completion of the insertion listener and the first
+full-identifier H3 read separately on the pinned RPC node.
+[Earlier query][query] · [D4 attempt][d4-startup]
+
 ## Full height and hash across recovery
 
 The [original-node replay][replay] used the same reference-gas node revision,
@@ -100,6 +117,7 @@ under that selection. G4 uses the separate [representative-data intake][r1].
 [catchup]: first-insertion-catchup.md
 [cpu-first]: https://github.com/edgepillar/zenon-spv/actions/runs/44947831301/attempts/1
 [cpu-second]: https://github.com/edgepillar/zenon-spv/actions/runs/44944760245/attempts/1
+[d4-startup]: https://github.com/edgepillar/zenon-spv/actions/runs/46518035321/attempts/1
 [replay]: typed-query-evidence-2026-11-27.md#cross-the-v3-activation-boundary-and-reopen-a-replacement-branch
 [patched]: typed-query-evidence-2026-11-27.md#replay-with-experimentally-hash-bound-node-storage
 [profile]: mixed-version-profile-adr.md

@@ -52,8 +52,8 @@ genesis, activation rules, slot timing and readiness limits are unchanged.
 The test initializes real ledger/cache/state LevelDB managers. It inserts an
 **unauthenticated, unsigned H2 test fixture directly below the verifier** into
 that isolated database. The original point listener uses a fresh LevelDB. The
-one-period case invokes the listener through the momentum pool. The longer
-cases call the original listener synchronously after insertion. The fixture runs
+one-period and fixed-window cases invoke the listener through the momentum
+pool. The one-day case calls it directly after insertion. The fixture runs
 with an in-memory read of the Ledger RPC handler and isolated databases. The
 unsigned input exercises node bookkeeping. Its measurements cover fixture
 timing and same-node frontier visibility.
@@ -81,7 +81,13 @@ listener is held. The node's HTTP handler serves the request in memory and the
 test checks the response envelope and the expected height and hash, first H1
 and then H2. After releasing the read, the test checks insertion completion and
 the resulting point records. The one-period duration includes the observation.
-The longer cases keep their separate direct measurements.
+The fixed-window case records four monotonic offsets from insertion start.
+They mark the Ledger RPC reply for the exact fixture H2, the start and return
+of the registered points listener, and the return of manager insertion. The
+RPC checks compare the full frontier identifier before insertion, inside the
+notification, and after the manager returns. The Linux CPU counters cover the
+original listener call. Older fixed-window reports measured insertion and the
+listener in separate calls.
 [Points listener](https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/consensus/points.go#L71-L89) ·
 [Ledger API](https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/rpc/api/ledger.go#L300-L308)
 

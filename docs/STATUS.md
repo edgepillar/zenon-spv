@@ -7,17 +7,18 @@ parent oracle use the separately qualified source `58e03fa`. The frozen
 native review candidate remains `6ecc231`. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
 
-The latest native runtime-qualified main revision is [`cefa60d`][runtime-source].
-The root suites and selected candidate artifacts were verified on Linux,
-macOS and Windows. The selected devnet run and frozen review candidate retain
-their own source pins. [Main CI, attempt 1][runtime-ci]
+The latest native runtime-qualified main revision is [`c405dc7`][runtime-source].
+The Linux, macOS and Windows root suites were checked on this revision.
+The general CI and owned-devnet preparation runs supplied 40 and 4 verified
+archives, respectively. [Main CI, attempt 1][runtime-ci] ·
+[Preparation CI, attempt 1][preparation-ci]
 
 | Delivery and gate | Status | Scoped state |
 | --- | --- | --- |
 | D0 / G0 | **CLOSED (Scoped)** | One chain-69, domain 1, batch 0 attempt was selected and bound to its runner, contract and component sources. Its one-run authorization was consumed. |
 | D1–D2 / G1 | **CLOSED (Scoped)** | The experiment checked the configured H2 anchor and v3 range H3–H127 under finite closed-ledger producer slots. Intended-network agreement remains open. |
 | D3 and native D5 / G2 | **CLOSED (Scoped)** | The selected owned read succeeded at H126. Three present rows matched one header root and all 17 stored gateway fields matched. The archived macOS candidate reproduced the result offline. |
-| D4 | **OPEN** | The first positive vault read requires the deployed contract identity, a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. The original batch 0 archive supports the checked absence experiment. [Read-only storage consumer](owned-l2-storage-read.md) |
+| D4 | **OPEN** | The latest attempt stopped at RPC startup before vault setup and deposit. The first positive vault read requires a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. [Read-only storage consumer](owned-l2-storage-read.md) |
 | N2 / G3 | **OPEN** | The full-identifier reorg and reopen comparison and the first-insertion listener measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | Keep the snapshot transport and typed-root checks separate. R1 still needs an authorized representative capture. [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. |
@@ -26,7 +27,7 @@ their own source pins. [Main CI, attempt 1][runtime-ci]
 
 | Active track | Next action |
 | --- | --- |
-| Zeno read-only | Follow the [positive vault read plan](owned-l2-storage-read.md#first-positive-post-deposit-read) with one selected deployment, deposit and accepted L1 batch. |
+| Zeno read-only | Measure the RPC node's progress from H2 to H3 on the pinned node source before reviewing another signed fixture attempt. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
 | Native v1/v2 | The native CLI replay matched five preselected v2 testnet targets. Choose the next account-block identity, trust inputs and named consumer independently for acceptance. [Historical replay](native-archived-cli-replay.md) · [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
 
 ## Retained reference-gas renewal attempts
@@ -36,10 +37,13 @@ their own source pins. [Main CI, attempt 1][runtime-ci]
 | [44961621978](https://github.com/edgepillar/zenon-spv/actions/runs/44961621978/attempts/1), `740518e` | `UNKNOWN` at fixture deposit. [Opening replay](typed-query-evidence-2026-11-27.md#opening-and-terminal-outcomes) |
 | [45905746425](https://github.com/edgepillar/zenon-spv/actions/runs/45905746425/attempts/1), `f058474` | `UNKNOWN` at fixture configuration. [Opening replay](typed-query-evidence-2026-11-27.md#opening-and-terminal-outcomes) |
 | [46148797542](https://github.com/edgepillar/zenon-spv/actions/runs/46148797542/attempts/1), `c64f545` | `DEVNET_CONSUMER_ACCEPTED` for the selected owned read. [Accepted query](typed-query-evidence-2026-11-27.md#successful-owned-batchentry-query-on-28-november) |
+| [46471168172](https://github.com/edgepillar/zenon-spv/actions/runs/46471168172/attempts/1), `55d850c` | `UNKNOWN` at `fixture-deposit` after the deployment receipt check reported `deployment_receipt_identity`. |
+| [46518035321](https://github.com/edgepillar/zenon-spv/actions/runs/46518035321/attempts/1), `c405dc7` | `REFUSED` at `owned_rpc_readiness_deadline`. The RPC frontier was H2 and the pillar frontier was H6 in the post-deadline observations. The owned runtime was observed closed. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
 
 Earlier source cohorts and attempts retain their
 [15 November evidence records](typed-query-evidence-2026-11-15.md)
 and [readiness history](typed-query-readiness.md).
 
-[runtime-source]: https://github.com/edgepillar/zenon-spv/commit/cefa60dab1343df953e32ff45b404af62bbf1ddf
-[runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46226764387/attempts/1
+[runtime-source]: https://github.com/edgepillar/zenon-spv/commit/c405dc7014fd10c6fc88da573ee3e43d0dbab4bc
+[runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46509418253/attempts/1
+[preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46509418107/attempts/1

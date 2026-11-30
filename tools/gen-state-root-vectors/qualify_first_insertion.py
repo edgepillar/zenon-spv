@@ -47,6 +47,7 @@ PACKAGE = "github.com/zenon-network/go-zenon/consensus"
 MARKER = "SPV_FIRST_INSERTION_CATCHUP "
 CPU_MARKER = "SPV_FIRST_INSERTION_CPU "
 VISIBILITY_MARKER = "SPV_FIRST_INSERTION_VISIBILITY "
+FIXTURE_WINDOW_TIMING_MARKER = "SPV_FIRST_INSERTION_TIMING "
 RECORDED_H2_MARKER = "SPV_RECORDED_STARTUP_H2 "
 RECORDED_BOUNDARY_MARKER = "SPV_RECORDED_STARTUP_BOUNDARY "
 RECORDED_PEER_BRIDGE_MARKER = "SPV_RECORDED_PEER_BRIDGE "
@@ -198,6 +199,32 @@ def insertion_visibility(text, *, require_first_period_read=False, require_front
             and type(row["during_height"]) is int and row["during_height"] == 2
             and row["callback_held_during_read"] is True and row["insert_returned_after_release"] is True
             and row["accepted_header_authority"] is False, "frontier_visibility_observation")
+    return row
+
+
+def fixture_window_timing(text, trace):
+    row = selected_trace(text, FIXTURE_WINDOW_TIMING_MARKER)
+    stages = ("rpc_h2_visible_ns", "listener_start_ns", "listener_return_ns", "insert_return_ns")
+    require(type(row) is dict and set(row) == {*stages, "format", "rpc_method", "rpc_transport",
+            "before_height", "before_hash", "visible_height", "visible_hash", "after_height", "after_hash",
+            "accepted_header_authority"}, "fixture_window_timing_fields")
+    require(row["format"] == "first-insertion-fixture-window-timing/v1"
+            and (row["rpc_method"], row["rpc_transport"]) == ("ledger.getFrontierMomentum", "in-memory-http")
+            and row["accepted_header_authority"] is False, "fixture_window_timing_scope")
+    visible = row["visible_hash"]
+    require(all(type(row[key]) is int for key in ("before_height", "visible_height", "after_height"))
+            and (row["before_height"], row["visible_height"], row["after_height"]) == (1, 2, 2)
+            and row["before_hash"] == RECORDED_H2["parent_hash"]
+            and type(visible) is str and re.fullmatch("[0-9a-f]{64}", visible) is not None
+            and visible not in ("0" * 64, row["before_hash"]) and row["after_hash"] == visible,
+            "fixture_window_timing_frontier")
+    require(all(type(row[name]) is int and 0 < row[name] <= 180_000_000_000 for name in stages),
+            "fixture_window_timing_values")
+    read, start, returned, complete = (row[name] for name in stages)
+    require(read <= start < returned <= complete, "fixture_window_timing_order")
+    require(math.isclose(trace["points_listener_seconds"], (returned - start) / 1_000_000_000, abs_tol=1e-9)
+            and math.isclose(trace["unsigned_insert_seconds"], complete / 1_000_000_000, abs_tol=1e-9),
+            "fixture_window_timing_durations")
     return row
 
 
@@ -433,7 +460,7 @@ def pruned_typed_history(text, history):
 def native_controls(raw, cpu_profile=None, *, require_first_period_read=False, require_frontier_rpc=False,
                     require_recorded_h2=False, require_recorded_boundary=False, require_recorded_proofs=False,
                     require_unsigned_h3=False, require_h3_history=False, require_typed_history=False,
-                    require_pruned_typed_history=False, require_recorded_peer_bridge=False,
+                    require_pruned_typed_history=False, require_fixture_window_timing=False, require_recorded_peer_bridge=False,
                     require_recorded_peer_fetch=False):
     require(cpu_profile is None or cpu_profile in CPU_LIMITS, "cpu_profile_selection")
     cases = {"fixture-window": CASES["fixture-window"]} if cpu_profile == "half-core" else CASES
@@ -485,6 +512,9 @@ def native_controls(raw, cpu_profile=None, *, require_first_period_read=False, r
     visibility_test = TEST + "/one-period" if "one-period" in cases else None
     require(all(VISIBILITY_MARKER not in text for name, text in outputs.items()
                 if visibility_test is None or name != visibility_test), "foreign_visibility_trace")
+    fixture_window_test = TEST + "/fixture-window"
+    require(all(FIXTURE_WINDOW_TIMING_MARKER not in text for name, text in outputs.items()
+                if name != fixture_window_test), "foreign_fixture_window_timing")
     require(all(RECORDED_H2_MARKER not in text for name, text in outputs.items()
                 if visibility_test is None or name != visibility_test), "foreign_recorded_h2_trace")
     require(all(RECORDED_BOUNDARY_MARKER not in text for name, text in outputs.items()
@@ -535,6 +565,9 @@ def native_controls(raw, cpu_profile=None, *, require_first_period_read=False, r
     result = {"root_tests": 1, "subtests": len(cases), "failed": 0, "skipped": 0,
             "observations": observations, "actual_fixture_cause_established": False,
             "new_devnet_acceptance_established": False}
+    fixture_window_text = outputs[fixture_window_test]
+    if require_fixture_window_timing or FIXTURE_WINDOW_TIMING_MARKER in fixture_window_text:
+        result["fixture_window_timing"] = fixture_window_timing(fixture_window_text, observations["fixture-window"])
     if visibility_test:
         result["frontier_visibility"] = insertion_visibility(outputs.get(visibility_test, ""),
                                                               require_first_period_read=require_first_period_read,
@@ -633,7 +666,7 @@ def linux_cpu_controls(work, node, output, selected, records):
         raw = C.command(output, label, args, work, records, timeout=215)
         require(C.digest(C.regular(binary, C.MAX_BINARY)) == initial and not any(scratch.iterdir()),
                 "cpu_sample_binary_or_scratch")
-        return native_controls(raw, profile, require_frontier_rpc=True,
+        return native_controls(raw, profile, require_frontier_rpc=True, require_fixture_window_timing=True,
                                require_recorded_proofs=profile == "reference",
                                require_unsigned_h3=profile == "reference",
                                require_h3_history=profile == "reference", require_typed_history=profile == "reference",
@@ -736,7 +769,7 @@ def qualify(work, output, selected, records):
     else:
         raw = C.command(output, "native-test", ["go", "test", *C.NATIVE_FLAGS, "-json", "-count=1", "-timeout=180s",
                         "-run", "^" + TEST + "$", "./consensus"], node, records, timeout=600)
-        controls = native_controls(raw, require_frontier_rpc=True, require_recorded_proofs=True,
+        controls = native_controls(raw, require_frontier_rpc=True, require_fixture_window_timing=True, require_recorded_proofs=True,
                                    require_unsigned_h3=True, require_h3_history=True, require_typed_history=True,
                                    require_pruned_typed_history=True, require_recorded_peer_bridge=True,
                                    require_recorded_peer_fetch=True)
