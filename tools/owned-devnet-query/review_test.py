@@ -1387,6 +1387,32 @@ class ReviewTests(unittest.TestCase):
         self.assertIsNone(archive["comparison"])
         self.assertFalse(result["new_devnet_acceptance_established"])
 
+    def test_vault_consumer_failure_requires_bound_capture(self):
+        files = self.consumer_failure_files()
+        dispatch = "evidence/dispatch-selection.json"
+        files[dispatch] = self.files[dispatch]
+        output = consumer_failure_fixture(2, "l2_storage_witness", "unavailable")
+        name = capture.CONSUMER_STDOUT
+        files["evidence/" + name] = output
+        complete = "evidence/consume-query.complete.json"
+        receipt = json.loads(files[complete])
+        receipt["outputs"]["stdout"] = {"file": name, **pin(output)}
+        files[complete] = canonical(receipt)
+        with self.assertRaisesRegex(Refused, "review_vault_consumer_failure_scope"):
+            self.review(make_archive(files))
+        with patch.object(review, "recorded_vault", return_value=object()) as captured:
+            checked = self.review(make_archive(files))
+            captured.assert_called_once()
+            self.assertEqual(checked["recorded_consumer_failure"], {
+                **capture.consumer_failure(output, 2, allow_l2_storage=True), "stdout": receipt["outputs"]["stdout"]})
+            self.assertEqual(checked["recorded_terminal_outcome"], "FAILURE")
+            self.assertIsNone(checked["comparison"])
+            self.assertFalse(checked["new_devnet_acceptance_established"])
+
+        files[dispatch] = canonical({**json.loads(files[dispatch]), "run_id": RUN + 1})
+        with self.assertRaisesRegex(Refused, "review_dispatch_binding"):
+            self.review(make_archive(files))
+
     def test_consumer_failure_cannot_replace_run_receipt_or_start_binding(self):
         for filename, changes, reason in (
                 ("terminal.json", {"stage": "nodes"}, "review_consumer_failure_scope"),

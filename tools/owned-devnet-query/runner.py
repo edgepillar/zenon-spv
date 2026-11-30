@@ -388,7 +388,8 @@ def execute(environment, workspace, checkout):
             except (OSError, ValueError, KeyError, TypeError):
                 # Retain command receipts and the primary timeout even if this diagnostic is incomplete.
                 pass
-        elif stage == "consumer" and capture.retainable_consumer_failure(error.result):
+        elif stage == "consumer" and capture.retainable_consumer_failure(
+                error.result, allow_l2_storage=captured is not None):
             extra.add(capture.CONSUMER_STDOUT)
             reason = "consumer_reported_failure"
     except Refused as error:

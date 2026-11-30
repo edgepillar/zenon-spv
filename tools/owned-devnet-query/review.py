@@ -242,7 +242,7 @@ def recorded_fixture_timeout(evidence, terminal, binding_present):
             "transaction_submission_verified": False}
 
 
-def recorded_consumer_failure(evidence, terminal, binding_present):
+def recorded_consumer_failure(evidence, contract, terminal, selection, binding_present):
     if terminal["reason"] != "consumer_reported_failure":
         return None
     name = capture.CONSUMER_STDOUT
@@ -250,8 +250,11 @@ def recorded_consumer_failure(evidence, terminal, binding_present):
             and "evidence/" + name in evidence.pins, "review_consumer_failure_scope")
     code = evidence.json("consume-query.complete.json").get("actual_exit")
     raw = evidence.bytes("evidence/" + name, capture.CONSUMER_FAILURE_BYTES)
-    report = capture.consumer_failure(raw, code)
+    report = capture.consumer_failure(raw, code, allow_l2_storage=True)
     stdout = recorded_output(evidence, "consume-query", name, actual_exit=code)
+    if report["error"]["stage"] == "l2_storage_witness":
+        recorded_dispatch_selection(evidence, selection)
+        require(recorded_vault(evidence, contract) is not None, "review_vault_consumer_failure_scope")
     return {**report, "stdout": stdout}
 
 
@@ -960,7 +963,7 @@ def review_stream(stream, archive_pin, source_revision, run_id, contract, checko
         fixture_checkpoint_report = fixture_progress.recorded(evidence, contract, fixture_timeout)
         if fixture_checkpoint_report is not None:
             fixture_timeout["progress"] = fixture_checkpoint_report
-        consumer_failure = recorded_consumer_failure(evidence, terminal, binding_present)
+        consumer_failure = recorded_consumer_failure(evidence, contract, terminal, selection, binding_present)
         accepted = reported == "DEVNET_CONSUMER_ACCEPTED"
         gateway_refusal = terminal["reason"] == "gateway_stored_fields_differ"
         if accepted:

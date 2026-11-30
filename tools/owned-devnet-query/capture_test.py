@@ -86,6 +86,28 @@ class ConsumerFailureTests(unittest.TestCase):
                 if updates:
                     result.stdout.assert_not_called()
 
+    def test_complete_vault_refusal_requires_selected_capture(self):
+        stage = "l2_storage_witness"
+        for code, category in ((1, "identity_mismatch"), (1, "invalid_vault_value"),
+                               (1, "invalid_witness"), (2, "unavailable"), (2, "unsupported_profile")):
+            with self.subTest(code=code, category=category):
+                raw = consumer_failure_fixture(code, stage, category)
+                receipt = {"actual_exit": code, "label": "consume-query", "launch_outcome": "STARTED",
+                           "output_complete": True, "process_group_quiescent": True, "reason": None}
+                result = mock.Mock(receipt=receipt, stdout_name=capture.CONSUMER_STDOUT,
+                                   stdout=mock.Mock(return_value=raw))
+                self.assertFalse(capture.retainable_consumer_failure(result))
+                self.assertTrue(capture.retainable_consumer_failure(result, allow_l2_storage=True))
+                result.receipt["output_complete"] = False
+                self.assertFalse(capture.retainable_consumer_failure(result, allow_l2_storage=True))
+
+        for raw, code, reason in (
+                (consumer_failure_fixture(2, stage, "unavailable", headers=None), 2, "consumer_failure_headers"),
+                (consumer_failure_fixture(2, stage, "identity_mismatch"), 2, "consumer_failure_error"),
+                (consumer_failure_fixture(1, stage, "invalid_witness", result={}), 1, "consumer_failure_scope")):
+            with self.subTest(code=code, reason=reason), self.assertRaisesRegex(model.Refused, reason):
+                capture.consumer_failure(raw, code, allow_l2_storage=True)
+
 
 class StartupSyncTests(unittest.TestCase):
     def setUp(self):
