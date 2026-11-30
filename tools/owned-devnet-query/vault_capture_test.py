@@ -39,12 +39,16 @@ def vectors():
     def receipt(number, position, tx, kind, code_input, preimage):
         return {"domainId": 1, "batchId": number, "globalInputIndex": position, "tag": "latest",
             "sendHash": tx.hex(), "sender": account, "receipt": {"status": "SUCCESS", "batchId": number, "inputIndex": position,
-                "inputHash": hashlib.sha3_256(preimage).hexdigest(), "contractId": contract_id.hex(), "codeHash": code.hex()},
+                "inputHash": hashlib.sha3_256(preimage).hexdigest(), "contractId": contract_id.hex(),
+                "codeHash": vault.VAULT_INSTRUMENTED_CODE_HASH},
             "input": {**code_input, "inputKind": kind, "sourceAccountBlockHash": tx.hex()}}
 
     value = int(vault.CREDIT).to_bytes(32, "big")
     deploy = receipt(batch - 1, deployed_at, deploy_tx, 4, {"kind": "DeployContractFinalize", "codeHash": code.hex()},
                      struct.pack(">B32s32s", 4, deploy_tx, code))
+    returned = code + bytes.fromhex(vault.VAULT_INSTRUMENTED_CODE_HASH)
+    deploy["returnData"] = returned.hex()
+    deploy["receipt"]["returnHash"] = hashlib.sha3_256(returned).hexdigest()
     deposit = receipt(batch, deposited_at, deposit_tx, 1, {"kind": "Deposit", "targetContract": contract_id.hex(),
                      "depositAsset": asset.hex(), "depositAmount": vault.CREDIT, "plasmaLimit": 6500},
                      struct.pack(">B32s32sQ32s32s", 1, deposit_tx, contract_id, 6500, asset, value))
@@ -111,6 +115,22 @@ class FixtureVaultTests(unittest.TestCase):
                     vault.receipt_identity(row, self.selection, False)
         with self.assertRaisesRegex(model.Refused, "vault_deposit_not_in_batch"):
             vault.deposit_batch({**self.batch, "inputs": self.batch["inputs"] * 2}, batch, index, self.deposit["sendHash"])
+
+    def test_receipts_bind_the_instrumented_code_and_deployment_return(self):
+        for row, deployment, name in ((self.deploy, True, "deployment"), (self.deposit, False, "deposit")):
+            with self.subTest(receipt=name), self.assertRaisesRegex(model.Refused, name + "_receipt_instrumented_code"):
+                wrong_module = {**row, "receipt": {**row["receipt"], "codeHash": vault.VAULT_CODE}}
+                vault.receipt_identity(wrong_module, self.selection, deployment)
+        wrong_input = {**self.deploy, "input": {**self.deploy["input"], "codeHash": vault.VAULT_INSTRUMENTED_CODE_HASH}}
+        with self.assertRaisesRegex(model.Refused, "vault_deployment_code"):
+            vault.receipt_identity(wrong_input, self.selection, True)
+        swapped = bytes.fromhex(vault.VAULT_INSTRUMENTED_CODE_HASH + vault.VAULT_CODE)
+        wrong_order = {**self.deploy, "returnData": swapped.hex(),
+                       "receipt": {**self.deploy["receipt"], "returnHash": hashlib.sha3_256(swapped).hexdigest()}}
+        wrong_hash = {**self.deploy, "receipt": {**self.deploy["receipt"], "returnHash": "00" * 32}}
+        for row in (wrong_order, wrong_hash):
+            with self.assertRaisesRegex(model.Refused, "vault_deployment_return_data"):
+                vault.receipt_identity(row, self.selection, True)
 
     def test_consumer_comparison_requires_selected_root_range_and_amount(self):
         batch, root = self.batch["batchId"], bytes.fromhex(self.batch["postStateRoot"])

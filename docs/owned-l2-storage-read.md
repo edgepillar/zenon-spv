@@ -207,11 +207,16 @@ before shutdown. An existing read-only capture can supply the same inputs.
 1. **Select one deployment and account.** Record the chain, domain,
    component source revisions, successful deployment finalize receipt or
    authenticated deployment record, actual deployed `contract_id` and
-   deployed module and interface digests. Match the interface to the
-   pinned SDK vault. Record the account and ZTS independently and derive
+   deployed module and interface digests. The deploy input binds the
+   original SDK vault WASM hash. The deploy and deposit receipts bind
+   the hash derived by the pinned executor after metering. Check the
+   deploy return bytes in original-then-instrumented order against the
+   receipt return hash. Match the interface to the pinned SDK vault.
+   Record the account and ZTS independently and derive
    the balances key and proof path before requesting a witness.
    [Finalize receipt](https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/flows/lib.ts#L448-L459)
    [Pinned vault interface](https://github.com/Zeno-L2/zeno-contract-sdk-rs/blob/bc1548d75473797f24bb3eb79f5594969c596e39/examples/vault/artifacts/vault.interface.json)
+   [Pinned executor deploy derivation](https://github.com/Zeno-L2/zeno-executor/blob/a14bf0e08dad8eabeb1a0e0add9bbaf1e2adac9f/plugins/wasm/deploy.go#L171-L234)
 2. **Freeze one numeric batch.** Record the successful deposit receipt,
    its transaction and input identity, domain, vault, account and asset.
    Select one retained numeric batch with a nonzero candidate
