@@ -25,7 +25,9 @@ OVERLAY_PINS = {
     },
 }
 MARKER = b"D4_VAULT_SELECTION "
+# Vault WASM before and after the pinned executor adds metering.
 VAULT_CODE = "f7de3e6f84434ce1ade0c45d91c0720c36d2892db3eef80c1e742717753569ff"
+VAULT_INSTRUMENTED_CODE_HASH = "cc946c05a402695feeaba607b089bf1a781f8efcbd3750fc173b9f93d276e300"
 VAULT_INTERFACE = "26f4d8c1b1d1cbf9dcf2ed4d99fcbc4b8e81af5bfb476c756bfd99b759fefba9"
 CREDIT = "100000000"
 ZNN_TOKEN = "14e66318c6318c6318c6"
@@ -224,8 +226,9 @@ def receipt_identity(row, selection, deployment):
     receipt, data = row["receipt"], row["input"]
     require(uint(row["domainId"], 32) == 1 and row["tag"] in ("latest", "finalized")
             and row["sendHash"] == endpoint["send_hash"] and row["sender"] == endpoint["sender"]
-            and receipt["status"] == "SUCCESS" and receipt["contractId"] == selection["contract_id"]
-            and receipt["codeHash"] == VAULT_CODE, which + "_receipt_identity")
+            and receipt["status"] == "SUCCESS" and receipt["contractId"] == selection["contract_id"],
+            which + "_receipt_identity")
+    require(receipt["codeHash"] == VAULT_INSTRUMENTED_CODE_HASH, which + "_receipt_instrumented_code")
     batch, index = uint(row["batchId"]), uint(row["globalInputIndex"])
     require(uint(receipt["batchId"]) == batch, which + "_receipt_batch")
     require(uint(receipt["inputIndex"]) == index, which + "_receipt_input_index")
@@ -236,6 +239,9 @@ def receipt_identity(row, selection, deployment):
     if deployment:
         require(data["codeHash"] == VAULT_CODE, "vault_deployment_code")
         tail = bytes.fromhex(VAULT_CODE)
+        returned = hex_bytes(row["returnData"], 64)
+        require(returned == tail + bytes.fromhex(VAULT_INSTRUMENTED_CODE_HASH)
+                and receipt["returnHash"] == H(returned).hex(), "vault_deployment_return_data")
         derived = H(address_bytes(endpoint["sender"]) + index.to_bytes(8, "big")
                     + hex_bytes(selection["l2_chain_id"], 32))
         require(derived.hex() == selection["contract_id"], "vault_deployment_address")

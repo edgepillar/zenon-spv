@@ -61,6 +61,10 @@ CONSUMER_FAILURES = {
     2: {"headers": {"not_accepted"}, "query": {"required_row_absent", "typed_value_absent",
         "unsupported_bounds", "outside_owned_scope"}, "witness": {"unavailable"}, "gateway": {"unavailable"}},
 }
+L2_CONSUMER_FAILURES = {
+    1: {"identity_mismatch", "invalid_vault_value", "invalid_witness"},
+    2: {"unavailable", "unsupported_profile"},
+}
 CONSUMER_HEADER_FAILURES = {
     1: {"ReasonHeightNonMonotonic", "ReasonBrokenLinkage", "ReasonChainIDMismatch", "ReasonInvalidResourcePrice",
         "ReasonInvalidHash", "ReasonInvalidSignature", "ReasonUnauthorizedProducer"},
@@ -697,7 +701,7 @@ def read_closed_schedule(contract, recorder, engine, ledger, window, sources, bi
     return schedule
 
 
-def consumer_failure(raw, code):
+def consumer_failure(raw, code, *, allow_l2_storage=False):
     """Check a complete fixed-schema refusal before exporting its original bytes."""
     require(type(code) is int and code in CONSUMER_FAILURES, "consumer_failure_exit")
     report = api_json(raw, CONSUMER_FAILURE_BYTES)
@@ -712,8 +716,10 @@ def consumer_failure(raw, code):
     error = report["error"]
     exact_keys(error, {"stage", "category"}, "consumer_failure_error")
     stage, category = error["stage"], error["category"]
-    require(type(stage) is str and type(category) is str and category in CONSUMER_FAILURES[code].get(stage, ()),
-            "consumer_failure_error")
+    require(type(stage) is str and type(category) is str, "consumer_failure_error")
+    allowed = (L2_CONSUMER_FAILURES[code] if allow_l2_storage and stage == "l2_storage_witness"
+               else CONSUMER_FAILURES[code].get(stage, ()))
+    require(category in allowed, "consumer_failure_error")
     headers = report["headers"]
     if stage == "headers":
         exact_keys(headers, {"outcome", "reason", "failed_at"}, "consumer_failure_headers")
@@ -724,14 +730,14 @@ def consumer_failure(raw, code):
             uint(headers["failed_at"], model.LIMITS["max_header_targets"] - 1, minimum=0)
         else:
             same(headers["failed_at"], -1, "consumer_failure_headers")
-    elif stage == "query":
+    elif stage in ("query", "l2_storage_witness"):
         same(headers, {"outcome": "ACCEPT", "reason": "ReasonOK", "failed_at": -1}, "consumer_failure_headers")
     else:
         same(headers, None, "consumer_failure_headers")
     return {"actual_exit": code, "error": error, "headers": headers}
 
 
-def retainable_consumer_failure(result):
+def retainable_consumer_failure(result, *, allow_l2_storage=False):
     receipt = result.receipt
     code = receipt.get("actual_exit")
     if (type(code) is not int or code not in CONSUMER_FAILURES
@@ -740,7 +746,7 @@ def retainable_consumer_failure(result):
             or receipt.get("process_group_quiescent") is not True or receipt.get("reason") is not None):
         return False
     try:
-        consumer_failure(result.stdout(CONSUMER_FAILURE_BYTES), code)
+        consumer_failure(result.stdout(CONSUMER_FAILURE_BYTES), code, allow_l2_storage=allow_l2_storage)
     except (Refused, OSError):
         return False
     return True
