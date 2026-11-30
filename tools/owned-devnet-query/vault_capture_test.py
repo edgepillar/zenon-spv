@@ -38,7 +38,7 @@ def vectors():
 
     def receipt(number, position, tx, kind, code_input, preimage):
         return {"domainId": 1, "batchId": number, "globalInputIndex": position, "tag": "latest",
-            "sendHash": tx.hex(), "sender": account, "receipt": {"status": "SUCCESS", "batchId": number,
+            "sendHash": tx.hex(), "sender": account, "receipt": {"status": "SUCCESS", "batchId": number, "inputIndex": position,
                 "inputHash": hashlib.sha3_256(preimage).hexdigest(), "contractId": contract_id.hex(), "codeHash": code.hex()},
             "input": {**code_input, "inputKind": kind, "sourceAccountBlockHash": tx.hex()}}
 
@@ -60,6 +60,7 @@ def vectors():
     witness = {"domainId": 1, "batchId": batch, "verified": False, "postStateRoot": root.hex(),
               "proofs": [{"path": path.hex(), "present": True, "value": value.hex(), "proof": proof.hex()}]}
     batch_row = {"domainId": 1, "batchId": batch, "postStateRoot": root.hex(),
+                 "firstInputSeq": deposited_at, "lastInputSeq": deposited_at,
                  "inputs": [{"globalInputIndex": deposited_at, "sendHash": deposit_tx.hex(), "status": "SUCCESS"}]}
     storage = {"domain_id": 1, "batch_id": batch, "post_state_root": root.hex(), "contract_id": contract_id.hex(),
                "local_key_hex": key.hex(), "path": path.hex(), "present": True, "value_hex": value.hex(),
@@ -90,8 +91,17 @@ class FixtureVaultTests(unittest.TestCase):
         self.assertEqual(vault.receipt_identity(self.deploy, self.selection, True), ((1 << 53) + 18, (1 << 53) + 11))
         batch, index = vault.receipt_identity(self.deposit, self.selection, False)
         self.assertEqual(batch, (1 << 53) + 19)
-        root = vault.deposit_batch(self.batch, batch, index, self.deposit["sendHash"])
+        root, input_range = vault.deposit_batch(self.batch, batch, index, self.deposit["sendHash"])
         self.assertEqual(root.hex(), self.batch["postStateRoot"])
+        self.assertEqual(input_range, (index, index))
+        for row, deployment, name in ((self.deploy, True, "deployment"), (self.deposit, False, "deposit")):
+            with self.subTest(receipt=name), self.assertRaisesRegex(model.Refused, name + "_receipt_input_index"):
+                inconsistent = {**row, "receipt": {**row["receipt"], "inputIndex": row["globalInputIndex"] + 1}}
+                vault.receipt_identity(inconsistent, self.selection, deployment)
+        for outside in (index - 1, index + 1):
+            with self.subTest(outside=outside), self.assertRaisesRegex(model.Refused, "vault_deposit_input_range"):
+                wrong_range = {**self.batch, "firstInputSeq": outside, "lastInputSeq": outside}
+                vault.deposit_batch(wrong_range, batch, index, self.deposit["sendHash"])
         for field, bad, reason in (("plasmaLimit", 6501, "deposit_input_hash"),
                                    ("depositAmount", "100000001", "vault_deposit_fields"),
                                    ("kind", "CallL2", "deposit_input_identity")):
@@ -102,21 +112,29 @@ class FixtureVaultTests(unittest.TestCase):
         with self.assertRaisesRegex(model.Refused, "vault_deposit_not_in_batch"):
             vault.deposit_batch({**self.batch, "inputs": self.batch["inputs"] * 2}, batch, index, self.deposit["sendHash"])
 
-    def test_consumer_comparison_requires_selected_root_and_amount(self):
+    def test_consumer_comparison_requires_selected_root_range_and_amount(self):
         batch, root = self.batch["batchId"], bytes.fromhex(self.batch["postStateRoot"])
+        input_range = (self.batch["firstInputSeq"], self.batch["lastInputSeq"])
         request = {"batch_id": batch}
+        entry = {"PostStateRoot": root.hex(), "FirstInputSeq": input_range[0], "LastInputSeq": input_range[1]}
         report = {"scope": "EXPERIMENTAL_CONFIGURED_HEADER_THREE_ROW_MEMBERSHIP",
-                  "result": {"entry": {"PostStateRoot": root.hex()}}, "l2_storage": self.storage}
+                  "result": {"entry": entry}, "l2_storage": self.storage}
         witness_pin = {"file": vault.WITNESS, "bytes": len(self.witness), "sha256": hashlib.sha256(self.witness).hexdigest()}
-        result = vault.compare_consumer(report, request, self.selection, batch, root, self.witness, witness_pin)
+
+        def compare(actual, selected=request):
+            return vault.compare_consumer(actual, selected, self.selection, batch, root, self.witness, witness_pin,
+                                          input_range=input_range)
+
+        result = compare(report)
         self.assertEqual(result["storage"]["vault_balance"]["amount_base_units"], vault.CREDIT)
         with self.assertRaisesRegex(model.Refused, "vault_accepted_l1_root"):
-            vault.compare_consumer({**report, "result": {"entry": {"PostStateRoot": "00" * 32}}},
-                                   request, self.selection, batch, root, self.witness, witness_pin)
+            compare({**report, "result": {"entry": {**entry, "PostStateRoot": "00" * 32}}})
+        with self.assertRaisesRegex(model.Refused, "vault_accepted_l1_input_range"):
+            compare({**report, "result": {"entry": {**entry, "LastInputSeq": input_range[1] + 1}}})
         with self.assertRaisesRegex(model.Refused, "vault_l1_request_batch"):
-            vault.compare_consumer(report, {"batch_id": 0}, self.selection, batch, root, self.witness, witness_pin)
+            compare(report, {"batch_id": 0})
         with self.assertRaisesRegex(model.Refused, "vault_consumer_result"):
-            vault.compare_consumer({**report, "l2_storage": None}, request, self.selection, batch, root, self.witness, witness_pin)
+            compare({**report, "l2_storage": None})
 
     def test_consumer_override_retains_oracle_pin(self):
         chosen = (vault.CONSUMER_SOURCE, vault.CONSUMER)
@@ -155,10 +173,29 @@ class FixtureVaultTests(unittest.TestCase):
         live = vault.Observe(recorder, None, self.dispatch, None, None, {}, lambda: None, None)
         captured = SimpleNamespace(selection=self.selection)
         live.capture = captured
-        result = SimpleNamespace(stdout=lambda _: self.marker, receipt={"outputs": {"stdout": {"file": "fixture-deposit.stdout"}}})
+        stdout = b"fixture setup complete\n" + self.marker + b"fixture finished\n"
+        result = SimpleNamespace(stdout=lambda _: stdout, receipt={"outputs": {"stdout": {"file": "fixture-deposit.stdout"}}})
         pin = {"bytes": 12, "sha256": "22" * 32}
         with patch.object(vault, "regular_pin", return_value=pin):
             self.assertIs(live.finish(result), captured)
-        self.assertEqual(json.loads(recorded[vault.FIXTURE_OUTPUT])["capture_selection"], pin)
+        report = json.loads(recorded[vault.FIXTURE_OUTPUT])
+        self.assertEqual(report["capture_selection"], pin)
+        self.assertEqual(report["observation_stdout"].encode("ascii"), self.marker)
         with self.assertRaisesRegex(model.Refused, "vault_fixture_duplicate_observation"):
             live.finish(SimpleNamespace(stdout=lambda _: self.marker * 2))
+
+    def test_offline_fixture_selection_reads_completed_observation(self):
+        stdout = {"file": "fixture-deposit.stdout", "bytes": len(self.marker),
+                  "sha256": hashlib.sha256(self.marker).hexdigest()}
+        raw = model.canonical(self.selection)
+        selection_pin = {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+        report = {"format": vault.FIXTURE_OUTPUT_FORMAT, "stdout": stdout,
+                  "capture_selection": selection_pin, "observation_stdout": self.marker.decode("ascii")}
+        self.assertEqual(vault.recorded_fixture_selection(report, stdout, selection_pin, self.dispatch), self.selection)
+        for field, value, reason in (
+                ("observation_stdout", report["observation_stdout"][:-1], "review_vault_observation_line"),
+                ("observation_stdout", "fixture setup complete\n" + report["observation_stdout"], "review_vault_observation_line"),
+                ("stdout", {**stdout, "bytes": 1}, "review_vault_fixture_output"),
+                ("format", "owned-devnet-vault-fixture-output/v1", "review_vault_fixture_output")):
+            with self.subTest(field=field), self.assertRaisesRegex(model.Refused, reason):
+                vault.recorded_fixture_selection({**report, field: value}, stdout, selection_pin, self.dispatch)

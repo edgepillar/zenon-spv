@@ -216,7 +216,9 @@ before shutdown. An existing read-only capture can supply the same inputs.
    its transaction and input identity, domain, vault, account and asset.
    Select one retained numeric batch with a nonzero candidate
    `PostStateRoot` and record its link to the deposit before requesting
-   the proof. Derive the expected base-unit balance from the selected
+   the proof. Require the receipt's input index to match its gateway index
+   and fall within the selected batch's input range. Derive the expected
+   base-unit balance from the selected
    fixture's initial balance and deposit amount when available. Receipt
    data selects the experiment's deposit and batch.
    [Pinned deposit flow](https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/flows/deposit.ts#L16-L31)
@@ -235,7 +237,9 @@ before shutdown. An existing read-only capture can supply the same inputs.
    typed profile in the example. The 8,327-byte cap covers the 32-byte
    value, framing and up to 256 encoded siblings. Verify all three L1
    rows at the selected header. Match the saved witness's domain, batch,
-   derived path and root to the proven BatchEntry. Retain the source
+   derived path and root to the proven BatchEntry. Require the gateway batch's
+   first and last input sequence values to match the proven BatchEntry.
+   Retain the source
    revisions, archive digests, accepted L1 envelope and CLI output for
    this attempt. [Three-row query contract](experimental-batch-context-query.md)
 
@@ -254,8 +258,12 @@ selected `fixture_account` and its `l2_chain_id`. The runner retains the
 witness while the gateway serves the deposit batch and carries its numeric
 identity into the L1 query. The closed-ledger oracle and the vault-capable
 consumer each use their own source and archive pins. The archive reader
-checks the original gateway responses, the three accepted L1 rows and the
-exact typed vault amount.
+rederives the deployment and deposit identities from the complete public
+observation line retained in the fixture-output record. The record binds
+that line to the selected capture and the completed command's stdout pin.
+The archive retains the observation line and the indexed JSON evidence.
+The reader then checks the original gateway responses, the three accepted
+L1 rows and the exact typed vault amount.
 
 For one isolated chain-69 attempt, use the previous experiment's planning
 bounds of 50 minutes, at most 8 GiB of new disk use and at least 19 GiB

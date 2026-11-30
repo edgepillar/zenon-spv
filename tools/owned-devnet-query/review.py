@@ -447,17 +447,10 @@ def recorded_vault(evidence, contract):
     same(original["original"], {"lib.ts": dict(zip(("bytes", "sha256"), vault.LIB_PIN)),
          "deposit.ts": dict(zip(("bytes", "sha256"), vault.DEPOSIT_PIN))}, "review_vault_overlay_pins")
     same(original["observed"], vault.OVERLAY_PINS, "review_vault_overlay_output_pins")
-    marker = {"format": "owned-devnet-vault-sends/v1", "sender": selection["deposit"]["sender"],
-              "deposit_send_hash": selection["deposit"]["send_hash"], "deployment_send_hash": selection["deployment"]["send_hash"],
-              "deposit_amount_base_units": selection["deposit_amount_base_units"], "contract_id": selection["contract_id"],
-              "code_hash": selection["code_hash"]}
-    observed = vault.MARKER + json.dumps(marker).encode("ascii") + b"\n"
-    same(selection, vault.capture_selection(observed, dispatch["fixture_account"], dispatch["l2_chain_id"]),
-         "review_vault_fixture_selection")
     fixture = recorded_completion(evidence, "fixture-deposit")
-    same(evidence.json(vault.FIXTURE_OUTPUT, 4096), {"format": "owned-devnet-vault-fixture-output/v1",
-         "stdout": fixture["outputs"]["stdout"], "capture_selection": evidence.pins["evidence/" + vault.SELECTION]},
-         "review_vault_fixture_output")
+    observed = vault.recorded_fixture_selection(evidence.json(vault.FIXTURE_OUTPUT, 4096),
+        fixture["outputs"]["stdout"], evidence.pins["evidence/" + vault.SELECTION], dispatch)
+    same(selection, observed, "review_vault_fixture_selection")
     bindings = evidence.json(vault.RPC_BINDING, 4096)
     names = bindings["requests"]
     require(type(names) is list and len(names) == 3, "review_vault_request_count")
@@ -477,7 +470,7 @@ def recorded_vault(evidence, contract):
     batch, index = vault.receipt_identity(deposit, selection, False)
     require(deploy_batch <= batch and deploy_index < index, "review_vault_deposit_order")
     batch_row = response(2, "zeno_getBatch", [1, batch], vault.BATCH)
-    root = vault.deposit_batch(batch_row, batch, index, selection["deposit"]["send_hash"])
+    root, input_range = vault.deposit_batch(batch_row, batch, index, selection["deposit"]["send_hash"])
     storage, _, path = vault.storage_selection(selection)
     same(evidence.json(vault.STORAGE_REQUEST, 2048), storage, "review_vault_storage_request")
     witness_pin = recorded_output(evidence, "collect-vault", vault.WITNESS)
@@ -486,7 +479,7 @@ def recorded_vault(evidence, contract):
          "review_vault_capture_binding")
     witness = evidence.bytes("evidence/" + vault.WITNESS, vault.PROOF_CAP)
     vault.checked_value(witness, batch, root, path)
-    return vault, selection, batch, root, witness, witness_pin
+    return vault, selection, batch, root, witness, witness_pin, input_range
 
 
 def recorded_consumer(evidence, contract, checkout, selection, opening):
@@ -524,8 +517,9 @@ def recorded_consumer(evidence, contract, checkout, selection, opening):
     matched = consumer_result(result, config, request, provider, query.root, descriptor)
     same(evidence.json("consumer-comparison.json"), matched, "review_consumer_comparison")
     if captured is not None:
-        vault, chosen, batch, root, witness, witness_pin = captured
-        checked = vault.compare_consumer(result, request, chosen, batch, root, witness, witness_pin)
+        vault, chosen, batch, root, witness, witness_pin, input_range = captured
+        checked = vault.compare_consumer(result, request, chosen, batch, root, witness, witness_pin,
+                                         input_range=input_range)
         same(evidence.json(vault.COMPARISON), checked, "review_vault_consumer_comparison")
         matched["positive_vault"] = checked
     return matched

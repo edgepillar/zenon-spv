@@ -71,15 +71,21 @@ def observation_sources(lib, deposit):
     return {"d4-observed-lib.ts": lib, "d4-observed-deposit.ts": deposit}
 
 
-def observed_sends(raw):
-    """Use only a unique complete marker, even when a command is still running."""
+def observation_line(raw):
+    """Extract the unique complete public fixture observation."""
     require(type(raw) is bytes and len(raw) <= OUTPUT_CAP, "vault_fixture_output_cap")
     lines = raw.split(b"\n")
-    marked = [line[len(MARKER):] for line in lines[:-1] if line.startswith(MARKER)]
+    marked = [line for line in lines[:-1] if line.startswith(MARKER)]
     require(len(marked) <= 1, "vault_fixture_duplicate_observation")
-    if not marked:
+    return marked[0] + b"\n" if marked else None
+
+
+def observed_sends(raw):
+    """Use only a unique complete marker, even when a command is still running."""
+    line = observation_line(raw)
+    if line is None:
         return None
-    data = api_json(marked[0], MARKER_CAP)
+    data = api_json(line[len(MARKER):-1], MARKER_CAP)
     exact_keys(data, {"format","sender","deployment_send_hash","deposit_send_hash","contract_id",
                       "code_hash","deposit_amount_base_units"}, "vault_fixture_observation_fields")
     require(data["format"] == "owned-devnet-vault-sends/v1", "vault_fixture_observation_version")
@@ -149,6 +155,7 @@ OVERLAY = "vault-fixture-overlay.json"
 SELECTION = "vault-capture-selection.json"
 STORAGE_REQUEST = "vault-storage-request.json"
 FIXTURE_OUTPUT = "vault-fixture-output.json"
+FIXTURE_OUTPUT_FORMAT = "owned-devnet-vault-fixture-output/v2"
 RPC_BINDING = "vault-rpc-binding.json"
 DEPLOYMENT = "vault-deployment.json"
 DEPOSIT = "vault-deposit.json"
@@ -170,6 +177,19 @@ def dispatch_selection(contract, raw):
     address_bytes(selected["fixture_account"])
     require(any(hex_bytes(selected["l2_chain_id"], 32)), "vault_dispatch_l2_chain")
     return selected
+
+
+def recorded_fixture_selection(report, stdout_pin, selection_pin, dispatch):
+    exact_keys(report, {"format", "stdout", "capture_selection", "observation_stdout"},
+               "review_vault_fixture_output")
+    same(report["format"], FIXTURE_OUTPUT_FORMAT, "review_vault_fixture_output")
+    same(report["stdout"], stdout_pin, "review_vault_fixture_output")
+    same(report["capture_selection"], selection_pin, "review_vault_fixture_output")
+    text = report["observation_stdout"]
+    require(type(text) is str and text.isascii(), "review_vault_observation_line")
+    observed = text.encode("ascii")
+    require(observation_line(observed) == observed, "review_vault_observation_line")
+    return capture_selection(observed, dispatch["fixture_account"], dispatch["l2_chain_id"])
 
 
 def prepare_overlay(source_root, recorder):
@@ -208,6 +228,7 @@ def receipt_identity(row, selection, deployment):
             and receipt["codeHash"] == VAULT_CODE, which + "_receipt_identity")
     batch, index = uint(row["batchId"]), uint(row["globalInputIndex"])
     require(uint(receipt["batchId"]) == batch, which + "_receipt_batch")
+    require(uint(receipt["inputIndex"]) == index, which + "_receipt_input_index")
     kind, label = (4, "DeployContractFinalize") if deployment else (1, "Deposit")
     source = hex_bytes(endpoint["source_account_block_hash"], 32)
     require(data["kind"] == label and uint(data["inputKind"], 8) == kind
@@ -230,6 +251,8 @@ def receipt_identity(row, selection, deployment):
 
 def deposit_batch(row, batch_id, index, send):
     require(uint(row["domainId"], 32) == 1 and uint(row["batchId"]) == batch_id, "vault_selected_numeric_batch")
+    first, last = uint(row["firstInputSeq"]), uint(row["lastInputSeq"])
+    require(first <= index <= last, "vault_deposit_input_range")
     inputs = row["inputs"]
     require(type(inputs) is list and len(inputs) <= 4096, "vault_batch_inputs_bound")
     rows = [item for item in inputs if item["sendHash"] == send]
@@ -237,7 +260,7 @@ def deposit_batch(row, batch_id, index, send):
             "vault_deposit_not_in_batch")
     root = hex_bytes(row["postStateRoot"], 32)
     require(any(root), "vault_batch_zero_root")
-    return root
+    return root, (first, last)
 
 
 def storage_selection(selection):
@@ -257,9 +280,11 @@ def checked_value(raw, batch, root, path):
     return value, proof
 
 
-def compare_consumer(report, request, selection, batch_id, root, witness, witness_pin):
+def compare_consumer(report, request, selection, batch_id, root, witness, witness_pin, *, input_range):
     same(request["batch_id"], batch_id, "vault_l1_request_batch")
-    same(report["result"]["entry"]["PostStateRoot"], root.hex(), "vault_accepted_l1_root")
+    entry = report["result"]["entry"]
+    same(entry["PostStateRoot"], root.hex(), "vault_accepted_l1_root")
+    same((entry["FirstInputSeq"], entry["LastInputSeq"]), input_range, "vault_accepted_l1_input_range")
     selected, local, path = storage_selection(selection)
     value, proof = checked_value(witness, batch_id, root, path)
     expected = {"domain_id": 1, "batch_id": batch_id, "post_state_root": root.hex(),
@@ -276,6 +301,7 @@ def compare_consumer(report, request, selection, batch_id, root, witness, witnes
 class Captured:
     batch_id: int
     root: bytes
+    input_range: tuple[int, int]
     selection: object
     proof: object
     request_pin: object
@@ -298,7 +324,7 @@ class Captured:
 
     def compare(self, report, request):
         return compare_consumer(report, request, self.selection, self.batch_id, self.root, self.proof.stdout(PROOF_CAP),
-                                self.proof.receipt["outputs"]["stdout"])
+                                self.proof.receipt["outputs"]["stdout"], input_range=self.input_range)
 
 
 class Observe:
@@ -357,8 +383,8 @@ class Observe:
         deposit = self.read(DEPOSIT, "zeno_getReceipt", [selection["deposit"]["send_hash"]])
         batch, index = receipt_identity(deposit, selection, False)
         require(deploy_batch <= batch and deploy_index < index, "vault_deposit_order")
-        root = deposit_batch(self.read(BATCH, "zeno_getBatch", [1, batch]), batch, index,
-                             selection["deposit"]["send_hash"])
+        root, input_range = deposit_batch(self.read(BATCH, "zeno_getBatch", [1, batch]), batch, index,
+                                          selection["deposit"]["send_hash"])
         storage, _, path = storage_selection(selection)
         request = self.recorder.seal(STORAGE_REQUEST, canonical(storage))
         same(self.binaries.verify(), CONSUMER["binaries"], "vault_collector_binary_pins")
@@ -373,13 +399,15 @@ class Observe:
             "format": "owned-devnet-vault-rpc-binding/v1", "requests": self.request_names,
             "batch_id_decimal": str(batch), "post_state_root": root.hex(),
             "proof_result": candidate.receipt["outputs"]["stdout"]}))
-        return Captured(batch, root, selection, candidate, request)
+        return Captured(batch, root, input_range, selection, candidate, request)
 
     def finish(self, result):
         require(self.capture is not None, "vault_observation_unavailable")
-        selection = capture_selection(result.stdout(OUTPUT_CAP), self.dispatch["fixture_account"], self.dispatch["l2_chain_id"])
+        observed = observation_line(result.stdout(OUTPUT_CAP))
+        require(observed is not None, "vault_fixture_observation_unavailable")
+        selection = capture_selection(observed, self.dispatch["fixture_account"], self.dispatch["l2_chain_id"])
         same(selection, self.capture.selection, "vault_completed_fixture_selection")
-        self.recorder.seal(FIXTURE_OUTPUT, canonical({"format": "owned-devnet-vault-fixture-output/v1",
-            "stdout": result.receipt["outputs"]["stdout"], "capture_selection": regular_pin(
-                self.recorder.directory / SELECTION, 2048)}))
+        self.recorder.seal(FIXTURE_OUTPUT, canonical({"format": FIXTURE_OUTPUT_FORMAT,
+            "stdout": result.receipt["outputs"]["stdout"], "observation_stdout": observed.decode("ascii"),
+            "capture_selection": regular_pin(self.recorder.directory / SELECTION, 2048)}))
         return self.capture
