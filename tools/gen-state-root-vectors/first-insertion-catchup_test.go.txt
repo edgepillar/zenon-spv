@@ -990,6 +990,81 @@ func spvReadRPCFrontier(rpc *server.Server) (types.HashHeight, error) {
 	return *response.Result, nil
 }
 
+type spvObservedPointsListener struct {
+	corechain.MomentumEventListener
+	insert func(*nom.DetailedMomentum)
+}
+
+func (l *spvObservedPointsListener) InsertMomentum(momentum *nom.DetailedMomentum) {
+	l.insert(momentum)
+}
+
+// Measure the fixed-window insertion with the original points listener
+// registered on the chain. The frontier read runs through the in-memory
+// Ledger RPC immediately before the listener starts.
+func spvMeasureFixtureWindow(t *testing.T, ch corechain.Chain, first, next types.HashHeight,
+	listener corechain.MomentumEventListener, insert func() error, profile string) (float64, float64) {
+	t.Helper()
+	rpc := server.NewServer()
+	defer rpc.Stop()
+	if err := rpc.RegisterName("ledger", &spvFrontierLedger{ledger: api.NewLedgerApi(&spvFrontierNode{chain: ch})}); err != nil {
+		t.Fatal("cannot register the read-only ledger method")
+	}
+	before, err := spvReadRPCFrontier(rpc)
+	if err != nil || before != first {
+		t.Fatal("unexpected RPC frontier before the fixed-window insertion")
+	}
+	var visible types.HashHeight
+	var readError error
+	var visibleAt, listenerStart, listenerReturn time.Time
+	var cpuBefore, cpuAfter spvCPUCounters
+	notifications := 0
+	observer := &spvObservedPointsListener{MomentumEventListener: listener, insert: func(momentum *nom.DetailedMomentum) {
+		notifications++
+		visible, readError = spvReadRPCFrontier(rpc)
+		visibleAt = time.Now()
+		if profile != "" {
+			cpuBefore = spvCPUStats(t, profile)
+		}
+		listenerStart = time.Now()
+		listener.InsertMomentum(momentum)
+		listenerReturn = time.Now()
+		if profile != "" {
+			cpuAfter = spvCPUStats(t, profile)
+		}
+	}}
+	ch.Register(observer)
+	defer ch.UnRegister(observer)
+	started := time.Now()
+	insertError := insert()
+	insertReturn := time.Now()
+	after, err := spvReadRPCFrontier(rpc)
+	if insertError != nil || notifications != 1 || readError != nil || visible != next || err != nil || after != next {
+		t.Fatal("unexpected RPC frontier or listener notification during the fixed-window insertion")
+	}
+	if profile != "" {
+		spvCPUReport(t, profile, cpuBefore, cpuAfter)
+	}
+	row := map[string]interface{}{
+		"format":     "first-insertion-fixture-window-timing/v1",
+		"rpc_method": spvFrontierMethod, "rpc_transport": "in-memory-http",
+		"before_height": before.Height, "before_hash": before.Hash.String(),
+		"visible_height": visible.Height, "visible_hash": visible.Hash.String(),
+		"after_height": after.Height, "after_hash": after.Hash.String(),
+		"rpc_h2_visible_ns":         visibleAt.Sub(started).Nanoseconds(),
+		"listener_start_ns":         listenerStart.Sub(started).Nanoseconds(),
+		"listener_return_ns":        listenerReturn.Sub(started).Nanoseconds(),
+		"insert_return_ns":          insertReturn.Sub(started).Nanoseconds(),
+		"accepted_header_authority": false,
+	}
+	data, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal("fixed-window insertion timing encoding failed")
+	}
+	t.Logf("SPV_FIRST_INSERTION_TIMING %s", data)
+	return insertReturn.Sub(started).Seconds(), listenerReturn.Sub(listenerStart).Seconds()
+}
+
 // Read the actual readiness RPC while the original points listener is at its
 // first period database read. The HTTP handler runs entirely in memory.
 func spvObserveInsertionVisibility(t *testing.T, ch corechain.Chain, first, next types.HashHeight,
@@ -1139,7 +1214,7 @@ func TestSPVFirstInsertionCatchup(t *testing.T) {
 			m := &nom.Momentum{Version: 1, ChainIdentifier: 69, Height: 2,
 				PreviousHash: first.Hash, TimestampUnix: first.TimestampUnix + selected.gap,
 				ChangesHash: db.PatchHash(patch)}
-			if selected.name == "one-period" {
+			if selected.name == "one-period" || selected.name == "fixture-window" {
 				// The RPC converter fills nil optional slices. Seal the empty fields
 				// before the insertion listener and the read can see this fixture.
 				m.Data = []byte{}
@@ -1153,7 +1228,7 @@ func TestSPVFirstInsertionCatchup(t *testing.T) {
 				return spvInsertStartupMomentum(ch, detailed, patch)
 			}
 			var insertSeconds float64
-			if selected.name != "one-period" {
+			if selected.name == "one-day" {
 				started := time.Now()
 				if insertFixture() != nil {
 					t.Fatal("unsigned manager fixture insertion failed")
@@ -1183,12 +1258,6 @@ func TestSPVFirstInsertionCatchup(t *testing.T) {
 				t.Fatal("fresh point database required")
 			}
 			counted.gets, counted.puts, counted.putValueBytes = 0, 0, 0
-			profile := os.Getenv(spvCPUProfileEnv)
-			observeCPU := profile != "" && selected.name == "fixture-window"
-			var cpuBefore spvCPUCounters
-			if observeCPU {
-				cpuBefore = spvCPUStats(t, profile)
-			}
 			t.Log("SPV_CATCHUP_PHASE begin original-points-listener")
 			started := time.Now()
 			var pointSeconds float64
@@ -1197,14 +1266,14 @@ func TestSPVFirstInsertionCatchup(t *testing.T) {
 				spvObserveInsertionVisibility(t, ch, first.Identifier(), m.Identifier(), gate, insertFixture)
 				insertSeconds = time.Since(started).Seconds()
 				pointSeconds = gate.seconds
+			} else if selected.name == "fixture-window" {
+				insertSeconds, pointSeconds = spvMeasureFixtureWindow(t, ch, first.Identifier(),
+					m.Identifier(), listener, insertFixture, os.Getenv(spvCPUProfileEnv))
 			} else {
 				listener.InsertMomentum(detailed)
 				pointSeconds = time.Since(started).Seconds()
 			}
 			t.Log("SPV_CATCHUP_PHASE end original-points-listener")
-			if observeCPU {
-				spvCPUReport(t, profile, cpuBefore, spvCPUStats(t, profile))
-			}
 			periods, epochs := selected.gap/300, selected.gap/86400
 			periodCount := spvPointCount(t, rawDB, storage.PrefixPeriodPoint)
 			epochCount := spvPointCount(t, rawDB, storage.PrefixEpochPoint)
