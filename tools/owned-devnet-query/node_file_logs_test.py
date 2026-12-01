@@ -44,8 +44,43 @@ ZERO_TARGETS = PROTOCOL_BROADCAST.replace(b'broadcasting own momentum', b'propag
     b'module=handler submodule=broadcaster identifier=', b'module=handler num-peers=0 momentum-identifier=')
 NONZERO_TARGETS = ZERO_TARGETS.replace(b'num-peers=0', b'num-peers=2')
 
+BRIDGE_H3_RANGE = (
+    b't=2026-11-15T10:30:00+0000 lvl=info msg="start inserting chain" module=handler num-momentums=5 '
+    b'start-identifier="{Hash:' + b'026a' * 16 + b' Height:2}" end-identifier="{Hash:'
+    + b'062a' * 16 + b' Height:6}"\n')
+H3_POOL_ENTER = POOL_ENTER.replace(b' Height:2}', b' Height:3}')
+EPOCH_POINT = (
+    b't=2026-11-15T10:30:00+0000 lvl=info msg="create epoch point" module=consensus submodule=points tick=42\n')
+
 
 class ArchiveTests(unittest.TestCase):
+    def test_h3_import_range_and_pool_entry_have_distinct_counts(self):
+        payload = BRIDGE_H3_RANGE + EPOCH_POINT
+        data = files.archive_summary(fixtures.file_archive(payload=payload), "run", with_opening_import=True)
+        files.check_data(data, with_opening_import=True)
+        self.assertEqual(data["classification"]["opening_import"], {
+            "bridge_ranges_covering_h3": 1, "h3_pool_entries": 0, "epoch_points_started": 1})
+        payload += H3_POOL_ENTER
+        data = files.archive_summary(fixtures.file_archive(payload=payload), "run", with_opening_import=True)
+        files.check_data(data, with_opening_import=True)
+        self.assertEqual(data["classification"]["opening_import"], {
+            "bridge_ranges_covering_h3": 1, "h3_pool_entries": 1, "epoch_points_started": 1})
+        report = json.dumps(data)
+        for token in ("026a" * 16, "062a" * 16, "04ab" * 16, "2026-11-15T10:30:00"):
+            self.assertNotIn(token, report)
+
+    def test_h3_import_counts_require_complete_matching_source_records(self):
+        wrong_length = BRIDGE_H3_RANGE.replace(b'num-momentums=5', b'num-momentums=4')
+        misses_h3 = BRIDGE_H3_RANGE.replace(b'num-momentums=5', b'num-momentums=3').replace(b'Height:2}', b'Height:4}')
+        impostor = H3_POOL_ENTER.replace(b'module=chain', b'module=handler')
+        invalid_epoch = EPOCH_POINT.replace(b'tick=42', b'tick=9223372036854775808')
+        data = files.tail_summary(BRIDGE_H3_RANGE + wrong_length + misses_h3 + impostor
+                                  + invalid_epoch + H3_POOL_ENTER[:-1], with_opening_import=True)
+        files.check_data(data, tail=True, with_opening_import=True)
+        self.assertEqual(data["classification"]["opening_import"], {
+            "bridge_ranges_covering_h3": 0, "h3_pool_entries": 0, "epoch_points_started": 0})
+
+
     def test_independently_encoded_ustar_entry_excludes_raw_text(self):
         payload = b'msg="failed to generate momentum" reason="private-marker"\n'
         header = bytearray(512);header[:9] = b"zenon.log"
@@ -568,7 +603,7 @@ class StateCaptureTests(unittest.TestCase):
             self.assertTrue(all(c[2] == {'timeout': 5, 'stdout_cap': files.ARCHIVE_BYTES,
                                        'stderr_cap': 4096} for c in copies))
             report = json.loads(recorder.seals[files.REPORT])
-            self.assertEqual(report['format'], 'owned-devnet-startup-file-logs/v6')
+            self.assertEqual(report['format'], 'owned-devnet-startup-file-logs/v7')
             row = report['nodes'][2]
             self.assertTrue(all(x['method'] == 'whole-file' and x['phase']['status'] == 'OBSERVED'
                                 for x in row['files']))
@@ -690,7 +725,7 @@ class FileKindCaptureTests(unittest.TestCase):
             report, calls = self.capture_error(Path(tmp), payload)
         item = report['nodes'][0]['files'][1];data = item['phase']['data']
         self.assertEqual((report['format'], item['method'], item['phase']['status']),
-                         ('owned-devnet-startup-file-logs/v6', 'whole-file', 'OBSERVED'))
+                         ('owned-devnet-startup-file-logs/v7', 'whole-file', 'OBSERVED'))
         self.assertEqual(data['content']['bytes'], 213)
         self.assertEqual(data['log']['total_lines'], 1)
         self.assertEqual(data['classification']['reasons']['state_version_missing'], 1)
@@ -761,9 +796,12 @@ class FileKindCaptureTests(unittest.TestCase):
 
 
 class FileKindReviewTests(unittest.TestCase):
-    def fixture(self, *, with_broadcast_origins=False, with_height_two=False):
+    def fixture(self, *, with_broadcast_origins=False, with_height_two=False, with_opening_import=False):
         contract, entries, report = MixedReviewTests().fixture()
-        if with_height_two:
+        if with_opening_import:
+            report["format"] = "owned-devnet-startup-file-logs/v7"
+            with_height_two = True
+        elif with_height_two:
             report['format'] = 'owned-devnet-startup-file-logs/v6'
         elif with_broadcast_origins:
             report['format'] = 'owned-devnet-startup-file-logs/v5'
@@ -777,7 +815,8 @@ class FileKindReviewTests(unittest.TestCase):
                     raw = fixtures.file_archive(item['kind'])
                     data = files.archive_summary(raw, item['kind'], complete_prefix=(item['kind'] == 'error'),
                                                  with_broadcast_origins=with_broadcast_origins,
-                                                 with_height_two=with_height_two)
+                                                 with_height_two=with_height_two,
+                                                 with_opening_import=with_opening_import and item["kind"] == "run")
                 else:
                     if with_height_two:
                         raw = b'leading fragment\n' + WORKER_BROADCAST + POOL_ENTER + PROTOCOL_BROADCAST + NONZERO_TARGETS
@@ -785,8 +824,10 @@ class FileKindReviewTests(unittest.TestCase):
                         raw = b'leading fragment\n' + WORKER_BROADCAST + PROTOCOL_BROADCAST
                     else:
                         raw = fixtures.file_tail()
+                    if with_opening_import:
+                        raw += BRIDGE_H3_RANGE + EPOCH_POINT + H3_POOL_ENTER
                     data = files.tail_summary(raw, with_broadcast_origins=with_broadcast_origins,
-                                              with_height_two=with_height_two)
+                                              with_height_two=with_height_two, with_opening_import=with_opening_import)
                 result = fixtures.MemoryResult(label, raw);nodes.complete_command(phase, result)
                 phase['data'] = data
                 entries['evidence/' + label + '.complete.json'] = model.canonical(result.receipt)
@@ -844,6 +885,29 @@ class FileKindReviewTests(unittest.TestCase):
             contract, entries, report = self.fixture(with_broadcast_origins=True, with_height_two=has_height_two)
             report['format'] = replacement
             with self.subTest(has_height_two=has_height_two), self.assertRaisesRegex(
+                    model.Refused, 'review_file_log_classification'):
+                ReviewTests().review(contract, entries, report)
+
+    def test_v7_checks_the_opening_counts_on_run_files_only(self):
+        contract, entries, report = self.fixture(with_opening_import=True)
+        checked = ReviewTests().review(contract, entries, report)['startup_file_log_diagnostics']['summary']['nodes']
+        for row in checked:
+            self.assertIn("opening_import", row["files"][0]["phase"]["data"]["classification"])
+            self.assertNotIn("opening_import", row["files"][1]["phase"]["data"]["classification"])
+        opening = checked[0]["files"][0]["phase"]["data"]["classification"]["opening_import"]
+        self.assertEqual(opening, {"bridge_ranges_covering_h3": 1, "h3_pool_entries": 1, "epoch_points_started": 1})
+        for value in (True, -1, 99):
+            changed = deepcopy(report)
+            changed['nodes'][0]['files'][0]['phase']['data']['classification']['opening_import']['h3_pool_entries'] = value
+            with self.subTest(value=value), self.assertRaises(model.Refused):
+                ReviewTests().review(contract, entries, changed)
+
+    def test_v7_preserves_v6_report_shape(self):
+        for original_has_opening, replacement in ((True, 'owned-devnet-startup-file-logs/v6'),
+                                                  (False, 'owned-devnet-startup-file-logs/v7')):
+            contract, entries, report = self.fixture(with_height_two=True, with_opening_import=original_has_opening)
+            report['format'] = replacement
+            with self.subTest(original_has_opening=original_has_opening), self.assertRaisesRegex(
                     model.Refused, 'review_file_log_classification'):
                 ReviewTests().review(contract, entries, report)
 
