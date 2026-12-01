@@ -1076,12 +1076,15 @@ def recorded_unexpected_node_stop_logs(evidence, terminal):
         if match := node_diag.STOP_LOG_REPORT.fullmatch(name):
             inspection, sequence, role = match.groups()
             require(role not in reports, "review_stop_log_duplicate_role")
-            reports[role] = (name, inspection, "docker-" + str(int(sequence) + 1).zfill(3)
-                             + "-stop-exit-logs-" + role)
+            counter = model.uint(int(sequence), minimum=3)
+            # Engine.stop runs the stop, rechecks the engine, then inspects.
+            stop_command = f"docker-{counter - 2:03d}-stop-{role}"
+            log_command = f"docker-{counter + 1:03d}-stop-exit-logs-{role}"
+            reports[role] = (name, inspection, stop_command, log_command)
         if match := node_diag.STOP_LOG_COMMAND.fullmatch(name):
             require(not name.endswith((".stdout", ".stderr")), "review_stop_log_raw_stream")
             commands.add(match[1])
-    require(commands <= {label for _, _, label in reports.values()}, "review_stop_log_missing_report")
+    require(commands <= {report[-1] for report in reports.values()}, "review_stop_log_missing_report")
     if not reports:
         return None
     require(terminal["owned_runtime_observed_closed"] is False
@@ -1091,7 +1094,7 @@ def recorded_unexpected_node_stop_logs(evidence, terminal):
     require(cleanup.get("format") == "owned-devnet-cleanup/v1" and type(rows) is list
             and all(type(row) is dict for row in rows), "review_stop_log_roster")
     result = []
-    for role, (name, inspection, label) in sorted(reports.items()):
+    for role, (name, inspection, stop_command, label) in sorted(reports.items()):
         row = evidence.json(name, 8 << 10)
         exact_keys(row, {"format", "service", "inspection_command", "logs", "diagnostic_only",
                          "runtime_acceptance_established"}, "review_stop_log_report_fields")
@@ -1115,8 +1118,12 @@ def recorded_unexpected_node_stop_logs(evidence, terminal):
         owned = [item for item in rows if item.get("service") == role]
         require(len(owned) == 1 and owned[0].get("id") == identity
                 and owned[0].get("observed_closed") is False, "review_stop_log_ownership")
+        stop_path = f"evidence/{stop_command}.complete.json"
+        require(stop_path in evidence.pins, "review_stop_log_stop_command")
+        recorded_completion(evidence, stop_command)
         recorded_stop_log_phase(evidence, row["logs"], label)
         result.append({"service": role, "exit_code": stop["state"]["fields"]["ExitCode"],
+                       "stop_receipt": evidence.pins[stop_path],
                        "inspection_summary": evidence.pins["evidence/" + state_name],
                        "logs": row["logs"], "diagnostic_assertions_only": True,
                        "runtime_acceptance_established": False})

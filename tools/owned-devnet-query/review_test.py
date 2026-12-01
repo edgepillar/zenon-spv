@@ -493,6 +493,10 @@ class UnexpectedStopLogReviewTests(unittest.TestCase):
     def files():
         import node_diagnostics as diag
         contract, files = StartupRPCCleanupReviewTests.files(2, False)
+        terminal_key = "evidence/terminal.json"
+        terminal_row = json.loads(files[terminal_key])
+        terminal_row.update(outcome="UNKNOWN", reason="controller_interrupted")
+        files[terminal_key] = canonical(terminal_row)
         label, inspection = "docker-118-stop-exit-logs-rpc", "docker-117-inspect-rpc"
         out, err = b"", b"panic: private detail"
         streams = {name: pin(raw) for name, raw in (("stdout", out), ("stderr", err))}
@@ -516,6 +520,7 @@ class UnexpectedStopLogReviewTests(unittest.TestCase):
         result = FrontierReviewTests.review(contract, files)
         report, = result["unexpected_node_stop_logs"]
         self.assertEqual((report["service"], report["exit_code"]), ("rpc", 2))
+        self.assertEqual(report["stop_receipt"], pin(files["evidence/docker-115-stop-rpc.complete.json"]))
         self.assertEqual(report["logs"]["data"]["events"]["panic"], 1)
         self.assertFalse(report["runtime_acceptance_established"])
         self.assertNotIn("private detail", json.dumps(result))
@@ -539,6 +544,25 @@ class UnexpectedStopLogReviewTests(unittest.TestCase):
                 files[path] = canonical(receipt)
                 result = FrontierReviewTests.review(contract, files)
                 self.assertEqual(result["unexpected_node_stop_logs"][0]["logs"], phase)
+
+    def test_refuses_missing_misplaced_or_unsuccessful_stop(self):
+        path = "evidence/docker-115-stop-rpc.complete.json"
+        for condition, reason in (("missing", "review_stop_log_stop_command"),
+                                  ("late", "review_stop_log_stop_command"),
+                                  ("failed", "review_recorded_command_completion"),
+                                  ("incomplete", "review_recorded_command_completion")):
+            with self.subTest(condition=condition):
+                contract, files, _ = self.files()
+                row = json.loads(files.pop(path))
+                if condition == "late":
+                    row["label"] = "docker-119-stop-rpc"
+                    files["evidence/docker-119-stop-rpc.complete.json"] = canonical(row)
+                elif condition == "failed":
+                    files[path] = canonical(dict(row, actual_exit=1))
+                elif condition == "incomplete":
+                    files[path] = canonical(dict(row, output_complete=False))
+                with self.assertRaisesRegex(Refused, reason):
+                    FrontierReviewTests.review(contract, files)
 
     def test_refuses_invalid_binding_or_orphan_receipt(self):
         for kind, reason in (("digest", "review_stop_log_stream_binding"),

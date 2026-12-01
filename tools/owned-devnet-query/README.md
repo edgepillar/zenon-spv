@@ -300,8 +300,8 @@ Its after-stop nonzero exits cannot establish when or why a producer stopped.
 A stopped owned node with a nonzero exit can provide one additional Docker log
 classification after inspection. The read keeps the existing disk guard, uses at
 most five seconds of the remaining cleanup budget, and caps each stream at 32
-KiB with a 128-line tail. The archive binds the classification to the completed
-inspection and unresolved cleanup row. It retains command receipts and stream
+KiB with a 128-line tail. The archive binds the classification to the successful
+stop command, subsequent inspection, and unresolved cleanup row. It retains command receipts and stream
 digests while excluding raw logs. These diagnostics leave the closure decision
 unchanged and may contain entries from before shutdown.
 
