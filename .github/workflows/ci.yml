@@ -122,7 +122,7 @@ jobs:
                           '8f4ec443f4cd42c5f31d9e2fe3a662db76fc923a095cb3c5b9c8464431e4fb03', 6174)
                   if names & preparation:
                       required['.github/workflows/owned-devnet-query.yml'] = (
-                          '5ddc4c6083a28ceb3ceacef38ccfcbfe5097120427f3a5ee2dbc4f16ad8f516f', 4654)
+                          '09d681d7179568a3cb134d528a698b03dadc224762efe23c947d2dc4c035b038', 4908)
                   if names & (first_insertion | {'docs/first-insertion-catchup.md'}):
                       required['.github/workflows/first-insertion-catchup.yml'] = (
                           'eb856b43c7f0dc9e374e73f8703a63f6d97a008bd34ba44d43cb382c7ab0cc2a', 3765)

@@ -442,9 +442,15 @@ class StartupNodeRunnerTests(unittest.TestCase):
              mock.patch.multiple(runner, dispatch=mock.DEFAULT, verify_checkout=mock.DEFAULT,
                  Budget=mock.DEFAULT, Engine=mock.DEFAULT, Sources=mock.DEFAULT, Builder=mock.DEFAULT,
                  Artifacts=mock.DEFAULT, Installer=mock.DEFAULT, Packages=mock.DEFAULT,
-                 fixture_flow=mock.DEFAULT, publish_paths=mock.DEFAULT) as mocked, \
+                 fixture_flow=mock.DEFAULT, publish_paths=mock.DEFAULT, Recorder=mock.DEFAULT,
+                 fresh_directory=mock.DEFAULT, evidence_index=mock.DEFAULT) as mocked, \
              mock.patch.multiple(runner.capture, LocalRpc=mock.DEFAULT, selected_profile=mock.DEFAULT) as capture:
             root = Path(temporary).resolve()
+            record = engine_test.FixtureRecorder(contract)
+            record.names = record.seals.keys()
+            mocked["Recorder"].side_effect = [record, engine_test.FixtureRecorder(contract)]
+            mocked["fresh_directory"].side_effect = lambda path: path
+            mocked["evidence_index"].return_value = []
             mocked["dispatch"].return_value = contract, identity
             mocked["Budget"].return_value.report.return_value = {}
             client = mocked["Engine"].return_value
@@ -464,7 +470,7 @@ class StartupNodeRunnerTests(unittest.TestCase):
             rpc.opening.assert_not_called()
             for name in ("Artifacts", "Installer", "Packages", "fixture_flow"):
                 mocked[name].assert_not_called()
-            terminal = json.loads((root / "evidence/terminal.json").read_bytes())
+            terminal = json.loads(record.seals["terminal.json"])
             self.assertEqual(terminal["stage"], "nodes")
             self.assertEqual(terminal["reason"], model.OPENING_TRACE_STOP)
             self.assertTrue(terminal["owned_runtime_observed_closed"])
