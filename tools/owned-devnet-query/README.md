@@ -382,6 +382,14 @@ keeps the first failure; there is no second read, restart or unpause. See the
 [small-error follow-up](../../docs/owned-small-error-file-logs.md) for the limits,
 the observed single-record omission and the distinction between controls and real execution.
 
+Version 7 counts three events in each selected run-file window. The bridge
+can report a candidate import range covering H3 before an H3 pool entry
+appears. The pool entry marks the start of a write attempt. Epoch point
+records mark the start of individual calculations. These counts give
+positive observations within the recorded window. The report exports no
+identifiers or timestamps and leaves delivery outside the window,
+persistence and header acceptance unqualified.
+
 The reader binds a tail's window pin directly to the complete command stdout pin,
 the prior owned inspection, role/kind and command order before cleanup. Nonzero,
 incomplete or unavailable reads supply no parsed data. The v1 whole-file, v2 tail

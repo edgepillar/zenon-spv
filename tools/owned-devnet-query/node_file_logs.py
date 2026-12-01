@@ -11,7 +11,8 @@ import node_diagnostics as nodes
 
 REPORT = "startup-file-logs.json"
 FORMAT_V5 = "owned-devnet-startup-file-logs/v5"
-FORMAT = "owned-devnet-startup-file-logs/v6"
+FORMAT_V6 = "owned-devnet-startup-file-logs/v6"
+FORMAT = "owned-devnet-startup-file-logs/v7"
 ARCHIVE_BYTES = 64 << 10
 TAIL_BYTES = nodes.LOG_BYTES
 FILES = (("run", "/root/.znn/log/zenon.log"),
@@ -79,6 +80,20 @@ HEIGHT_TWO_TRANSFER = re.compile(LOGFMT_INFO + r'msg="propagated momentum to pee
 HEIGHT_TWO_FIELDS = {"worker_before_insert", "pool_entered", "own_post_insert", "pool_then_own_post_insert",
                      "own_post_insert_then_nonzero_targets", "own_post_insert_then_zero_targets_only"}
 
+
+# The pinned node reports candidate batches before insertion and logs pool
+# entry before persistence. Observe only the complete fixed record shapes.
+BRIDGE_IMPORT_RECORD = re.compile(
+    LOGFMT_INFO + r'msg="start inserting chain" module=handler num-momentums=(?P<count>[1-9][0-9]{0,18}) '
+    r'start-identifier="\{Hash:[0-9a-f]{64} Height:(?P<first>[1-9][0-9]{0,19})\}" '
+    r'end-identifier="\{Hash:[0-9a-f]{64} Height:(?P<last>[1-9][0-9]{0,19})\}"')
+HEIGHT_THREE_POOL = re.compile(
+    LOGFMT_INFO + r'msg="inserting new momentum" module=chain submodule=momentum-pool '
+    r'identifier="\{Hash:[0-9a-f]{64} Height:3\}"')
+EPOCH_POINT_RECORD = re.compile(
+    LOGFMT_INFO + r'msg="create epoch point" module=consensus submodule=points tick=(?P<tick>0|[1-9][0-9]{0,18})')
+OPENING_IMPORT_FIELDS = {"bridge_ranges_covering_h3", "h3_pool_entries", "epoch_points_started"}
+
 EVENT_PATTERNS = {key: field_pattern("msg", text) for key, text in EVENTS.items()}
 REASON_PATTERNS = {key: field_pattern("reason", text) for key, text in REASONS.items()}
 TAIL_REASON_PATTERNS = {**REASON_PATTERNS, "late_production": field_pattern("reason", "too-late")}
@@ -132,7 +147,22 @@ def height_two_summary(lines):
             "own_post_insert_then_zero_targets_only": len(zero_targets - nonzero_targets)}
 
 
-def classify(payload, *, tail=False, broadcast_count=None, with_height_two=False):
+def opening_import_summary(lines):
+    bridge_ranges, h3_entries, epochs_started = 0, 0, 0
+    for line in lines:
+        if record := BRIDGE_IMPORT_RECORD.fullmatch(line):
+            first, last, count = (int(value) for value in record.group("first", "last", "count"))
+            if first <= 3 <= last < 1 << 64 and last - first + 1 == count < 1 << 63:
+                bridge_ranges += 1
+        elif HEIGHT_THREE_POOL.fullmatch(line):
+            h3_entries += 1
+        elif record := EPOCH_POINT_RECORD.fullmatch(line):
+            epochs_started += int(int(record["tick"]) < 1 << 63)
+    return {"bridge_ranges_covering_h3": bridge_ranges, "h3_pool_entries": h3_entries,
+            "epoch_points_started": epochs_started}
+
+
+def classify(payload, *, tail=False, broadcast_count=None, with_height_two=False, with_opening_import=False):
     patterns = TAIL_REASON_PATTERNS if tail else REASON_PATTERNS
     events, reasons, locations = dict.fromkeys(EVENTS, 0), dict.fromkeys(patterns, 0), set()
     text = payload.decode("utf-8", errors="replace")
@@ -147,9 +177,9 @@ def classify(payload, *, tail=False, broadcast_count=None, with_height_two=False
         "source_locations": [{"file": name, "line": number} for name, number in ordered[:nodes.MAX_FRAMES]],
         "source_locations_truncated": len(ordered) > nodes.MAX_FRAMES,
     }
+    complete_lines = text.split("\n")[:-1] if broadcast_count is not None or with_opening_import else ()
     if broadcast_count is not None:
         origins = dict.fromkeys(BROADCAST_ORIGINS, 0)
-        complete_lines = text.split("\n")[:-1]
         for line in complete_lines:
             record = BROADCAST_RECORD.fullmatch(line)
             if record and (origin := BROADCAST_LOGGERS.get(record.group("module", "submodule"))):
@@ -158,10 +188,13 @@ def classify(payload, *, tail=False, broadcast_count=None, with_height_two=False
         classification["broadcast_origins"] = origins
         if with_height_two:
             classification["height_two"] = height_two_summary(complete_lines)
+    if with_opening_import:
+        classification["opening_import"] = opening_import_summary(complete_lines)
     return classification
 
 
-def archive_summary(raw, kind, *, complete_prefix=False, with_broadcast_origins=False, with_height_two=False):
+def archive_summary(raw, kind, *, complete_prefix=False, with_broadcast_origins=False,
+                    with_height_two=False, with_opening_import=False):
     """Read one bounded regular TAR entry in memory; never extract a pathname."""
     paths = dict(FILES)
     require(type(complete_prefix) is bool and (not complete_prefix or kind == "error"),
@@ -197,7 +230,7 @@ def archive_summary(raw, kind, *, complete_prefix=False, with_broadcast_origins=
     result = {"content": {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()},
               "log": log, "classification": classify(selected, tail=complete_prefix,
                   broadcast_count=log["events"]["broadcast"] if with_broadcast_origins or with_height_two else None,
-                  with_height_two=with_height_two)}
+                  with_height_two=with_height_two, with_opening_import=with_opening_import)}
     if complete_prefix:
         result["window"] = {"scope": "bounded-complete-lines-from-file-start", "whole_file_coverage": False,
                             "leading_discarded_bytes": 0, "trailing_discarded_bytes": len(payload) - end,
@@ -205,7 +238,7 @@ def archive_summary(raw, kind, *, complete_prefix=False, with_broadcast_origins=
     return result
 
 
-def tail_summary(raw, *, with_broadcast_origins=False, with_height_two=False):
+def tail_summary(raw, *, with_broadcast_origins=False, with_height_two=False, with_opening_import=False):
     """Classify only complete lines inside a bounded, non-atomic byte tail."""
     require(type(raw) is bytes and len(raw) <= TAIL_BYTES, "startup_file_tail_bound")
     first = raw.find(b"\n")
@@ -219,10 +252,11 @@ def tail_summary(raw, *, with_broadcast_origins=False, with_height_two=False):
                        "classified_bytes": len(selected)},
             "log": log, "classification": classify(selected, tail=True,
                 broadcast_count=log["events"]["broadcast"] if with_broadcast_origins or with_height_two else None,
-                with_height_two=with_height_two)}
+                with_height_two=with_height_two, with_opening_import=with_opening_import)}
 
 
-def check_data(data, *, tail=False, complete_prefix=False, with_broadcast_origins=False, with_height_two=False):
+def check_data(data, *, tail=False, complete_prefix=False, with_broadcast_origins=False,
+               with_height_two=False, with_opening_import=False):
     require(type(tail) is bool and type(complete_prefix) is bool and not (tail and complete_prefix),
             "review_file_log_mode")
     windowed = tail or complete_prefix
@@ -239,6 +273,8 @@ def check_data(data, *, tail=False, complete_prefix=False, with_broadcast_origin
         fields.add("broadcast_origins")
     if with_height_two:
         fields.add("height_two")
+    if with_opening_import:
+        fields.add("opening_import")
     exact_keys(row, fields, "review_file_log_classification")
     if with_broadcast_origins or with_height_two:
         origins = row["broadcast_origins"]
@@ -261,6 +297,12 @@ def check_data(data, *, tail=False, complete_prefix=False, with_broadcast_origin
                 and height_two["pool_then_own_post_insert"] <= min(pool, post_insert)
                 and targets <= post_insert and worker + pool + post_insert + targets <= line_count,
                 "review_file_log_height_two_counts")
+    if with_opening_import:
+        opening = row["opening_import"]
+        exact_keys(opening, OPENING_IMPORT_FIELDS, "review_file_log_opening_import")
+        line_count = data["log"]["total_lines"]
+        require(sum(uint(value, line_count, minimum=0) for value in opening.values()) <= line_count,
+                "review_file_log_opening_import_counts")
     for name, codes in (("events", EVENTS), ("reasons", TAIL_REASON_PATTERNS if windowed else REASONS)):
         exact_keys(row[name], set(codes), "review_file_log_class_codes")
         for value in row[name].values():uint(value, data["log"]["total_lines"], minimum=0)
@@ -301,13 +343,14 @@ def recorded(evidence, terminal, startup, receipt_reader):
                         "atomic_snapshot", "accepted_header_authority", "production_qualified",
                         "raw_logs_exported", "nodes"}, "review_file_log_fields")
     legacy_tail = summary["format"] == "owned-devnet-startup-file-logs/v2"
-    with_broadcast_origins = summary["format"] in (FORMAT_V5, FORMAT)
-    with_height_two = summary["format"] == FORMAT
-    by_file = summary["format"] in ("owned-devnet-startup-file-logs/v4", FORMAT_V5, FORMAT)
+    with_opening_import = summary["format"] == FORMAT
+    with_height_two = summary["format"] in (FORMAT_V6, FORMAT)
+    with_broadcast_origins = with_height_two or summary["format"] == FORMAT_V5
+    by_file = with_broadcast_origins or summary["format"] == "owned-devnet-startup-file-logs/v4"
     mixed = summary["format"] == "owned-devnet-startup-file-logs/v3" or by_file
     require(summary["format"] in ("owned-devnet-startup-file-logs/v1", "owned-devnet-startup-file-logs/v2",
                                   "owned-devnet-startup-file-logs/v3", "owned-devnet-startup-file-logs/v4",
-                                  FORMAT_V5, FORMAT)
+                                  FORMAT_V5, FORMAT_V6, FORMAT)
             and summary["trigger"] == "owned_rpc_readiness_deadline" and terminal["stage"] == "nodes"
             and terminal["outcome"] != "DEVNET_CONSUMER_ACCEPTED" and summary["observed_before_cleanup"] is True
             and summary["atomic_snapshot"] is False and summary["accepted_header_authority"] is False
@@ -380,7 +423,8 @@ def recorded(evidence, terminal, startup, receipt_reader):
                     "label": label, "pid": group, "process_group": group, "new_session_requested": True},
                     "review_file_log_start")
                 check_data(phase["data"], tail=tail, complete_prefix=(by_file and kind == "error"),
-                           with_broadcast_origins=with_broadcast_origins, with_height_two=with_height_two)
+                           with_broadcast_origins=with_broadcast_origins, with_height_two=with_height_two,
+                           with_opening_import=with_opening_import and kind == "run")
                 size = phase["outputs"]["stdout"]["bytes"]
                 if tail:
                     model.same(phase["data"]["content"], phase["outputs"]["stdout"],

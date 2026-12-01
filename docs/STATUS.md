@@ -7,11 +7,12 @@ parent oracle use the separately qualified source `58e03fa`. The frozen
 native review candidate remains `6ecc231`. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
 
-The latest native runtime-qualified main revision is [`c405dc7`][runtime-source].
-The Linux, macOS and Windows root suites were checked on this revision.
-The general CI and owned-devnet preparation runs supplied 40 and 4 verified
-archives, respectively. [Main CI, attempt 1][runtime-ci] ·
-[Preparation CI, attempt 1][preparation-ci]
+The latest native runtime-qualified main revision is [`f5543e8`][runtime-source].
+Its Linux, macOS and Windows general CI supplied 40 verified archives.
+The first-insertion workflow supplied three more, including the Linux
+half-core measurement. [Main CI, attempt 1][runtime-ci] ·
+[First-insertion CI, attempt 1][insertion-ci] ·
+[Preparation CI on c405dc7, attempt 1][preparation-ci]
 
 | Delivery and gate | Status | Scoped state |
 | --- | --- | --- |
@@ -27,7 +28,7 @@ archives, respectively. [Main CI, attempt 1][runtime-ci] ·
 
 | Active track | Next action |
 | --- | --- |
-| Zeno read-only | Measure the RPC node's progress from H2 to H3 on the pinned node source before reviewing another signed fixture attempt. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
+| Zeno read-only | Compare H3 production and receiver insertion under the selected resource profile before reviewing another signed fixture attempt. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
 | Native v1/v2 | The native CLI replay matched five preselected v2 testnet targets. Choose the next account-block identity, trust inputs and named consumer independently for acceptance. [Historical replay](native-archived-cli-replay.md) · [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
 
 ## Retained reference-gas renewal attempts
@@ -39,11 +40,13 @@ archives, respectively. [Main CI, attempt 1][runtime-ci] ·
 | [46148797542](https://github.com/edgepillar/zenon-spv/actions/runs/46148797542/attempts/1), `c64f545` | `DEVNET_CONSUMER_ACCEPTED` for the selected owned read. [Accepted query](typed-query-evidence-2026-11-27.md#successful-owned-batchentry-query-on-28-november) |
 | [46471168172](https://github.com/edgepillar/zenon-spv/actions/runs/46471168172/attempts/1), `55d850c` | `UNKNOWN` at `fixture-deposit` after the deployment receipt check reported `deployment_receipt_identity`. |
 | [46518035321](https://github.com/edgepillar/zenon-spv/actions/runs/46518035321/attempts/1), `c405dc7` | `REFUSED` at `owned_rpc_readiness_deadline`. The RPC frontier was H2 and the pillar frontier was H6 in the post-deadline observations. The owned runtime was observed closed. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
+| [46538285329](https://github.com/edgepillar/zenon-spv/actions/runs/46538285329/attempts/1), `f5543e8` | `REFUSED` at `owned_rpc_readiness_deadline` before vault setup and deposit. The RPC frontier remained H2 and the sampled pillar was at H6. The post-stop RPC inspection reported exit code 137. [Startup and shutdown evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
 
 Earlier source cohorts and attempts retain their
 [15 November evidence records](typed-query-evidence-2026-11-15.md)
 and [readiness history](typed-query-readiness.md).
 
-[runtime-source]: https://github.com/edgepillar/zenon-spv/commit/c405dc7014fd10c6fc88da573ee3e43d0dbab4bc
-[runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46509418253/attempts/1
+[runtime-source]: https://github.com/edgepillar/zenon-spv/commit/f5543e8759d27e4ad27bcad3c295d13d8f338883
+[runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694419/attempts/1
+[insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46509418107/attempts/1
