@@ -128,7 +128,10 @@ def resource_values(contract, role):
     return limits[prefix + "_memory_bytes"], limits[prefix + "_cpu_millis"]
 
 
-def create_arguments(contract, admission, role, image, network=None, volumes=None, files=None):
+def create_arguments(contract, admission, role, image, network=None, volumes=None, files=None, *,
+                     opening_trace=False):
+    require(type(opening_trace) is bool and (not opening_trace or role in (*NODE_ROLES, "buildkit")),
+            "opening_trace_service_scope")
     memory, cpu = resource_values(contract, role)
     require(type(image) is str and re.fullmatch(r"sha256:[0-9a-f]{64}", image) is not None,
             "service_image_identity")
@@ -154,8 +157,10 @@ def create_arguments(contract, admission, role, image, network=None, volumes=Non
                 for name, value in volumes.items()), "runtime_volume_names")
     arguments += ["--network", network, "--network-alias", role]
     if role in NODE_ROLES:
-        arguments += ["--ip", ADDRESSES[role], "--env", "GOMAXPROCS=1", "--env", "ZNND_ROLE=" + role,
-                      "--mount", "type=volume,src=" + volumes[role] + ",target=/root/.znn", image]
+        arguments += ["--ip", ADDRESSES[role], "--env", "GOMAXPROCS=1", "--env", "ZNND_ROLE=" + role]
+        if opening_trace and role == "rpc":
+            arguments += ["--env", "ZNND_SPV_OPENING_TRACE=1"]
+        arguments += ["--mount", "type=volume,src=" + volumes[role] + ",target=/root/.znn", image]
         return arguments
     require(type(files) is RuntimeFiles, "runtime_files")
     arguments += ["--init", "--security-opt", "no-new-privileges:true"]
@@ -228,7 +233,8 @@ def closed_nom_path(admission, owned, original, closed, volume_name):
 
 class Engine:
     def __init__(self, contract, execution, recorder, directory, command, base_environment, guard):
-        require(type(execution) is model.ExecutionIdentity and callable(guard), "engine_execution_context")
+        require(type(execution) is model.ExecutionIdentity and callable(guard)
+                and type(execution.opening_trace) is bool, "engine_execution_context")
         require(type(command) is list and command and all(type(a) is str for a in command), "docker_command")
         self.contract, self.execution, self.recorder = contract, execution, recorder
         self.root = Path(directory)
@@ -397,6 +403,8 @@ class Engine:
     def create(self, role, image, files=None):
         require(self.admission is not None and role not in self.attempted, "service_creation_already_attempted")
         require(role in (*model.SERVICES, "buildkit"), "service_scope")
+        require(not self.execution.opening_trace or role in (*NODE_ROLES, "buildkit"),
+                "opening_trace_service_scope")
         if role in model.SERVICES:
             require(self.builder_closed, "builder_must_stop_before_runtime")
         if role in ("executor", "gateway"):
@@ -404,7 +412,8 @@ class Engine:
             files.verify()
         self.attempted.add(role)
         self._info()
-        arguments = create_arguments(self.contract, self.admission, role, image, self.network, self.volumes, files)
+        arguments = create_arguments(self.contract, self.admission, role, image, self.network, self.volumes, files,
+                                     opening_trace=self.execution.opening_trace)
         created = self._run("create-" + role, arguments)
         receipt = {"actual_exit": created.receipt["actual_exit"],
                    "output_complete": created.receipt["output_complete"], "stdout": created.stdout(256)}
@@ -461,12 +470,14 @@ class Engine:
         return {"policy": "owned-buildkit-quiescence/v1", "exit_code": value["State"]["ExitCode"],
                 "runtime_ledger_closure_established": False}
 
-    def capture_startup_diagnostics(self):
-        """Observe owned nodes once before cleanup, preserving readiness refusal."""
+    def capture_startup_diagnostics(self, *, ready=False):
+        """Observe owned nodes once before cleanup."""
         require(not self.startup_diagnostics_attempted and self.cleanup_deadline is None
-                and self.admission is not None, "startup_nodes_scope")
+                and self.admission is not None and type(ready) is bool
+                and (not ready or self.execution.opening_trace), "startup_nodes_scope")
         self.startup_diagnostics_attempted = True
-        report = {"format": "owned-devnet-startup-nodes/v1", "trigger": "owned_rpc_readiness_deadline",
+        trigger = node_diag.TRACE_READY_TRIGGER if ready else "owned_rpc_readiness_deadline"
+        report = {"format": node_diag.FORMAT_V1, "trigger": trigger,
             "status": "UNKNOWN", "reason": "capture_interrupted", "engine_probe": node_diag.empty_phase(),
             "engine_identity_verified": False, "observed_before_cleanup": True, "atomic_snapshot": False,
             "accepted_header_authority": False, "production_qualified": False, "raw_logs_exported": False,
@@ -527,9 +538,13 @@ class Engine:
                     continue
                 observe(row["logs"], "startup-logs-" + role,
                         ["container", "logs", "--tail", str(node_diag.LOG_LINES), owned.identity],
-                        lambda result: node_diag.log_summary(result.stdout(node_diag.LOG_BYTES),
-                                                            result.stderr(node_diag.LOG_BYTES)),
+                        lambda result, role=role: node_diag.log_summary(result.stdout(node_diag.LOG_BYTES),
+                                                            result.stderr(node_diag.LOG_BYTES),
+                                                            include_opening_trace=self.execution.opening_trace
+                                                            and role == "rpc"),
                         node_diag.LOG_BYTES, node_diag.LOG_BYTES)
+                if row["logs"]["data"] is not None and "opening_trace" in row["logs"]["data"]:
+                    report["format"] = node_diag.FORMAT_V2
             phases = [report["engine_probe"], *(phase for row in report["nodes"]
                                                for phase in (row["inspection"], row["logs"]))]
             complete = all(phase["status"] == "OBSERVED" for phase in phases)
@@ -544,7 +559,7 @@ class Engine:
         require(not self.startup_file_logs_attempted and self.startup_diagnostics_attempted
                 and self.cleanup_deadline is None and self.admission is not None, "startup_file_scope")
         self.startup_file_logs_attempted = True
-        report = {"format": file_logs.FORMAT, "trigger": "owned_rpc_readiness_deadline",
+        report = {"format": file_logs.FORMAT, "trigger": startup["trigger"],
             "status": "UNKNOWN", "reason": "capture_interrupted", "observed_before_cleanup": True,
             "atomic_snapshot": False, "accepted_header_authority": False, "production_qualified": False,
             "raw_logs_exported": False, "nodes": [{"service": row["service"],

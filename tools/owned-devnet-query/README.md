@@ -343,6 +343,22 @@ Command records without the optional summary, or alongside a claim that no
 diagnostic was attempted, are refused rather than silently ignored.
 Archives without this optional summary preserve their existing report shape.
 
+### Opening trace selection
+
+A diagnostic-only dispatch uses the reviewed source revision, contract digest
+and `ack_opening_trace_sha256`. Leave `execute_owned_fixture` off and
+`vault_selection` empty. The runner binds the trace build digest to a single
+node image and enables the trace only for RPC. The builder skips the executor
+image and the runner stops after the bounded startup observation. Normal
+devnet momentum production can occur during startup. Fixture configuration,
+deployment and deposits are outside the diagnostic selection.
+
+The evidence records `DEBUG_ONLY`. A run that reaches the selected height
+stops with `opening_trace_observation_only`, a deliberate non-accepting outcome.
+An earlier startup failure retains its original outcome. The reader binds
+the observation to the selected trace build and checks for fixture command
+records before reporting the diagnostic selection.
+
 ### Read the node's actual log files
 
 The [whole-file v1 record](../../docs/owned-startup-file-logs.md) explains the

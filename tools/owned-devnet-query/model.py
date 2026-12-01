@@ -8,7 +8,7 @@ contract and a matching content hash are configuration identity, not authority.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -21,6 +21,10 @@ FORMAT = "owned-devnet-batch-query-contract/v1"
 REFERENCE_GAS_FORMAT = "owned-devnet-batch-query-contract/v2"
 TERMINAL_FORMAT_V2 = "owned-devnet-query-terminal/v2"
 TERMINAL_FORMAT = "owned-devnet-query-terminal/v3"
+OPENING_TRACE_PIN = "031ebd75d876fa35a83009941aed68be75c58a607575cad8c437430b74ac7099"
+OPENING_TRACE_LABEL = "org.zenon.spv.opening-trace-sha256"
+OPENING_TRACE_SELECTION = "opening-trace-selection.json"
+OPENING_TRACE_STOP = "opening_trace_observation_only"
 FIXTURE_OUTPUT_BYTES = 1 << 20
 CONTRACT_FILES = (("contract.json", FORMAT),
                   ("reference-gas-contract.json", REFERENCE_GAS_FORMAT),
@@ -390,6 +394,16 @@ class ExecutionIdentity:
     run_attempt: int
     actor: str
     vault_selection: bytes | None = None
+    opening_trace: bool = False
+
+
+def opening_trace_selection(execution):
+    require(execution.opening_trace is True and execution.vault_selection is None,
+            "opening_trace_selection")
+    return {"format": "owned-devnet-opening-trace-selection/v1", "mode": "DEBUG_ONLY",
+            "source_revision": execution.source_revision, "run_id": execution.run_id,
+            "run_attempt": execution.run_attempt, "trace_build_sha256": OPENING_TRACE_PIN,
+            "fixture_transactions_permitted": False, "accepted_header_authority": False}
 
 
 def require_dispatch_metadata(contract, environment, event, run, source_revision):
@@ -416,15 +430,22 @@ def require_dispatch_metadata(contract, environment, event, run, source_revision
     require(environment.get("GITHUB_RUN_ATTEMPT") == "1", "workflow_rerun")
     inputs = event.get("inputs")
     fields = {"execute_owned_fixture", "ack_contract_sha256", "expected_source_revision"}
-    require(type(inputs) is dict and fields <= set(inputs) <= fields | {"vault_selection"}
-            and type(inputs.get("vault_selection", "")) is str, "dispatch_inputs")
+    require(type(inputs) is dict and fields <= set(inputs) <= fields | {"vault_selection", "ack_opening_trace_sha256"}
+            and type(inputs.get("vault_selection", "")) is str
+            and type(inputs.get("ack_opening_trace_sha256", "")) is str, "dispatch_inputs")
     execute = inputs["execute_owned_fixture"]
-    require(execute is True or (type(execute) is str and execute == "true"),
-            "dispatch_not_selected")
+    trace = inputs.get("ack_opening_trace_sha256", "")
+    if trace:
+        require(trace == OPENING_TRACE_PIN and (execute is False or execute == "false")
+                and not inputs.get("vault_selection")
+                and contract.data["format"] == REFERENCE_GAS_FORMAT, "opening_trace_dispatch_scope")
+    else:
+        require(execute is True or (type(execute) is str and execute == "true"), "dispatch_not_selected")
     require(inputs["ack_contract_sha256"] == contract.sha256
             and inputs["expected_source_revision"] == source_revision,
             "dispatch_selection_changed")
-    return bind_owned_workflow_run(run, source_revision, int(run_id))
+    bound = bind_owned_workflow_run(run, source_revision, int(run_id))
+    return replace(bound, opening_trace=True) if trace else bound
 
 
 def bind_owned_workflow_run(run, source_revision, run_id):

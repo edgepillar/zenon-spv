@@ -27,6 +27,8 @@ def main():
     model.require(observed == revision, "controls_source_revision")
     paths = {path.name: path for path in
              [*HERE.glob("*.py"), *(HERE / name for name, _ in model.CONTRACT_FILES)]}
+    fixture = "testdata/spv_opening_trace.go"
+    paths[fixture] = HERE / fixture
     for name, _ in model.CONTRACT_FILES:
         for filename, _ in model.metadata_files(model.read_contract(HERE / name)):
             relative = "internal/testdata/conformance/" + filename

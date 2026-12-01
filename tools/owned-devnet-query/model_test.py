@@ -175,6 +175,21 @@ class ModelTests(unittest.TestCase):
         expected = model.ExecutionIdentity(revision, 123, 1, "edgepillar")
         self.assertEqual(model.require_dispatch_metadata(
             self.contract, environment, event, run, revision), expected)
+        trace_contract = model.read_contract(HERE / "reference-gas-contract.json")
+        trace = {"execute_owned_fixture": "false", "ack_contract_sha256": trace_contract.sha256,
+                 "expected_source_revision": revision, "ack_opening_trace_sha256": model.OPENING_TRACE_PIN}
+        observed = model.require_dispatch_metadata(trace_contract, environment, {"inputs": trace}, run, revision)
+        self.assertTrue(observed.opening_trace)
+        self.assertFalse(model.opening_trace_selection(observed)["fixture_transactions_permitted"])
+        for field, value in (("execute_owned_fixture", True), ("execute_owned_fixture", "true"),
+                             ("execute_owned_fixture", 0), ("vault_selection", "{}"),
+                             ("ack_opening_trace_sha256", "f" * 64), ("ack_opening_trace_sha256", None)):
+            with self.subTest(trace_field=field, value=value), self.assertRaises(model.Refused):
+                model.require_dispatch_metadata(trace_contract, environment, {"inputs": {**trace, field: value}},
+                                                run, revision)
+        with self.assertRaisesRegex(model.Refused, "opening_trace_dispatch_scope"):
+            model.require_dispatch_metadata(self.contract, environment,
+                {"inputs": {**trace, "ack_contract_sha256": self.contract.sha256}}, run, revision)
         for key, value in (
                 ("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_EVENT_NAME", "push"),
                 ("GITHUB_ACTOR", "another"), ("GITHUB_REPOSITORY", "another/fork"),
