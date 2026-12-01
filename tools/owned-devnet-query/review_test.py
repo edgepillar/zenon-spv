@@ -422,6 +422,72 @@ class FrontierReviewTests(unittest.TestCase):
         self.assertNotIn("post_sync_frontier_diagnostic", result)
 
 
+class StartupRPCCleanupReviewTests(unittest.TestCase):
+    @staticmethod
+    def files(exit_code, graceful):
+        contract, files = FrontierReviewTests.files()
+        container = "a" * 64
+        inspection, stop = "docker-117-inspect-rpc", "docker-115-stop-rpc"
+        inspect_pin = pin(b"selected private inspect output")
+        summary = {"format": "owned-devnet-stop-state/v1", "service": "rpc", "container_id": container,
+            "inspection_command": inspection, "inspection_stdout": inspect_pin, "cleanup": True,
+            "state": {"state_is_object": True, "fields": {
+                "Running": False, "Restarting": False, "Dead": False, "OOMKilled": False,
+                "Paused": False, "Pid": 0, "ExitCode": exit_code, "Status": "exited"},
+                "unavailable_fields": [], "error_class": "empty"},
+            "diagnostic_only": True, "runtime_acceptance_established": False}
+        files[f"evidence/{inspection}-stop-state.json"] = canonical(summary)
+        files["evidence/owned-container-cleanup.json"] = canonical({"format": "owned-devnet-cleanup/v1",
+            "containers": [{"service": "rpc", "id": container, "observed_closed": graceful}]})
+        final = json.loads(files["evidence/terminal.json"])
+        final["owned_runtime_observed_closed"] = graceful
+        files["evidence/terminal.json"] = canonical(final)
+        for label, stdout in ((stop, pin(b"container name")), (inspection, inspect_pin)):
+            files[f"evidence/{label}.started.json"] = canonical({
+                "format": "owned-devnet-command-started/v1", "label": label,
+                "pid": 43, "process_group": 43, "new_session_requested": True})
+            files[f"evidence/{label}.complete.json"] = canonical({
+                "format": "owned-devnet-command-capture/v1", "label": label, "launch_outcome": "STARTED",
+                "actual_exit": 0, "output_complete": True, "reason": None, "process_group": 43,
+                "process_group_quiescent": True, "elapsed_nanoseconds": 30179908298,
+                "outputs": {"stdout": {"file": label + ".stdout", **stdout}}})
+        return contract, files
+
+    def test_distinguishes_a_completed_stop_command_from_graceful_runtime_closure(self):
+        for exit_code, graceful in ((0, True), (137, False)):
+            with self.subTest(exit_code=exit_code):
+                report = FrontierReviewTests.review(*self.files(exit_code, graceful))
+                cleanup = report["startup_rpc_cleanup"]
+                self.assertEqual(cleanup["state"]["fields"]["ExitCode"], exit_code)
+                self.assertEqual(cleanup["stop_elapsed_nanoseconds"], 30179908298)
+                self.assertIs(cleanup["graceful_closure_observed"], graceful)
+                self.assertFalse(cleanup["runtime_acceptance_established"])
+                self.assertEqual(report["recorded_terminal_outcome"], "REFUSED")
+                self.assertIsNone(report["comparison"])
+
+    def test_refuses_false_graceful_closure(self):
+        with self.assertRaisesRegex(Refused, "review_rpc_cleanup_graceful_state"):
+            FrontierReviewTests.review(*self.files(137, True))
+
+    def test_refuses_unbound_stop_state_and_cleanup_identity(self):
+        cases = (
+            ("docker-117-inspect-rpc-stop-state.json", "inspection_stdout", pin(b"different output"),
+             "review_recorded_command_stdout"),
+            ("owned-container-cleanup.json", "containers",
+             [{"service": "rpc", "id": "b" * 64, "observed_closed": False}], "review_rpc_cleanup_identity"),
+            ("docker-115-stop-rpc.complete.json", "output_complete", False, "review_recorded_command_completion"),
+        )
+        for name, field, value, reason in cases:
+            with self.subTest(field=field):
+                contract, files = self.files(137, False)
+                path = "evidence/" + name
+                row = json.loads(files[path])
+                row[field] = value
+                files[path] = canonical(row)
+                with self.assertRaisesRegex(Refused, reason):
+                    FrontierReviewTests.review(contract, files)
+
+
 class StartupSyncReviewTests(unittest.TestCase):
     @staticmethod
     def files(raw=None):

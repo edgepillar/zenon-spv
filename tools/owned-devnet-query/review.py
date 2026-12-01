@@ -928,6 +928,56 @@ def recorded_startup_nodes(evidence, terminal):
             "original_log_text_independently_rechecked": False, "accepted_header_authority": False}
 
 
+def recorded_startup_rpc_cleanup(evidence, terminal):
+    """Bind the retained RPC stop state to the read-only startup refusal."""
+    if terminal["stage"] != "nodes" or terminal["reason"] != "owned_rpc_readiness_deadline":
+        return None
+    states = [match[1] for path in evidence.pins if (match := re.fullmatch(
+        r"evidence/(docker-[0-9]{3,6}-inspect-rpc)-stop-state\.json", path))]
+    if not states:
+        return None
+    require(len(states) == 1, "review_rpc_cleanup_state_count")
+    inspection = states[0]
+    summary_name = inspection + "-stop-state.json"
+    summary = evidence.json(summary_name, 8 << 10)
+    exact_keys(summary, {"format", "service", "container_id", "inspection_command",
+                         "inspection_stdout", "cleanup", "state", "diagnostic_only",
+                         "runtime_acceptance_established"}, "review_rpc_cleanup_state_fields")
+    require(summary["format"] == "owned-devnet-stop-state/v1" and summary["service"] == "rpc"
+            and summary["inspection_command"] == inspection and summary["cleanup"] is True
+            and summary["diagnostic_only"] is True and summary["runtime_acceptance_established"] is False,
+            "review_rpc_cleanup_state_scope")
+    identity = model.digest(summary["container_id"])
+    pin = model.pin(summary["inspection_stdout"], 128 << 10)
+    recorded_output(evidence, inspection, inspection + ".stdout", external_pin=pin)
+    state = summary["state"]
+    node_diag.check_state_summary(state)
+
+    stops = [match[1] for path in evidence.pins if (match := re.fullmatch(
+        r"evidence/(docker-[0-9]{3,6}-stop-rpc)\.complete\.json", path))]
+    require(len(stops) == 1 and int(stops[0].split("-")[1]) < int(inspection.split("-")[1]),
+            "review_rpc_cleanup_command_order")
+    stop = stops[0]
+    duration = model.uint(recorded_completion(evidence, stop)["elapsed_nanoseconds"], minimum=0)
+    cleanup = evidence.json("owned-container-cleanup.json")
+    rows = cleanup.get("containers")
+    require(cleanup["format"] == "owned-devnet-cleanup/v1" and type(rows) is list
+            and all(type(row) is dict for row in rows), "review_rpc_cleanup_roster")
+    rpc = [row for row in rows if row.get("service") == "rpc"]
+    require(len(rpc) == 1 and rpc[0].get("id") == identity and type(rpc[0].get("observed_closed")) is bool,
+            "review_rpc_cleanup_identity")
+    graceful = rpc[0]["observed_closed"]
+    require(not terminal["owned_runtime_observed_closed"] or graceful, "review_rpc_cleanup_terminal")
+    if graceful:
+        expected = {"Running": False, "Restarting": False, "Dead": False, "Pid": 0, "ExitCode": 0}
+        same({key: state["fields"].get(key) for key in expected}, expected, "review_rpc_cleanup_graceful_state")
+    return {"stop_elapsed_nanoseconds": duration,
+            "stop_receipt": evidence.pins["evidence/" + stop + ".complete.json"],
+            "inspection_summary": evidence.pins["evidence/" + summary_name], "state": state,
+            "graceful_closure_observed": graceful, "diagnostic_assertions_only": True,
+            "runtime_acceptance_established": False}
+
+
 def review_stream(stream, archive_pin, source_revision, run_id, contract, checkout, *, include_resources=False):
     model.pin(archive_pin, MAX_ARCHIVE)
     model.digest(source_revision, model.HEX40)
@@ -958,6 +1008,7 @@ def review_stream(stream, archive_pin, source_revision, run_id, contract, checko
         post_sync = recorded_post_sync_frontier(evidence, terminal, startup_sync, frontiers)
         startup_peers = recorded_startup_peer_frontiers(evidence, terminal, post_sync, contract)
         startup_nodes = recorded_startup_nodes(evidence, terminal)
+        rpc_cleanup = recorded_startup_rpc_cleanup(evidence, terminal)
         file_logs = node_file_logs.recorded(evidence, terminal, startup_nodes, diagnostic_receipt)
         fixture_timeout = recorded_fixture_timeout(evidence, terminal, binding_present)
         fixture_checkpoint_report = fixture_progress.recorded(evidence, contract, fixture_timeout)
@@ -1027,6 +1078,8 @@ def review_stream(stream, archive_pin, source_revision, run_id, contract, checko
             report["startup_peer_frontier_diagnostic"] = startup_peers
         if startup_nodes is not None:
             report["startup_node_diagnostics"] = startup_nodes
+        if rpc_cleanup is not None:
+            report["startup_rpc_cleanup"] = rpc_cleanup
         if file_logs is not None:
             report["startup_file_log_diagnostics"] = file_logs
         if consumer_failure is not None:

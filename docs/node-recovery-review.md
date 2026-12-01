@@ -69,6 +69,27 @@ Measure H2 visibility, completion of the insertion listener and the first
 full-identifier H3 read separately on the pinned RPC node.
 [Earlier query][query] · [D4 attempt][d4-startup]
 
+The first-insertion run on the merged `f5543e8` tree measured the same
+fixed-window workload on one Linux test binary. The listener took 32.37 s
+without a CPU quota and 67.84 s with `cpu.max=50000 100000`. During the
+half-core case the RPC exposed the exact H2 identifier 0.30 ms after
+insertion began. [Main first-insertion evidence][d4-timing]
+
+The signed attempt on that source first read H2 at probe 21. Its final
+readiness probe, number 30, still returned the same H2 identifier. The
+archived command entries have modification times 56 s apart at the ZIP
+format's two-second resolution. The post-deadline probes again observed a
+pillar at H6 while the RPC stayed at H2. The deadline expired before
+configuration and deposit. [Second D4 attempt][d4-startup-repeat]
+
+At cleanup the Docker stop command for the RPC returned zero after 30.18 s.
+The subsequent inspection reported `exited`, PID zero and exit code 137.
+The runner left graceful RPC closure unqualified, and the other three
+nodes met their closure checks. The cause of the live insertion stall
+and the RPC shutdown delay remains unestablished. The offline reader
+binds the stop-state summary to the retained stop and inspection command
+receipts and the owned RPC cleanup entry. [Retained archive][d4-stop-archive]
+
 ## Full height and hash across recovery
 
 The [original-node replay][replay] used the same reference-gas node revision,
@@ -118,6 +139,9 @@ under that selection. G4 uses the separate [representative-data intake][r1].
 [cpu-first]: https://github.com/edgepillar/zenon-spv/actions/runs/44947831301/attempts/1
 [cpu-second]: https://github.com/edgepillar/zenon-spv/actions/runs/44944760245/attempts/1
 [d4-startup]: https://github.com/edgepillar/zenon-spv/actions/runs/46518035321/attempts/1
+[d4-timing]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
+[d4-startup-repeat]: https://github.com/edgepillar/zenon-spv/actions/runs/46538285329/attempts/1
+[d4-stop-archive]: https://github.com/edgepillar/zenon-spv/actions/runs/46538285329/artifacts/15433959983
 [replay]: typed-query-evidence-2026-11-27.md#cross-the-v3-activation-boundary-and-reopen-a-replacement-branch
 [patched]: typed-query-evidence-2026-11-27.md#replay-with-experimentally-hash-bound-node-storage
 [profile]: mixed-version-profile-adr.md
