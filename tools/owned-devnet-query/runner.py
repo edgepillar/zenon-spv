@@ -45,7 +45,7 @@ REVIEW_FILES = {"dispatch-selection.json", "engine-admission.json", "image-prepa
     "query-config.json", "query-request.json", "query-context-pins.json", "consumer-comparison.json",
     "owned-container-cleanup.json", "budget-report.json", "terminal.json",
     "input-consumer-selection.json", "input-parent-oracle-selection.json", "node-toolchain-intake.json",
-    fixture_progress.REPORT, fixture_progress.CONFIGURE_REPORT}
+    fixture_progress.REPORT, fixture_progress.CONFIGURE_REPORT, model.OPENING_TRACE_SELECTION}
 
 
 def fresh_directory(path):
@@ -78,6 +78,8 @@ def dispatch(recorder, environment, gh_environment, checkout, workspace):
         raw = canonical(vault)
         recorder.seal(vault_capture.SELECTOR, raw)
         execution = replace(execution, vault_selection=raw)
+    if execution.opening_trace:
+        recorder.seal(model.OPENING_TRACE_SELECTION, canonical(model.opening_trace_selection(execution)))
     recorder.seal("dispatch-selection.json", canonical({"format": "owned-devnet-dispatch-selection/v1",
         "repository": "edgepillar/zenon-spv", "source_revision": revision, "contract_sha256": contract.sha256,
         "run_id": execution.run_id, "run_attempt": execution.run_attempt, "actor": execution.actor,
@@ -290,20 +292,24 @@ def execute(environment, workspace, checkout):
         require(engine.docker_root == contract.data["runtime"]["closed_oracle_readonly_docker_root"],
                 "closed_reader_docker_root")
         budget.bind_engine_filesystem(engine.docker_root)
-        stage = "inputs"
-        artifacts = Artifacts(contract, transport, workspace / "binaries", ["/usr/bin/gh"],
-                              gh_environment, guard, consumer=None if vault is None else (
-                                  vault_capture.CONSUMER_SOURCE, vault_capture.CONSUMER))
-        artifacts.preflight()
+        if not execution.opening_trace:
+            stage = "inputs"
+            artifacts = Artifacts(contract, transport, workspace / "binaries", ["/usr/bin/gh"],
+                                  gh_environment, guard, consumer=None if vault is None else (
+                                      vault_capture.CONSUMER_SOURCE, vault_capture.CONSUMER))
+            artifacts.preflight()
         stage = "sources"
         sources = Sources(contract, record, workspace / "source", ["/usr/bin/git"],
                           tool_environment, guard).prepare()
-        stage = "runtime-inputs"
-        files = engine.prepare_files(sources)
+        files = None
+        if not execution.opening_trace:
+            stage = "runtime-inputs"
+            files = engine.prepare_files(sources)
         stage = "images"
         images = Builder(contract, engine, sources, workspace / "images").prepare()
         stage = "nodes"
-        files.verify()
+        if files is not None:
+            files.verify()
         engine.create_layout()
         for role in model.SERVICES[:4]:
             engine.create(role, images.image_for(role), files)
@@ -311,6 +317,10 @@ def execute(environment, workspace, checkout):
         rpc = capture.LocalRpc(contract, record, workspace, "/usr/bin/curl", tool_environment, guard)
         wait_for_initial_height(rpc, contract.data["selection"]["source_expected_first_v3_height"],
                                 observe_nodes=engine.capture_startup_diagnostics)
+        if execution.opening_trace:
+            engine.capture_startup_diagnostics(ready=True)
+            verify_checkout(record, checkout, execution, "final")
+            raise Refused(model.OPENING_TRACE_STOP)
         opening, opening_rows = rpc.opening()
         extra.update((capture.OPENING_FILE, f"rpc-{rpc.calls:02d}.request.json"))
         stage = "opening-proof"

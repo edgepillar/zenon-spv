@@ -13,12 +13,12 @@ from pathlib import Path
 import re
 
 from artifacts import api_json
-from engine import Engine
+from engine import Engine, NODE_ROLES
 import model
 from model import canonical, require
 from packages import _regular_below
 from process import regular_pin
-from sources import PreparedSources
+from sources import PreparedSources, _directory_identity
 
 RECIPES = {"node": "docker/devnet/Dockerfile", "executor": "Dockerfile"}
 IMAGE_FORMAT = ('{"Id":{{json .Id}},"Os":{{json .Os}},'
@@ -27,6 +27,57 @@ IMAGE_FORMAT = ('{"Id":{{json .Id}},"Os":{{json .Os}},'
 RECIPE_LABEL = "org.zenon.spv.recipe-sha256"
 SOURCE_LABEL = "org.zenon.spv.source-revision"
 NODE_LABEL = "org.zenon.spv.node-context-revision"
+TRACE_LABEL = model.OPENING_TRACE_LABEL
+TRACE_CONTEXT = "spv-opening-trace"
+TRACE_SOURCE = "spv_opening_trace.go"
+TRACE_NODE_REVISION = "2835c436b197fece5c76adf4ba8dc1decca2e3ea"
+TRACE_NODE_TREE = "f89d645c7f5be85dfe10dc7a510d80df7965d22f"
+TRACE_CONFIG_INPUT = {"sha256": "bfa89782fe92ad631ac1b593475ecddb464a6a98f391162c7315c2f335422b6a",
+                      "bytes": 3782}
+TRACE_CONFIG_OUTPUT = {"sha256": "47b39a87f2558146b057b32c19f7ae5c3e4c5f0374752a7f8e673ad90d4f7c8e",
+                       "bytes": 3807}
+TRACE_SOURCE_PIN = {"sha256": "9a9ae894e0623bfb2b093ca76f2ada36755a71dae555739089d63efea6c0edc7",
+                    "bytes": 4573}
+TRACE_CONFIG_ANCHOR = b"\tcommon.InitLogging(cfg.DataPath, cfg.LogLevel)\n"
+
+
+def verify_trace_context(directory, identity):
+    require(_directory_identity(directory) == identity
+            and {path.name for path in directory.iterdir()} == {"config.go", TRACE_SOURCE},
+            "opening_trace_context_members")
+    for name, expected in (("config.go", TRACE_CONFIG_OUTPUT), (TRACE_SOURCE, TRACE_SOURCE_PIN)):
+        observed, _ = _regular_below(directory, name, expected["bytes"])
+        require(observed == expected, "opening_trace_context_pin")
+    require(_directory_identity(directory) == identity, "opening_trace_context_replaced")
+
+
+def opening_trace_build():
+    return {"format": "owned-devnet-opening-trace-build/v1", "node_revision": TRACE_NODE_REVISION,
+            "node_tree": TRACE_NODE_TREE, "original_config": TRACE_CONFIG_INPUT.copy(),
+            "files": {"config.go": TRACE_CONFIG_OUTPUT.copy(), TRACE_SOURCE: TRACE_SOURCE_PIN.copy()}}
+
+
+def stage_opening_trace(contract, sources, directory):
+    node = next(checkout for checkout in sources.checkouts if checkout.role == "node")
+    require(node.revision == contract.data["sources"]["node"]["revision"] == TRACE_NODE_REVISION
+            and node.tree == TRACE_NODE_TREE, "opening_trace_node_source")
+    config_pin, config = _regular_below(node.path, "app/config.go", TRACE_CONFIG_INPUT["bytes"], keep=True)
+    require(config_pin == TRACE_CONFIG_INPUT and config.count(TRACE_CONFIG_ANCHOR) == 1,
+            "opening_trace_config_source")
+    original = Path(__file__).absolute().parent / "testdata"
+    trace_pin, trace = _regular_below(original, TRACE_SOURCE, TRACE_SOURCE_PIN["bytes"], keep=True)
+    require(trace_pin == TRACE_SOURCE_PIN, "opening_trace_source_pin")
+    config = config.replace(TRACE_CONFIG_ANCHOR,
+                            TRACE_CONFIG_ANCHOR + b"\tattachSPVOpeningTrace()\n")
+    directory.mkdir(mode=0o700)
+    identity = _directory_identity(directory)
+    for name, raw in (("config.go", config), (TRACE_SOURCE, trace)):
+        target = directory / name
+        with target.open("xb") as stream:
+            stream.write(raw)
+        target.chmod(0o400)
+    verify_trace_context(directory, identity)
+    return identity
 
 
 def image_id(value):
@@ -35,9 +86,11 @@ def image_id(value):
     return value
 
 
-def recipe(contract, role, raw):
-    """Change only the declared FROM lines and explicit compiler parallelism."""
+def recipe(contract, role, raw, *, opening_trace=False):
+    """Derive the reviewed base recipe and optional node-only source overlay."""
     require(role in RECIPES and type(raw) is bytes and len(raw) <= 64 << 10, "build_recipe_scope")
+    require(type(opening_trace) is bool and (not opening_trace or role == "node"),
+            "opening_trace_recipe_scope")
     selected = next(row for row in contract.data["source_files"]
                     if row["role"] == role and row["path"] == RECIPES[role])
     original = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
@@ -61,6 +114,11 @@ def recipe(contract, role, raw):
         else:
             result.append(line)
     derived = "".join(result).encode("ascii")
+    if opening_trace:
+        anchor = b"\nCOPY . .\n"
+        require(derived.count(anchor) == 1, "opening_trace_recipe_anchor")
+        overlay = f"COPY --from={TRACE_CONTEXT} config.go {TRACE_SOURCE} /app/app/\n".encode("ascii")
+        derived = derived.replace(anchor, anchor + overlay)
     return derived, {"original": original, "original_git_blob": selected["git_blob"],
         "derived": {"sha256": hashlib.sha256(derived).hexdigest(), "bytes": len(derived)},
         "compiler_parallelism": 2, "CGO_ENABLED": 1 if role == "node" else 0,
@@ -83,7 +141,8 @@ def require_image(value, *, expected_id=None, labels=None, distribution=None):
         require(identity == image_id(expected_id), "image_id_changed")
     if labels is not None:
         actual = value.get("Config", {}).get("Labels")
-        require(type(actual) is dict and all(actual.get(k) == v for k, v in labels.items()),
+        require(type(actual) is dict and all(actual.get(k) == v for k, v in labels.items())
+                and actual.get(TRACE_LABEL) == labels.get(TRACE_LABEL),
                 "image_build_binding")
     if distribution is not None:
         require(type(value.get("RepoDigests")) is list and distribution in value["RepoDigests"],
@@ -111,8 +170,10 @@ class PreparedImages:
         return json.loads(self.values_raw)
 
     def image_for(self, role):
-        require(role in model.SERVICES and self.engine.builder_closed, "runtime_image_scope")
-        selected = self.values["node" if role in ("pillar", "pillar2", "pillar3", "rpc") else "executor"]
+        require(role in model.SERVICES and self.engine.builder_closed
+                and (not self.engine.execution.opening_trace or role in NODE_ROLES),
+                "runtime_image_scope")
+        selected = self.values["node" if role in NODE_ROLES else "executor"]
         self.engine._info()
         actual = self.engine._run("verify-runtime-image-" + role,
             ["image", "inspect", "--format", IMAGE_FORMAT, selected["id"]])
@@ -127,6 +188,7 @@ class Builder:
                 and engine.admission is not None and engine.contract.sha256 == contract.sha256,
                 "image_build_context")
         self.contract, self.engine, self.sources = contract, engine, sources
+        self.opening_trace = engine.execution.opening_trace
         self.root = Path(directory)
         require(not self.root.exists() and not self.root.is_symlink(), "image_workspace_exists")
         self.root.mkdir(mode=0o700)
@@ -147,6 +209,12 @@ class Builder:
         self._check()
         self.sources.verify()
         require(not self.engine.owned and not self.engine.started, "builder_must_precede_runtime")
+        trace_directory = self.root / TRACE_CONTEXT
+        if self.opening_trace:
+            trace_report = opening_trace_build()
+            trace_digest = hashlib.sha256(canonical(trace_report)).hexdigest()
+            require(trace_digest == model.OPENING_TRACE_PIN, "opening_trace_build_pin")
+            trace_identity = stage_opening_trace(self.contract, self.sources, trace_directory)
         reference = self.contract.data["images"]["buildkit"]
         # Distribution content equality is recorded; no signed distribution or
         # independently reproducible image claim follows from this pull.
@@ -165,17 +233,20 @@ class Builder:
         require(created.stdout(128) == (name + "\n").encode("ascii"), "remote_builder_creation")
         self.engine._run("remote-builder-ready", ["buildx", "inspect", "--bootstrap", name], timeout=60)
         values, reports = {}, {}
-        for role in ("node", "executor"):
+        for role in ("node",) if self.opening_trace else ("node", "executor"):
             self._check()
             self.sources.verify()
             context = self.sources.paths[role]
             raw = (context / RECIPES[role]).read_bytes()
-            derived, pins = recipe(self.contract, role, raw)
+            trace_build = self.opening_trace and role == "node"
+            derived, pins = recipe(self.contract, role, raw, opening_trace=trace_build)
             dockerfile = self.root / (role + ".Dockerfile")
             with dockerfile.open("xb") as stream:
                 stream.write(derived)
             dockerfile.chmod(0o400)
             labels = build_labels(self.contract, self.engine.admission, role, pins["derived"]["sha256"])
+            if trace_build:
+                labels[TRACE_LABEL] = trace_digest
             iidfile, metafile = self.root / (role + ".iid"), self.root / (role + ".metadata.json")
             arguments = ["buildx", "build", "--builder", name, "--platform", "linux/amd64",
                 "--load", "--progress", "plain", "--provenance=false", "--file", str(dockerfile),
@@ -185,6 +256,9 @@ class Builder:
                 arguments += ["--label", key + "=" + value]
             if role == "executor":
                 arguments += ["--build-context", "go-zenon=" + str(self.sources.paths["node"])]
+            if trace_build:
+                verify_trace_context(trace_directory, trace_identity)
+                arguments += ["--build-context", TRACE_CONTEXT + "=" + str(trace_directory)]
             arguments.append(str(context))
             built = self.engine._run("build-" + role, arguments, timeout=900,
                 stdout_cap=self.contract.data["limits"]["stdout_bytes"],
@@ -192,6 +266,8 @@ class Builder:
             self._check()
             self.sources.verify()
             require(regular_pin(dockerfile, 64 << 10) == pins["derived"], "derived_recipe_changed")
+            if trace_build:
+                verify_trace_context(trace_directory, trace_identity)
             iid_pin, iid = _regular_below(self.root, iidfile.name, 128, keep=True)
             metadata_pin, metadata = _regular_below(self.root, metafile.name, 256 << 10, keep=True)
             identity = image_id(iid.decode("ascii").rstrip("\n"))
@@ -202,12 +278,14 @@ class Builder:
             reports[role] = {"image": values[role], "recipe": pins, "iid_file": iid_pin,
                 "metadata_file": metadata_pin, "command": built.receipt,
                 "additional_node_context": role == "executor"}
+            if trace_build:
+                reports[role]["opening_trace"] = trace_report
             self.engine.recorder.seal("image-build-" + role + ".json", canonical(reports[role]))
         # Resource closure precedes returning images, even after both builds.
         shutdown = self.engine.close_builder()
         report = {"format": "owned-devnet-image-preparation/v1", "images": reports,
             "buildkit_distribution": reference, "buildkit_image_id": buildkit,
-            "builder_closed_before_runtime": True, "shared_images_built": 2,
+            "builder_closed_before_runtime": True, "shared_images_built": len(values),
             "builder_shutdown": shutdown,
             "image_archive_written": False, "independently_reproduced_images": False,
             "manual_volume_or_image_removal_performed": False}

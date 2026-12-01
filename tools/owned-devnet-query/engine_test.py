@@ -48,13 +48,23 @@ class EngineTests(unittest.TestCase):
     def setUpClass(cls):
         cls.contract = model.read_contract(HERE / "contract.json")
 
-    def arguments(self, role):
+    def arguments(self, role, *, opening_trace=False):
         admission, _, _ = fixture(self.contract, role)
         volumes = {name: "spv-" + admission.nonce + "-" + name + "-data" for name in model.SERVICES}
         files = engine.RuntimeFiles(PurePosixPath("/owned/executor.json"), PurePosixPath("/owned/gateway.json"),
                                     PurePosixPath("/owned/public-fixture/executor-key"), b"{}", ())
         return engine.create_arguments(self.contract, admission, role, "sha256:" + "c" * 64,
-                                       "d" * 64, volumes, files)
+                                       "d" * 64, volumes, files, opening_trace=opening_trace)
+
+    def test_opening_trace_only_enables_rpc_and_refuses_clients(self):
+        for role in (*engine.NODE_ROLES, "buildkit"):
+            with self.subTest(role=role):
+                self.assertNotIn("ZNND_SPV_OPENING_TRACE=1", self.arguments(role))
+                args = self.arguments(role, opening_trace=True)
+                self.assertEqual("ZNND_SPV_OPENING_TRACE=1" in args, role == "rpc")
+        for role in ("executor", "gateway"):
+            with self.subTest(role=role), self.assertRaisesRegex(model.Refused, "opening_trace_service_scope"):
+                self.arguments(role, opening_trace=True)
 
     def test_exact_seven_scoped_roles_have_bounded_resources_and_labels(self):
         for role in (*model.SERVICES, "buildkit"):
@@ -267,10 +277,10 @@ class LifecycleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.contract = model.read_contract(HERE / "contract.json")
 
-    def prepare(self, root, contract=None):
+    def prepare(self, root, contract=None, *, opening_trace=False):
         contract = self.contract if contract is None else contract
         recorder = FixtureRecorder(contract)
-        identity = model.ExecutionIdentity("e" * 40, 1, 1, "edgepillar")
+        identity = model.ExecutionIdentity("e" * 40, 1, 1, "edgepillar", opening_trace=opening_trace)
         client = engine.Engine(contract, identity, recorder, root / "engine", ["fixture-docker"],
                                {"PATH": "/fixture/bin"}, lambda: None)
         with mock.patch.object(engine.platform, "system", return_value="Linux"), \

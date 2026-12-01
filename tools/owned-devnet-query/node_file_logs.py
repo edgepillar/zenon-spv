@@ -351,7 +351,7 @@ def recorded(evidence, terminal, startup, receipt_reader):
     require(summary["format"] in ("owned-devnet-startup-file-logs/v1", "owned-devnet-startup-file-logs/v2",
                                   "owned-devnet-startup-file-logs/v3", "owned-devnet-startup-file-logs/v4",
                                   FORMAT_V5, FORMAT_V6, FORMAT)
-            and summary["trigger"] == "owned_rpc_readiness_deadline" and terminal["stage"] == "nodes"
+            and summary["trigger"] == startup["summary"]["trigger"] and terminal["stage"] == "nodes"
             and terminal["outcome"] != "DEVNET_CONSUMER_ACCEPTED" and summary["observed_before_cleanup"] is True
             and summary["atomic_snapshot"] is False and summary["accepted_header_authority"] is False
             and summary["production_qualified"] is False and summary["raw_logs_exported"] is False,

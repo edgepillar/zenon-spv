@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Recipe and image-lifecycle counterexamples; no Docker or Go build is run."""
 import argparse
+from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
 import json
@@ -93,6 +94,20 @@ COPY --from=build /out/ /usr/local/bin/
 USER 9999:9999
 ENTRYPOINT ["executor"]
 '''
+TRACE_TEST_CONFIG = b"package app\n\nfunc initLogging() {\n" + images.TRACE_CONFIG_ANCHOR + b"}\n"
+
+
+@contextmanager
+def trace_test_config():
+    derived = TRACE_TEST_CONFIG.replace(images.TRACE_CONFIG_ANCHOR,
+        images.TRACE_CONFIG_ANCHOR + b"\tattachSPVOpeningTrace()\n")
+    with mock.patch.multiple(images,
+            TRACE_CONFIG_INPUT={"sha256": hashlib.sha256(TRACE_TEST_CONFIG).hexdigest(),
+                                "bytes": len(TRACE_TEST_CONFIG)},
+            TRACE_CONFIG_OUTPUT={"sha256": hashlib.sha256(derived).hexdigest(), "bytes": len(derived)}):
+        pin = hashlib.sha256(model.canonical(images.opening_trace_build())).hexdigest()
+        with mock.patch.object(model, "OPENING_TRACE_PIN", pin):
+            yield
 
 
 class ImageTests(unittest.TestCase):
@@ -165,6 +180,16 @@ class ImageTests(unittest.TestCase):
         with self.assertRaisesRegex(model.Refused, "image_distribution_digest"):
             images.require_image(value, distribution=reference)
 
+    def test_image_trace_label_must_match_the_selected_variant(self):
+        labels = self.labels()
+        trace_labels = {**labels, images.TRACE_LABEL: "a" * 64}
+        inspected = self.inspection(trace_labels)
+        self.assertEqual(images.require_image(inspected, labels=trace_labels), inspected["Id"])
+        with self.assertRaisesRegex(model.Refused, "image_build_binding"):
+            images.require_image(inspected, labels=labels)
+        with self.assertRaisesRegex(model.Refused, "image_build_binding"):
+            images.require_image(self.inspection(), labels=trace_labels)
+
 
 class ImageRecorder(FixtureRecorder):
     """Synthetic daemon responses and regular result files, with no subprocess."""
@@ -216,9 +241,11 @@ class BuildLifecycleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.contract = model.read_contract(HERE / "contract.json")
 
-    def prepare(self, root):
-        recorder = ImageRecorder(self.contract)
-        client = engine.Engine(self.contract, model.ExecutionIdentity("e" * 40, 1, 1, "edgepillar"),
+    def prepare(self, root, *, opening_trace=False):
+        contract = model.read_contract(HERE / "reference-gas-contract.json") if opening_trace else self.contract
+        recorder = ImageRecorder(contract)
+        identity = model.ExecutionIdentity("e" * 40, 1, 1, "edgepillar", opening_trace=opening_trace)
+        client = engine.Engine(contract, identity,
             recorder, root / "engine", ["fixture-docker"], {"PATH": "/fixture/bin"}, lambda: None)
         with mock.patch.object(engine.platform, "system", return_value="Linux"), \
              mock.patch.object(engine.platform, "machine", return_value="x86_64"):
@@ -231,12 +258,17 @@ class BuildLifecycleTests(unittest.TestCase):
                 target = path / images.RECIPES[role]
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(NODE_RECIPE if role == "node" else EXECUTOR_RECIPE)
-            selected = self.contract.data["sources"][role]
+            selected = contract.data["sources"][role]
+            tree = "f" * 40
+            if opening_trace and role == "node":
+                tree = images.TRACE_NODE_TREE
+                (path / "app").mkdir()
+                (path / "app/config.go").write_bytes(TRACE_TEST_CONFIG)
             # Empty tracked sets isolate build orchestration. Source-checkout
             # validation is qualified separately, not by this response fixture.
             rows.append(sources.Checkout(role, path, sources._directory_identity(path),
-                selected["repository"], selected["revision"], "f" * 40, (), (), b"[]"))
-        return client, recorder, images.Builder(self.contract, client, sources.PreparedSources(tuple(rows)), root / "images")
+                selected["repository"], selected["revision"], tree, (), (), b"[]"))
+        return client, recorder, images.Builder(contract, client, sources.PreparedSources(tuple(rows)), root / "images")
 
     def test_two_shared_builds_close_builder_before_any_runtime_image_is_returned(self):
         with tempfile.TemporaryDirectory(prefix="image-regular-control-") as temporary:
@@ -271,6 +303,61 @@ class BuildLifecycleTests(unittest.TestCase):
             self.assertTrue(all(not row["State"]["Running"] for row in recorder.containers.values()))
             with self.assertRaisesRegex(model.Refused, "image_build_already_attempted"):
                 builder.prepare()
+
+    def test_trace_context_builds_only_the_selected_node_image(self):
+        with tempfile.TemporaryDirectory(prefix="image-trace-control-") as temporary, \
+             trace_test_config():
+            _, recorder, builder = self.prepare(Path(temporary), opening_trace=True)
+            prepared = builder.prepare()
+            node, = [call for call in recorder.calls if call[:2] == ["buildx", "build"]]
+            context = builder.root / images.TRACE_CONTEXT
+            self.assertEqual(node[node.index("--build-context") + 1], f"{images.TRACE_CONTEXT}={context}")
+            raw = (builder.root / "node.Dockerfile").read_bytes()
+            ordinary, _ = images.recipe(builder.contract, "node", NODE_RECIPE)
+            addition = b"COPY --from=spv-opening-trace config.go spv_opening_trace.go /app/app/\n"
+            self.assertEqual(raw.replace(addition, b""), ordinary)
+            self.assertLess(raw.index(addition), raw.index(b"RUN go build -tags devnet"))
+            self.assertEqual((builder.sources.paths["node"] / "app/config.go").read_bytes(), TRACE_TEST_CONFIG)
+            report = json.loads(recorder.seals["image-build-node.json"])
+            observed = report["opening_trace"]
+            labels = prepared.values["node"]["labels"]
+            self.assertEqual(set(observed["files"]), {"config.go", images.TRACE_SOURCE})
+            self.assertEqual(labels[images.TRACE_LABEL], hashlib.sha256(model.canonical(observed)).hexdigest())
+            self.assertEqual(prepared.image_for("rpc"), "sha256:" + "1" * 64)
+            self.assertNotIn("image-build-executor.json", recorder.seals)
+            self.assertEqual(json.loads(recorder.seals["image-preparation.json"])["shared_images_built"], 1)
+            with self.assertRaisesRegex(model.Refused, "runtime_image_scope"):
+                prepared.image_for("executor")
+
+    def test_trace_build_refuses_changed_base_config_before_buildkit(self):
+        with tempfile.TemporaryDirectory(prefix="image-trace-control-") as temporary, \
+             trace_test_config():
+            _, recorder, builder = self.prepare(Path(temporary), opening_trace=True)
+            (builder.sources.paths["node"] / "app/config.go").write_bytes(b"altered config")
+            with self.assertRaisesRegex(model.Refused, "opening_trace_config_source"):
+                builder.prepare()
+            self.assertFalse(any(call[:2] in (["image", "pull"], ["buildx", "build"])
+                                 for call in recorder.calls))
+
+    def test_trace_build_refuses_context_change_during_node_build(self):
+        with tempfile.TemporaryDirectory(prefix="image-trace-control-") as temporary, \
+             trace_test_config():
+            _, recorder, builder = self.prepare(Path(temporary), opening_trace=True)
+            original = recorder.run
+
+            def change_context(label, args, *rest, **options):
+                result = original(label, args, *rest, **options)
+                if args[1:3] == ["buildx", "build"]:
+                    path = builder.root / images.TRACE_CONTEXT / images.TRACE_SOURCE
+                    path.chmod(0o600)
+                    path.write_bytes(b"changed trace source")
+                return result
+
+            with mock.patch.object(recorder, "run", side_effect=change_context):
+                with self.assertRaisesRegex(model.Refused, "opening_trace_context_pin"):
+                    builder.prepare()
+            self.assertNotIn("image-build-node.json", recorder.seals)
+            self.assertEqual(sum(call[:2] == ["buildx", "build"] for call in recorder.calls), 1)
 
     def test_normal_builder_signal_exit_returns_only_completed_verified_images(self):
         with tempfile.TemporaryDirectory(prefix="image-regular-control-") as temporary:

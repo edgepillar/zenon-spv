@@ -33,6 +33,11 @@ on:
         type: string
         required: false
         default: ''
+      ack_opening_trace_sha256:
+        description: Reviewed opening trace build SHA-256 for a diagnostic-only run. Leave fixture execution off.
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -90,7 +95,7 @@ jobs:
           retention-days: 14
 
   experiment:
-    if: github.repository == 'edgepillar/zenon-spv' && github.event_name == 'workflow_dispatch' && github.actor == 'edgepillar' && inputs.execute_owned_fixture
+    if: github.repository == 'edgepillar/zenon-spv' && github.event_name == 'workflow_dispatch' && github.actor == 'edgepillar' && (inputs.execute_owned_fixture || inputs.ack_opening_trace_sha256 != '')
     permissions:
       contents: read
       actions: read

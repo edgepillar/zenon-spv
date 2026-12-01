@@ -18,6 +18,7 @@ HERE = Path(__file__).absolute().parent
 sys.path.insert(0, str(HERE))
 import engine
 import engine_test
+import images
 import model
 import node_diagnostics as diag
 import node_file_logs
@@ -39,7 +40,74 @@ def file_tail():
     return b'private-marker possible leading fragment\nmsg="failed to generate momentum" reason="private-marker"\n'
 
 
+def opening_record(phase, slot=1, elapsed_ns=0):
+    record = {"format": diag.OPENING_FORMAT, "phase": phase, "slot": slot, "elapsed_ns": elapsed_ns}
+    return diag.OPENING_PREFIX + json.dumps(record, separators=(",", ":")).encode("ascii") + b"\n"
+
+
+def opening_stderr():
+    return b"".join(opening_record(phase, elapsed_ns=i) for i, phase in enumerate(diag.OPENING_PHASES))
+
+
 class LogSummaryTests(unittest.TestCase):
+    def test_opening_trace_uses_complete_stderr_records_without_filling_tail_gaps(self):
+        raw = opening_stderr()
+        self.assertNotIn("opening_trace", diag.log_summary(raw, b"", include_opening_trace=True))
+        self.assertNotIn("opening_trace", diag.log_summary(b"", raw))
+        self.assertNotIn("opening_trace", diag.log_summary(
+            b"", opening_record("bridge_range")[:-1], include_opening_trace=True))
+        row = diag.log_summary(b"", b"unrelated-private-text\n" + raw, include_opening_trace=True)
+        diag.check_log_summary(row, include_opening_trace=True)
+        trace = row["opening_trace"]
+        self.assertEqual(trace["scope"], "bounded-rpc-stderr-tail")
+        self.assertEqual(trace["status"], "OBSERVED")
+        self.assertEqual([r["phase"] for r in trace["records"]], list(diag.OPENING_PHASES))
+        self.assertNotIn("unrelated-private-text", json.dumps(row))
+        tail = diag.log_summary(b"", opening_record("h3_pool_entry", slot=4), include_opening_trace=True)
+        self.assertEqual(tail["opening_trace"]["records"], [
+            {"phase": "h3_pool_entry", "slot": 4, "elapsed_ns": 0}])
+        diag.check_log_summary(tail, include_opening_trace=True)
+
+    def test_opening_trace_retains_the_bounded_overflow_marker(self):
+        events = b"".join(opening_record(phase, slot) for slot in range(1, diag.OPENING_SLOTS + 1)
+                          for phase in diag.OPENING_PHASES)
+        events += opening_record(diag.OPENING_OVERFLOW, slot=0)
+        data = diag.log_summary(b"", events, include_opening_trace=True)
+        diag.check_log_summary(data, include_opening_trace=True)
+        records = data["opening_trace"]["records"]
+        self.assertEqual(len(records), diag.MAX_OPENING_RECORDS)
+        self.assertEqual(records[-1]["phase"], diag.OPENING_OVERFLOW)
+
+    def test_opening_trace_refuses_invalid_fields_bounds_and_order_without_losing_other_events(self):
+        record = opening_record("bridge_range")
+        overflow = opening_record(diag.OPENING_OVERFLOW, slot=0)
+        controls = (
+            opening_record("private-phase"),
+            opening_record("bridge_range", slot=0),
+            opening_record("bridge_range", slot=5),
+            opening_record("bridge_range", slot=True),
+            opening_record("bridge_range", elapsed_ns=-1),
+            opening_record("bridge_range", elapsed_ns=1 << 63),
+            record.replace(b'"slot":1', b'"slot":1,"slot":1'),
+            record.replace(b'"slot":1', b'"slot":1,"extra":"private-value"'),
+            diag.OPENING_PREFIX + b"x" * (diag.MAX_OPENING_RECORD_BYTES + 1) + b"\n",
+            record + record,
+            opening_record("h3_pool_entry") + opening_record("bridge_lock_acquired"),
+            opening_record("bridge_range", elapsed_ns=1) + opening_record("bridge_lock_waiting"),
+            opening_record("bridge_range", slot=2) + record,
+            overflow + overflow,
+            overflow + record,
+            record * (diag.MAX_OPENING_RECORDS + 1),
+        )
+        for index, raw in enumerate(controls):
+            with self.subTest(index=index):
+                row = diag.log_summary(b"panic: hidden\n", raw, include_opening_trace=True)
+                self.assertEqual(row["events"]["panic"], 1)
+                self.assertEqual(row["opening_trace"], {
+                    "scope": "bounded-rpc-stderr-tail", "status": "REFUSED", "records": []})
+                diag.check_log_summary(row, include_opening_trace=True)
+                self.assertNotIn("private", json.dumps(row))
+
     def test_events_and_source_frames_exclude_arguments_and_unclassified_text(self):
         raw = (b'Producing momentum ...\nmsg="momentum producer triggered" event="private-marker"\n'
                b'msg="do not process current event" reason="sync is not done"\n'
@@ -177,11 +245,21 @@ class MemoryResult:
 
 
 class StartupNodeCaptureTests(unittest.TestCase):
-    def prepare(self, root):
+    def prepare(self, root, *, runtime_trace=b""):
         setup = engine_test.LifecycleTests()
         setup.contract = model.read_contract(HERE / "contract.json")
-        client, recorder = setup.prepare(root)
-        setup.runtime(root, client)
+        client, recorder = setup.prepare(root, opening_trace=bool(runtime_trace))
+        if runtime_trace:
+            image = "sha256:" + "c" * 64
+            client.create("buildkit", image)
+            client.start("buildkit")
+            client.close_builder()
+            client.create_layout()
+            for role in model.SERVICES[:4]:
+                client.create(role, image)
+                client.start(role)
+        else:
+            setup.runtime(root, client)
         original = client._run
         calls = []
 
@@ -196,10 +274,33 @@ class StartupNodeCaptureTests(unittest.TestCase):
             if arguments[:2] == ["container", "logs"]:
                 client.guard();client.counter += 1
                 return MemoryResult(f"docker-{client.counter:03d}-{label}", b"Producing momentum ...\n",
-                                    b'panic: private-marker\n\t/app/pillar/worker.go:100 +0xab\n')
+                                    b'panic: private-marker\n\t/app/pillar/worker.go:100 +0xab\n' + runtime_trace)
             result = original(label, arguments, **options)
             return MemoryResult(f"docker-{client.counter:03d}-{label}", result.stdout(options.get("stdout_cap", 128 << 10)))
         return client, recorder, run, calls
+
+    def test_runtime_trace_changes_only_the_rpc_diagnostic_format(self):
+        with tempfile.TemporaryDirectory(prefix="startup-regular-opening-trace-") as tmp:
+            client, recorder, run, calls = self.prepare(Path(tmp), runtime_trace=opening_stderr())
+            with mock.patch.object(client, "_run", side_effect=run):
+                client.capture_startup_diagnostics()
+            result = json.loads(recorder.seals[diag.REPORT])
+            self.assertEqual(result["format"], diag.FORMAT_V2)
+            self.assertEqual(result["status"], "OBSERVED")
+            self.assertEqual(len(calls), 17)
+            for row in result["nodes"]:
+                self.assertEqual("opening_trace" in row["logs"]["data"], row["service"] == "rpc")
+            rpc = result["nodes"][-1]["logs"]
+            self.assertEqual(len(rpc["data"]["opening_trace"]["records"]), 4)
+            self.assertGreater(rpc["outputs"]["stderr"]["bytes"], len(opening_stderr()))
+
+    def test_selected_ready_trace_and_file_logs_have_the_same_trigger(self):
+        with tempfile.TemporaryDirectory(prefix="startup-regular-opening-trace-") as tmp:
+            client, recorder, run, _ = self.prepare(Path(tmp), runtime_trace=opening_stderr())
+            with mock.patch.object(client, "_run", side_effect=run):
+                client.capture_startup_diagnostics(ready=True)
+            for name in (diag.REPORT, node_file_logs.REPORT):
+                self.assertEqual(json.loads(recorder.seals[name])["trigger"], diag.TRACE_READY_TRIGGER)
 
     def test_four_owned_nodes_are_observed_once_before_cleanup_with_fixed_bounds(self):
         with tempfile.TemporaryDirectory(prefix="startup-regular-engine-") as tmp:
@@ -334,6 +435,41 @@ class StartupNodeCaptureTests(unittest.TestCase):
 
 
 class StartupNodeRunnerTests(unittest.TestCase):
+    def test_selected_trace_run_closes_after_the_first_ready_observation(self):
+        contract = model.read_contract(HERE / "reference-gas-contract.json")
+        identity = model.ExecutionIdentity("e" * 40, 7, 1, "edgepillar", opening_trace=True)
+        with tempfile.TemporaryDirectory(prefix="startup-trace-runner-") as temporary, \
+             mock.patch.multiple(runner, dispatch=mock.DEFAULT, verify_checkout=mock.DEFAULT,
+                 Budget=mock.DEFAULT, Engine=mock.DEFAULT, Sources=mock.DEFAULT, Builder=mock.DEFAULT,
+                 Artifacts=mock.DEFAULT, Installer=mock.DEFAULT, Packages=mock.DEFAULT,
+                 fixture_flow=mock.DEFAULT, publish_paths=mock.DEFAULT) as mocked, \
+             mock.patch.multiple(runner.capture, LocalRpc=mock.DEFAULT, selected_profile=mock.DEFAULT) as capture:
+            root = Path(temporary).resolve()
+            mocked["dispatch"].return_value = contract, identity
+            mocked["Budget"].return_value.report.return_value = {}
+            client = mocked["Engine"].return_value
+            client.docker_root = contract.data["runtime"]["closed_oracle_readonly_docker_root"]
+            client.cleanup.return_value = [{"service": role, "observed_closed": True}
+                                           for role in model.SERVICES[:4]]
+            capture["selected_profile"].return_value = {}, {}
+            rpc = capture["LocalRpc"].return_value
+            rpc.retained_frontiers = rpc.startup_sync_evidence = rpc.post_sync_evidence = rpc.startup_frontier_evidence = []
+            rpc.startup_readiness_timeline = None
+            self.assertEqual(runner.execute({"GH_TOKEN": "fixture-placeholder", "GITHUB_OUTPUT": "unused"},
+                                           root, HERE.parents[1]), 1)
+            self.assertEqual([call.args[0] for call in client.start.call_args_list], list(model.SERVICES[:4]))
+            client.capture_startup_diagnostics.assert_called_once_with(ready=True)
+            client.prepare_files.assert_not_called()
+            client.cleanup.assert_called_once()
+            rpc.opening.assert_not_called()
+            for name in ("Artifacts", "Installer", "Packages", "fixture_flow"):
+                mocked[name].assert_not_called()
+            terminal = json.loads((root / "evidence/terminal.json").read_bytes())
+            self.assertEqual(terminal["stage"], "nodes")
+            self.assertEqual(terminal["reason"], model.OPENING_TRACE_STOP)
+            self.assertTrue(terminal["owned_runtime_observed_closed"])
+            self.assertFalse(terminal["production_qualified"])
+
     def test_original_deadline_survives_diagnostics_and_no_new_height_wait_runs(self):
         rpc = mock.Mock();error = model.Refused("owned_rpc_readiness_deadline")
         rpc.wait_height.side_effect = error;rpc.capture_startup_sync.return_value = None
@@ -358,15 +494,33 @@ class StartupNodeRunnerTests(unittest.TestCase):
 
 
 class StartupNodeArchiveTests(unittest.TestCase):
-    def files(self):
-        contract, files = review_test.FrontierReviewTests.files(1)
+    def files(self, *, runtime_trace=b"", ready=False):
+        frontier = None
+        if ready:
+            _, headers, _ = review_test.synthetic_window()
+            frontier = model.canonical({"jsonrpc": "2.0", "id": 1, "result": headers[2]})
+        contract, files = review_test.FrontierReviewTests.files(1, raw=frontier)
+        if runtime_trace:
+            contract = model.read_contract(HERE / "reference-gas-contract.json")
+            final = json.loads(files["evidence/terminal.json"])
+            final["contract_sha256"] = contract.sha256
+            if ready:
+                final["reason"] = model.OPENING_TRACE_STOP
+            files["evidence/terminal.json"] = model.canonical(final)
+            execution = model.ExecutionIdentity(final["source_revision"], final["run_id"],
+                                                final["run_attempt"], "edgepillar", opening_trace=True)
+            files["evidence/" + model.OPENING_TRACE_SELECTION] = model.canonical(
+                model.opening_trace_selection(execution))
+            files["evidence/image-build-node.json"] = model.canonical({
+                "opening_trace": images.opening_trace_build(),
+                "image": {"labels": {model.OPENING_TRACE_LABEL: model.OPENING_TRACE_PIN}}})
         counter = 40
 
-        def phase(suffix, data):
+        def phase(suffix, data, stderr=b"private stderr"):
             nonlocal counter
             counter += 1
             label = f"docker-{counter:03d}-{suffix}"
-            result = MemoryResult(label, b"private stdout", b"private stderr")
+            result = MemoryResult(label, b"private stdout", stderr)
             files["evidence/" + label + ".complete.json"] = model.canonical(result.receipt)
             files["evidence/" + label + ".started.json"] = model.canonical({
                 "format": "owned-devnet-command-started/v1", "label": label,
@@ -375,7 +529,8 @@ class StartupNodeArchiveTests(unittest.TestCase):
             row.update(status="OBSERVED", reason=None, data=data)
             return row
 
-        summary = {"format": "owned-devnet-startup-nodes/v1", "trigger": "owned_rpc_readiness_deadline",
+        summary = {"format": diag.FORMAT_V2 if runtime_trace else diag.FORMAT_V1,
+            "trigger": diag.TRACE_READY_TRIGGER if ready else "owned_rpc_readiness_deadline",
             "status": "OBSERVED", "reason": None, "engine_probe": phase("startup-engine-info", None),
             "engine_identity_verified": True, "observed_before_cleanup": True, "atomic_snapshot": False,
             "accepted_header_authority": False, "production_qualified": False, "raw_logs_exported": False,
@@ -383,13 +538,62 @@ class StartupNodeArchiveTests(unittest.TestCase):
         for role in diag.ROLES:
             state = engine.stop_state_summary({"State": {"Running": role != "pillar3", "Pid": 0,
                 "ExitCode": 2 if role == "pillar3" else 0, "OOMKilled": False, "Status": "exited", "Error": ""}})
+            rpc_trace = runtime_trace if role == "rpc" else b""
+            logs = diag.log_summary(b"panic: omitted\n", rpc_trace, include_opening_trace=bool(rpc_trace))
             summary["nodes"].append({"service": role, "inspection": phase("startup-inspect-" + role, state),
-                                     "logs": phase("startup-logs-" + role, diag.log_summary(b"panic: omitted\n", b""))})
+                                     "logs": phase("startup-logs-" + role, logs, rpc_trace or b"private stderr")})
         files["evidence/" + diag.REPORT] = model.canonical(summary)
         return contract, files, summary
 
     def review(self, contract, files):
         return review_test.FrontierReviewTests.review(contract, files)
+
+    def test_runtime_trace_review_preserves_the_original_refusal_and_unchecked_raw_stream(self):
+        contract, files, summary = self.files(runtime_trace=opening_stderr())
+        digest = self.review(contract, files)
+        self.assertEqual(summary["format"], diag.FORMAT_V2)
+        self.assertEqual(digest["recorded_terminal_outcome"], "REFUSED")
+        self.assertFalse(digest["startup_node_diagnostics"]["original_log_text_independently_rechecked"])
+        self.assertEqual(digest["startup_node_diagnostics"]["summary"], summary)
+
+    def test_ready_trace_reports_debug_only_and_refuses_signed_fixture_evidence(self):
+        contract, files, _ = self.files(runtime_trace=opening_stderr(), ready=True)
+        result = self.review(contract, files)
+        self.assertEqual(result["opening_trace_selection"]["mode"], "DEBUG_ONLY")
+        self.assertFalse(result["opening_trace_selection"]["fixture_transactions_permitted"])
+        self.assertIsNone(result["comparison"])
+        for name in ("fixture-configure.started.json", "docker-256-create-executor.started.json",
+                     "vault-fixture-selection.json"):
+            changed = {**files, "evidence/" + name: b"{}"}
+            with self.subTest(name=name), self.assertRaisesRegex(model.Refused, "review_opening_trace_fixture"):
+                self.review(contract, changed)
+        del files["evidence/" + model.OPENING_TRACE_SELECTION]
+        with self.assertRaisesRegex(model.Refused, "review_opening_trace_selection_missing"):
+            self.review(contract, files)
+
+    def test_runtime_trace_review_refuses_wrong_role_version_empty_stream_and_authority(self):
+        for change in ("legacy-format", "missing-rpc-trace", "pillar-trace", "authority", "empty-stderr"):
+            with self.subTest(change=change):
+                contract, files, summary = self.files(runtime_trace=opening_stderr())
+                rpc = summary["nodes"][-1]["logs"]
+                if change == "legacy-format":
+                    summary["format"] = diag.FORMAT_V1
+                elif change == "missing-rpc-trace":
+                    del rpc["data"]["opening_trace"]
+                elif change == "pillar-trace":
+                    summary["nodes"][0]["logs"]["data"]["opening_trace"] = rpc["data"]["opening_trace"]
+                elif change == "authority":
+                    rpc["data"]["opening_trace"]["accepted_header_authority"] = True
+                else:
+                    pin = {"sha256": hashlib.sha256(b"").hexdigest(), "bytes": 0}
+                    rpc["outputs"]["stderr"] = pin
+                    key = "evidence/" + rpc["command"] + ".complete.json"
+                    command = json.loads(files[key])
+                    command["outputs"]["stderr"].update(pin)
+                    files[key] = model.canonical(command)
+                files["evidence/" + diag.REPORT] = model.canonical(summary)
+                with self.assertRaises(model.Refused):
+                    self.review(contract, files)
 
     def test_node_diagnostics_remain_assertions_and_preserve_nonacceptance(self):
         contract, files, summary = self.files();row = self.review(contract, files)

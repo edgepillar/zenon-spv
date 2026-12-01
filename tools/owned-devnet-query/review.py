@@ -811,7 +811,7 @@ def recorded_startup_peer_frontiers(evidence, terminal, post_sync, contract):
             "production_qualified": False}
 
 
-def recorded_startup_nodes(evidence, terminal):
+def recorded_startup_nodes(evidence, terminal, opening_trace=None):
     command_files = {name for name in evidence.pins if name.startswith("evidence/")
                      and node_diag.COMMAND_FILE.fullmatch(name[len("evidence/"):])}
     require(not any(name.endswith((".stdout", ".stderr")) for name in command_files),
@@ -823,8 +823,11 @@ def recorded_startup_nodes(evidence, terminal):
     exact_keys(summary, {"format", "trigger", "status", "reason", "engine_probe", "engine_identity_verified",
                         "observed_before_cleanup", "atomic_snapshot", "accepted_header_authority",
                         "production_qualified", "raw_logs_exported", "nodes"}, "review_startup_nodes_fields")
-    require(summary["format"] == "owned-devnet-startup-nodes/v1"
-            and summary["trigger"] == "owned_rpc_readiness_deadline" and terminal["stage"] == "nodes"
+    triggers = ("owned_rpc_readiness_deadline", node_diag.TRACE_READY_TRIGGER) if opening_trace else (
+        "owned_rpc_readiness_deadline",)
+    require((summary["format"] == node_diag.FORMAT_V1
+             or opening_trace is not None and summary["format"] == node_diag.FORMAT_V2)
+            and summary["trigger"] in triggers and terminal["stage"] == "nodes"
             and terminal["outcome"] != "DEVNET_CONSUMER_ACCEPTED"
             and summary["observed_before_cleanup"] is True and summary["atomic_snapshot"] is False
             and summary["accepted_header_authority"] is False and summary["production_qualified"] is False
@@ -839,12 +842,14 @@ def recorded_startup_nodes(evidence, terminal):
     require(type(rows) is list and len(rows) == len(node_diag.ROLES), "review_startup_nodes_count")
     phases, counters = [], []
 
-    def phase(value, suffix, kind):
+    def phase(value, suffix, kind, *, include_opening_trace=False):
         exact_keys(value, set(node_diag.empty_phase()), "review_startup_node_phase_fields")
         status, reason = value["status"], value["reason"]
         require(type(status) is str and status in node_diag.PHASE_REASONS
                 and (reason is None or type(reason) is str) and reason in node_diag.PHASE_REASONS[status],
                 "review_startup_node_phase_status")
+        if include_opening_trace:
+            require(status == "OBSERVED", "review_opening_trace_unobserved")
         phases.append(value)
         label = value["command"]
         if label is None:
@@ -872,6 +877,8 @@ def recorded_startup_nodes(evidence, terminal):
             model.digest(pin["sha256"])
             limit = node_diag.LOG_BYTES if kind == "logs" else (16 << 10 if channel == "stdout" else 4096)
             model.uint(pin["bytes"], limit, minimum=0)
+            if include_opening_trace and channel == "stderr":
+                require(pin["bytes"] > len(node_diag.OPENING_PREFIX), "review_opening_trace_stream")
             recorded = receipt["outputs"][channel]
             same(pin, {key: recorded[key] for key in pin}, "review_startup_node_stream_binding")
             require(type(recorded["file"]) is str and FILE.fullmatch(recorded["file"])
@@ -887,7 +894,7 @@ def recorded_startup_nodes(evidence, terminal):
             if kind == "inspection":
                 node_diag.check_state_summary(value["data"])
             elif kind == "logs":
-                node_diag.check_log_summary(value["data"])
+                node_diag.check_log_summary(value["data"], include_opening_trace=include_opening_trace)
             else:
                 require(value["data"] is None, "review_startup_node_probe_data")
         else:
@@ -903,7 +910,8 @@ def recorded_startup_nodes(evidence, terminal):
         exact_keys(row, {"service", "inspection", "logs"}, "review_startup_node_row")
         same(row["service"], role, "review_startup_node_role")
         phase(row["inspection"], "startup-inspect-" + role, "inspection")
-        phase(row["logs"], "startup-logs-" + role, "logs")
+        phase(row["logs"], "startup-logs-" + role, "logs",
+              include_opening_trace=role == "rpc" and summary["format"] == node_diag.FORMAT_V2)
         require(row["inspection"]["status"] == "OBSERVED" or row["logs"]["status"] == "NOT_ATTEMPTED",
                 "review_startup_node_log_scope")
     require(counters == sorted(set(counters)), "review_startup_node_command_order")
@@ -926,6 +934,41 @@ def recorded_startup_nodes(evidence, terminal):
         require(any(p["status"] != "OBSERVED" for p in phases), "review_startup_nodes_incomplete")
     return {"summary": summary, "diagnostic_assertions_only": True,
             "original_log_text_independently_rechecked": False, "accepted_header_authority": False}
+
+
+def recorded_opening_trace(evidence, terminal, expected, contract, frontiers):
+    selected = "evidence/" + model.OPENING_TRACE_SELECTION
+    if selected not in evidence.pins:
+        require(terminal["reason"] != model.OPENING_TRACE_STOP, "review_opening_trace_selection_missing")
+        return None
+    execution = model.ExecutionIdentity(expected["source_revision"], expected["run_id"],
+                                        expected["run_attempt"], "edgepillar", opening_trace=True)
+    selection = evidence.json(model.OPENING_TRACE_SELECTION, 4096)
+    same(selection, model.opening_trace_selection(execution), "review_opening_trace_selection")
+    require(contract.data["format"] == model.REFERENCE_GAS_FORMAT
+            and terminal["stage"] in ("host-admission", "sources", "images", "nodes")
+            and terminal["outcome"] != "DEVNET_CONSUMER_ACCEPTED", "review_opening_trace_scope")
+    require(not any(name.startswith("evidence/fixture-")
+                    or re.fullmatch(r"evidence/docker-[0-9]{3,6}-(?:create|start)-(?:executor|gateway)\..+", name)
+                    for name in evidence.pins)
+            and not {"evidence/vault-fixture-selection.json", "evidence/image-build-executor.json",
+                     "evidence/consumer-comparison.json"} & evidence.pins.keys(), "review_opening_trace_fixture")
+    build = "image-build-node.json"
+    if "evidence/" + build in evidence.pins:
+        report = evidence.json(build, 32 << 10)
+        require(type(report) is dict and type(report.get("image")) is dict
+                and type(report["image"].get("labels")) is dict and type(report.get("opening_trace")) is dict
+                and hashlib.sha256(canonical(report["opening_trace"])).hexdigest() == model.OPENING_TRACE_PIN
+                and report["image"]["labels"].get(model.OPENING_TRACE_LABEL) == model.OPENING_TRACE_PIN,
+                "review_opening_trace_image")
+    else:
+        require(terminal["stage"] != "nodes", "review_opening_trace_image_missing")
+    if terminal["reason"] == model.OPENING_TRACE_STOP:
+        target = contract.data["selection"]["source_expected_first_v3_height"]
+        require(terminal["outcome"] == "REFUSED" and frontiers
+                and frontiers[-1]["candidate_header"]["height"] >= target,
+                "review_opening_trace_ready_frontier")
+    return selection
 
 
 def recorded_startup_rpc_cleanup(evidence, terminal):
@@ -1007,7 +1050,12 @@ def review_stream(stream, archive_pin, source_revision, run_id, contract, checko
         frontiers = recorded_frontiers(evidence, contract)
         post_sync = recorded_post_sync_frontier(evidence, terminal, startup_sync, frontiers)
         startup_peers = recorded_startup_peer_frontiers(evidence, terminal, post_sync, contract)
-        startup_nodes = recorded_startup_nodes(evidence, terminal)
+        opening_trace = recorded_opening_trace(evidence, terminal, selection, contract, frontiers)
+        startup_nodes = recorded_startup_nodes(evidence, terminal, opening_trace)
+        if terminal["reason"] == model.OPENING_TRACE_STOP:
+            require(startup_nodes is not None
+                    and startup_nodes["summary"]["trigger"] == node_diag.TRACE_READY_TRIGGER,
+                    "review_opening_trace_ready_diagnostics")
         rpc_cleanup = recorded_startup_rpc_cleanup(evidence, terminal)
         file_logs = node_file_logs.recorded(evidence, terminal, startup_nodes, diagnostic_receipt)
         fixture_timeout = recorded_fixture_timeout(evidence, terminal, binding_present)
@@ -1078,6 +1126,8 @@ def review_stream(stream, archive_pin, source_revision, run_id, contract, checko
             report["startup_peer_frontier_diagnostic"] = startup_peers
         if startup_nodes is not None:
             report["startup_node_diagnostics"] = startup_nodes
+        if opening_trace is not None:
+            report["opening_trace_selection"] = opening_trace
         if rpc_cleanup is not None:
             report["startup_rpc_cleanup"] = rpc_cleanup
         if file_logs is not None:

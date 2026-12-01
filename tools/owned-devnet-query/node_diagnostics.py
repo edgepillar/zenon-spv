@@ -2,9 +2,13 @@
 """Bounded, public-safe observations of the four owned startup nodes."""
 import re
 
-from model import exact_keys, require, uint
+from artifacts import api_json
+from model import Refused, exact_keys, require, uint
 
 REPORT = "startup-node-diagnostics.json"
+FORMAT_V1 = "owned-devnet-startup-nodes/v1"
+FORMAT_V2 = "owned-devnet-startup-nodes/v2"
+TRACE_READY_TRIGGER = "owned_opening_trace_readiness_observed"
 ROLES = ("pillar", "pillar2", "pillar3", "rpc")
 COMMAND_FILE = re.compile(
     r"docker-[0-9]{3,6}-startup-(?:engine-info|(?:inspect|logs)-(?:pillar|pillar2|pillar3|rpc))"
@@ -13,6 +17,13 @@ LOG_BYTES = 32 << 10
 LOG_LINES = 128
 MAX_LINES = 512
 MAX_FRAMES = 16
+OPENING_PREFIX = b"SPV_OPENING_TRACE "
+OPENING_FORMAT = "spv-opening-trace/v1"
+OPENING_PHASES = ("bridge_range", "bridge_lock_waiting", "bridge_lock_acquired", "h3_pool_entry")
+OPENING_OVERFLOW = "additional_range_omitted"
+OPENING_SLOTS = 4
+MAX_OPENING_RECORDS = OPENING_SLOTS * len(OPENING_PHASES) + 1
+MAX_OPENING_RECORD_BYTES = 192
 EVENT_MESSAGES = {
     "producer_triggered": "momentum producer triggered",
     "generation_failed": "failed to generate momentum",
@@ -73,7 +84,59 @@ def failed_command(phase, error):
                  reason="command_failed" if failed else "command_incomplete")
 
 
-def log_summary(stdout, stderr):
+def check_opening_trace(trace, total):
+    exact_keys(trace, {"scope", "status", "records"}, "review_opening_trace_fields")
+    require(trace["scope"] == "bounded-rpc-stderr-tail", "review_opening_trace_scope")
+    records = trace["records"]
+    require(total > 0 and type(records) is list, "review_opening_trace_records")
+    if trace["status"] == "REFUSED":
+        require(not records, "review_opening_trace_refusal")
+        return
+    require(trace["status"] == "OBSERVED" and 1 <= len(records) <= min(total, MAX_OPENING_RECORDS),
+            "review_opening_trace_count")
+
+    elapsed, last_range, overflow = 0, 0, False
+    last_phase = {}
+    for record in records:
+        exact_keys(record, {"phase", "slot", "elapsed_ns"}, "review_opening_trace_record_fields")
+        elapsed = uint(record["elapsed_ns"], (1 << 63) - 1, minimum=elapsed)
+        slot = uint(record["slot"], OPENING_SLOTS, minimum=0)
+        phase = record["phase"]
+        if phase == OPENING_OVERFLOW:
+            require(slot == 0 and not overflow, "review_opening_trace_overflow")
+            overflow = True
+            continue
+        require(slot != 0 and phase in OPENING_PHASES, "review_opening_trace_phase")
+        rank = OPENING_PHASES.index(phase)
+        # The beginning of a slot can fall outside the retained tail. Check
+        # the order of the records present without filling in missing phases.
+        require(rank > last_phase.get(slot, -1), "review_opening_trace_phase_order")
+        last_phase[slot] = rank
+        if rank == 0:
+            require(not overflow and slot > last_range, "review_opening_trace_range_order")
+            last_range = slot
+
+
+def opening_trace_summary(stderr, total):
+    marked = [line[len(OPENING_PREFIX):] for line in stderr.split(b"\n")[:-1]
+              if line.startswith(OPENING_PREFIX)]
+    if not marked:
+        return None
+    trace = {"scope": "bounded-rpc-stderr-tail", "status": "OBSERVED", "records": []}
+    try:
+        require(len(marked) <= MAX_OPENING_RECORDS, "opening_trace_count")
+        for raw in marked:
+            row = api_json(raw, MAX_OPENING_RECORD_BYTES)
+            exact_keys(row, {"format", "phase", "slot", "elapsed_ns"}, "opening_trace_record_fields")
+            require(row.pop("format") == OPENING_FORMAT, "opening_trace_format")
+            trace["records"].append(row)
+        check_opening_trace(trace, total)
+    except Refused:
+        trace.update(status="REFUSED", records=[])
+    return trace
+
+
+def log_summary(stdout, stderr, *, include_opening_trace=False):
     """Emit fixed event names and canonical source locations, excluding raw text."""
     require(all(type(raw) is bytes and len(raw) <= LOG_BYTES for raw in (stdout, stderr)),
             "startup_log_byte_bound")
@@ -108,15 +171,23 @@ def log_summary(stdout, stderr):
             matched = True
         classified += int(matched)
     ordered = sorted(frames)
-    return {"events": events, "total_lines": len(lines), "classified_lines": classified,
-            "unclassified_lines": len(lines) - classified, "invalid_utf8": invalid,
-            "source_frames": [{"file": name, "line": number} for name, number in ordered[:MAX_FRAMES]],
-            "source_frames_truncated": len(ordered) > MAX_FRAMES, "raw_logs_exported": False}
+    summary = {"events": events, "total_lines": len(lines), "classified_lines": classified,
+               "unclassified_lines": len(lines) - classified, "invalid_utf8": invalid,
+               "source_frames": [{"file": name, "line": number} for name, number in ordered[:MAX_FRAMES]],
+               "source_frames_truncated": len(ordered) > MAX_FRAMES, "raw_logs_exported": False}
+    if include_opening_trace:
+        trace = opening_trace_summary(stderr, len(lines))
+        if trace is not None:
+            summary["opening_trace"] = trace
+    return summary
 
 
-def check_log_summary(row):
-    exact_keys(row, {"events", "total_lines", "classified_lines", "unclassified_lines", "invalid_utf8",
-                     "source_frames", "source_frames_truncated", "raw_logs_exported"}, "review_node_log_fields")
+def check_log_summary(row, *, include_opening_trace=False):
+    fields = {"events", "total_lines", "classified_lines", "unclassified_lines", "invalid_utf8",
+              "source_frames", "source_frames_truncated", "raw_logs_exported"}
+    if include_opening_trace:
+        fields.add("opening_trace")
+    exact_keys(row, fields, "review_node_log_fields")
     total = uint(row["total_lines"], MAX_LINES, minimum=0)
     classified = uint(row["classified_lines"], total, minimum=0)
     require(uint(row["unclassified_lines"], total, minimum=0) == total - classified,
@@ -134,6 +205,8 @@ def check_log_summary(row):
         require(type(frame["file"]) is str and frame["file"] in STACK_FILES, "review_node_log_frame_path")
         values.append((frame["file"], uint(frame["line"], 99999)))
     require(values == sorted(set(values)), "review_node_log_frame_order")
+    if include_opening_trace:
+        check_opening_trace(row["opening_trace"], total)
 
 
 def check_state_summary(row):
