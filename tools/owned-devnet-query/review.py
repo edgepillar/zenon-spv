@@ -842,13 +842,13 @@ def recorded_startup_nodes(evidence, terminal, opening_trace=None):
     require(type(rows) is list and len(rows) == len(node_diag.ROLES), "review_startup_nodes_count")
     phases, counters = [], []
 
-    def phase(value, suffix, kind, *, include_opening_trace=False):
+    def phase(value, suffix, kind, *, opening_trace_format=None):
         exact_keys(value, set(node_diag.empty_phase()), "review_startup_node_phase_fields")
         status, reason = value["status"], value["reason"]
         require(type(status) is str and status in node_diag.PHASE_REASONS
                 and (reason is None or type(reason) is str) and reason in node_diag.PHASE_REASONS[status],
                 "review_startup_node_phase_status")
-        if include_opening_trace:
+        if opening_trace_format is not None:
             require(status == "OBSERVED", "review_opening_trace_unobserved")
         phases.append(value)
         label = value["command"]
@@ -877,7 +877,7 @@ def recorded_startup_nodes(evidence, terminal, opening_trace=None):
             model.digest(pin["sha256"])
             limit = node_diag.LOG_BYTES if kind == "logs" else (16 << 10 if channel == "stdout" else 4096)
             model.uint(pin["bytes"], limit, minimum=0)
-            if include_opening_trace and channel == "stderr":
+            if opening_trace_format is not None and channel == "stderr":
                 require(pin["bytes"] > len(node_diag.OPENING_PREFIX), "review_opening_trace_stream")
             recorded = receipt["outputs"][channel]
             same(pin, {key: recorded[key] for key in pin}, "review_startup_node_stream_binding")
@@ -894,7 +894,7 @@ def recorded_startup_nodes(evidence, terminal, opening_trace=None):
             if kind == "inspection":
                 node_diag.check_state_summary(value["data"])
             elif kind == "logs":
-                node_diag.check_log_summary(value["data"], include_opening_trace=include_opening_trace)
+                node_diag.check_log_summary(value["data"], opening_trace_format=opening_trace_format)
             else:
                 require(value["data"] is None, "review_startup_node_probe_data")
         else:
@@ -910,8 +910,12 @@ def recorded_startup_nodes(evidence, terminal, opening_trace=None):
         exact_keys(row, {"service", "inspection", "logs"}, "review_startup_node_row")
         same(row["service"], role, "review_startup_node_role")
         phase(row["inspection"], "startup-inspect-" + role, "inspection")
-        phase(row["logs"], "startup-logs-" + role, "logs",
-              include_opening_trace=role == "rpc" and summary["format"] == node_diag.FORMAT_V2)
+        trace_format = None
+        if role == "rpc" and summary["format"] == node_diag.FORMAT_V2:
+            trace_format = (node_diag.OPENING_FORMAT
+                            if opening_trace["trace_build_sha256"] == model.OPENING_TRACE_PIN_V1
+                            else node_diag.OPENING_FORMAT_WITH_HOLDER)
+        phase(row["logs"], "startup-logs-" + role, "logs", opening_trace_format=trace_format)
         require(row["inspection"]["status"] == "OBSERVED" or row["logs"]["status"] == "NOT_ATTEMPTED",
                 "review_startup_node_log_scope")
     require(counters == sorted(set(counters)), "review_startup_node_command_order")
@@ -944,7 +948,11 @@ def recorded_opening_trace(evidence, terminal, expected, contract, frontiers):
     execution = model.ExecutionIdentity(expected["source_revision"], expected["run_id"],
                                         expected["run_attempt"], "edgepillar", opening_trace=True)
     selection = evidence.json(model.OPENING_TRACE_SELECTION, 4096)
-    same(selection, model.opening_trace_selection(execution), "review_opening_trace_selection")
+    trace_build_pin = selection.get("trace_build_sha256") if type(selection) is dict else None
+    require(trace_build_pin in (model.OPENING_TRACE_PIN_V1, model.OPENING_TRACE_PIN),
+            "review_opening_trace_selection")
+    same(selection, model.opening_trace_selection(execution, trace_build_sha256=trace_build_pin),
+         "review_opening_trace_selection")
     require(contract.data["format"] == model.REFERENCE_GAS_FORMAT
             and terminal["stage"] in ("host-admission", "sources", "images", "nodes")
             and terminal["outcome"] != "DEVNET_CONSUMER_ACCEPTED", "review_opening_trace_scope")
@@ -958,8 +966,8 @@ def recorded_opening_trace(evidence, terminal, expected, contract, frontiers):
         report = evidence.json(build, 32 << 10)
         require(type(report) is dict and type(report.get("image")) is dict
                 and type(report["image"].get("labels")) is dict and type(report.get("opening_trace")) is dict
-                and hashlib.sha256(canonical(report["opening_trace"])).hexdigest() == model.OPENING_TRACE_PIN
-                and report["image"]["labels"].get(model.OPENING_TRACE_LABEL) == model.OPENING_TRACE_PIN,
+                and hashlib.sha256(canonical(report["opening_trace"])).hexdigest() == trace_build_pin
+                and report["image"]["labels"].get(model.OPENING_TRACE_LABEL) == trace_build_pin,
                 "review_opening_trace_image")
     else:
         require(terminal["stage"] != "nodes", "review_opening_trace_image_missing")

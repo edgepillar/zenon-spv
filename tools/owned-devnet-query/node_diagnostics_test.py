@@ -40,40 +40,63 @@ def file_tail():
     return b'private-marker possible leading fragment\nmsg="failed to generate momentum" reason="private-marker"\n'
 
 
-def opening_record(phase, slot=1, elapsed_ns=0):
-    record = {"format": diag.OPENING_FORMAT, "phase": phase, "slot": slot, "elapsed_ns": elapsed_ns}
+def opening_record(phase, slot=1, elapsed_ns=0, *, trace_format=diag.OPENING_FORMAT, **fields):
+    record = {"format": trace_format, "phase": phase, "slot": slot, "elapsed_ns": elapsed_ns, **fields}
     return diag.OPENING_PREFIX + json.dumps(record, separators=(",", ":")).encode("ascii") + b"\n"
 
 
 def opening_stderr():
-    return b"".join(opening_record(phase, elapsed_ns=i) for i, phase in enumerate(diag.OPENING_PHASES))
+    return b"".join(opening_record(phase, elapsed_ns=i, trace_format=diag.OPENING_FORMAT_WITH_HOLDER,
+        **({"holder": "state_tree_build"} if phase == "bridge_lock_waiting" else {}))
+        for i, phase in enumerate(diag.OPENING_PHASES))
 
 
 class LogSummaryTests(unittest.TestCase):
     def test_opening_trace_uses_complete_stderr_records_without_filling_tail_gaps(self):
-        raw = opening_stderr()
-        self.assertNotIn("opening_trace", diag.log_summary(raw, b"", include_opening_trace=True))
+        raw = b"".join(opening_record(phase, elapsed_ns=i) for i, phase in enumerate(diag.OPENING_PHASES))
+        self.assertNotIn("opening_trace", diag.log_summary(raw, b"", opening_trace_format=diag.OPENING_FORMAT))
         self.assertNotIn("opening_trace", diag.log_summary(b"", raw))
         self.assertNotIn("opening_trace", diag.log_summary(
-            b"", opening_record("bridge_range")[:-1], include_opening_trace=True))
-        row = diag.log_summary(b"", b"unrelated-private-text\n" + raw, include_opening_trace=True)
-        diag.check_log_summary(row, include_opening_trace=True)
+            b"", opening_record("bridge_range")[:-1], opening_trace_format=diag.OPENING_FORMAT))
+        row = diag.log_summary(b"", b"unrelated-private-text\n" + raw, opening_trace_format=diag.OPENING_FORMAT)
+        diag.check_log_summary(row, opening_trace_format=diag.OPENING_FORMAT)
         trace = row["opening_trace"]
         self.assertEqual(trace["scope"], "bounded-rpc-stderr-tail")
         self.assertEqual(trace["status"], "OBSERVED")
         self.assertEqual([r["phase"] for r in trace["records"]], list(diag.OPENING_PHASES))
         self.assertNotIn("unrelated-private-text", json.dumps(row))
-        tail = diag.log_summary(b"", opening_record("h3_pool_entry", slot=4), include_opening_trace=True)
+        tail = diag.log_summary(b"", opening_record("h3_pool_entry", slot=4), opening_trace_format=diag.OPENING_FORMAT)
         self.assertEqual(tail["opening_trace"]["records"], [
             {"phase": "h3_pool_entry", "slot": 4, "elapsed_ns": 0}])
-        diag.check_log_summary(tail, include_opening_trace=True)
+        diag.check_log_summary(tail, opening_trace_format=diag.OPENING_FORMAT)
+
+    def test_holder_is_required_only_on_v2_waits_and_accepts_fixed_classes(self):
+        version = diag.OPENING_FORMAT_WITH_HOLDER
+        for holder in diag.OPENING_HOLDERS:
+            with self.subTest(holder=holder):
+                raw = opening_record("bridge_lock_waiting", trace_format=version, holder=holder)
+                row = diag.log_summary(b"", raw, opening_trace_format=version)
+                diag.check_log_summary(row, opening_trace_format=version)
+                self.assertEqual(row["opening_trace"]["records"][0]["holder"], holder)
+        for raw in (
+            opening_record("bridge_lock_waiting", trace_format=version),
+            opening_record("bridge_lock_waiting", trace_format=version, holder="unreviewed-private-field"),
+            opening_record("bridge_lock_waiting", trace_format=version, holder=[]),
+            opening_record("bridge_lock_acquired", trace_format=version, holder="state_tree_build"),
+            opening_record("bridge_lock_waiting"),
+        ):
+            with self.subTest(raw=raw):
+                row = diag.log_summary(b"", raw, opening_trace_format=version)
+                self.assertEqual(row["opening_trace"]["status"], "REFUSED")
+                self.assertEqual(row["opening_trace"]["records"], [])
+                self.assertNotIn("unreviewed-private-field", json.dumps(row))
 
     def test_opening_trace_retains_the_bounded_overflow_marker(self):
         events = b"".join(opening_record(phase, slot) for slot in range(1, diag.OPENING_SLOTS + 1)
                           for phase in diag.OPENING_PHASES)
         events += opening_record(diag.OPENING_OVERFLOW, slot=0)
-        data = diag.log_summary(b"", events, include_opening_trace=True)
-        diag.check_log_summary(data, include_opening_trace=True)
+        data = diag.log_summary(b"", events, opening_trace_format=diag.OPENING_FORMAT)
+        diag.check_log_summary(data, opening_trace_format=diag.OPENING_FORMAT)
         records = data["opening_trace"]["records"]
         self.assertEqual(len(records), diag.MAX_OPENING_RECORDS)
         self.assertEqual(records[-1]["phase"], diag.OPENING_OVERFLOW)
@@ -101,11 +124,11 @@ class LogSummaryTests(unittest.TestCase):
         )
         for index, raw in enumerate(controls):
             with self.subTest(index=index):
-                row = diag.log_summary(b"panic: hidden\n", raw, include_opening_trace=True)
+                row = diag.log_summary(b"panic: hidden\n", raw, opening_trace_format=diag.OPENING_FORMAT)
                 self.assertEqual(row["events"]["panic"], 1)
                 self.assertEqual(row["opening_trace"], {
                     "scope": "bounded-rpc-stderr-tail", "status": "REFUSED", "records": []})
-                diag.check_log_summary(row, include_opening_trace=True)
+                diag.check_log_summary(row, opening_trace_format=diag.OPENING_FORMAT)
                 self.assertNotIn("private", json.dumps(row))
 
     def test_events_and_source_frames_exclude_arguments_and_unclassified_text(self):
@@ -291,7 +314,9 @@ class StartupNodeCaptureTests(unittest.TestCase):
             for row in result["nodes"]:
                 self.assertEqual("opening_trace" in row["logs"]["data"], row["service"] == "rpc")
             rpc = result["nodes"][-1]["logs"]
-            self.assertEqual(len(rpc["data"]["opening_trace"]["records"]), 4)
+            records = rpc["data"]["opening_trace"]["records"]
+            self.assertEqual(len(records), 4)
+            self.assertEqual(records[1]["holder"], "state_tree_build")
             self.assertGreater(rpc["outputs"]["stderr"]["bytes"], len(opening_stderr()))
 
     def test_selected_ready_trace_and_file_logs_have_the_same_trigger(self):
@@ -545,7 +570,8 @@ class StartupNodeArchiveTests(unittest.TestCase):
             state = engine.stop_state_summary({"State": {"Running": role != "pillar3", "Pid": 0,
                 "ExitCode": 2 if role == "pillar3" else 0, "OOMKilled": False, "Status": "exited", "Error": ""}})
             rpc_trace = runtime_trace if role == "rpc" else b""
-            logs = diag.log_summary(b"panic: omitted\n", rpc_trace, include_opening_trace=bool(rpc_trace))
+            logs = diag.log_summary(b"panic: omitted\n", rpc_trace,
+                                    opening_trace_format=diag.OPENING_FORMAT_WITH_HOLDER if rpc_trace else None)
             summary["nodes"].append({"service": role, "inspection": phase("startup-inspect-" + role, state),
                                      "logs": phase("startup-logs-" + role, logs, rpc_trace or b"private stderr")})
         files["evidence/" + diag.REPORT] = model.canonical(summary)
@@ -561,6 +587,30 @@ class StartupNodeArchiveTests(unittest.TestCase):
         self.assertEqual(digest["recorded_terminal_outcome"], "REFUSED")
         self.assertFalse(digest["startup_node_diagnostics"]["original_log_text_independently_rechecked"])
         self.assertEqual(digest["startup_node_diagnostics"]["summary"], summary)
+        row = summary["nodes"][-1]["logs"]["data"]["opening_trace"]["records"][1]
+        self.assertEqual(row.pop("holder"), "state_tree_build")
+        files["evidence/" + diag.REPORT] = model.canonical(summary)
+        with self.assertRaisesRegex(model.Refused, "review_opening_trace_holder"):
+            self.review(contract, files)
+
+    def test_review_refuses_mixed_current_and_historical_trace_builds(self):
+        contract, files, _ = self.files(runtime_trace=opening_stderr())
+        selected_key = "evidence/" + model.OPENING_TRACE_SELECTION
+        build_key = "evidence/image-build-node.json"
+        historical_selection = json.loads(files[selected_key])
+        historical_selection["trace_build_sha256"] = model.OPENING_TRACE_PIN_V1
+        historical_build = images.opening_trace_build()
+        historical_build["files"][images.TRACE_SOURCE] = {
+            "sha256": "9a9ae894e0623bfb2b093ca76f2ada36755a71dae555739089d63efea6c0edc7", "bytes": 4573}
+        self.assertEqual(hashlib.sha256(model.canonical(historical_build)).hexdigest(), model.OPENING_TRACE_PIN_V1)
+        historical_image = model.canonical({"opening_trace": historical_build,
+            "image": {"labels": {model.OPENING_TRACE_LABEL: model.OPENING_TRACE_PIN_V1}}})
+        historical_selected = model.canonical(historical_selection)
+        for swapped in ({selected_key: historical_selected}, {build_key: historical_image}):
+            with self.subTest(swapped=tuple(swapped)), self.assertRaisesRegex(model.Refused, "review_opening_trace_image"):
+                self.review(contract, {**files, **swapped})
+        with self.assertRaisesRegex(model.Refused, "review_opening_trace_record_fields"):
+            self.review(contract, {**files, selected_key: historical_selected, build_key: historical_image})
 
     def test_ready_trace_reports_debug_only_and_refuses_signed_fixture_evidence(self):
         contract, files, _ = self.files(runtime_trace=opening_stderr(), ready=True)

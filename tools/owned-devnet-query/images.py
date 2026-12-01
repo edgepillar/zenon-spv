@@ -36,8 +36,8 @@ TRACE_CONFIG_INPUT = {"sha256": "bfa89782fe92ad631ac1b593475ecddb464a6a98f391162
                       "bytes": 3782}
 TRACE_CONFIG_OUTPUT = {"sha256": "47b39a87f2558146b057b32c19f7ae5c3e4c5f0374752a7f8e673ad90d4f7c8e",
                        "bytes": 3807}
-TRACE_SOURCE_PIN = {"sha256": "9a9ae894e0623bfb2b093ca76f2ada36755a71dae555739089d63efea6c0edc7",
-                    "bytes": 4573}
+TRACE_SOURCE_PIN = {"sha256": "e09dcedde3e795d60c78f50ef89cbc629dad0db881ed488944406913841e69f6",
+                    "bytes": 5918}
 TRACE_CONFIG_ANCHOR = b"\tcommon.InitLogging(cfg.DataPath, cfg.LogLevel)\n"
 
 

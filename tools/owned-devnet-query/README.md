@@ -359,6 +359,17 @@ An earlier startup failure retains its original outcome. The reader binds
 the observation to the selected trace build and checks for fixture command
 records before reporting the diagnostic selection.
 
+The updated trace adds one fixed holder class to a recorded H3 bridge wait.
+It samples the most recent insertion mutex acquisition with no intervening
+release record when the logger handles that wait. Classes distinguish a
+background state-tree build, genesis, generation, local insertion, bridge
+accounts, bridge momentums and other observed callers. An unobserved holder
+leaves the holder unknown. The pinned node emits the release record before
+unlocking. The sample cannot measure contention duration or establish the
+cause of an RPC readiness refusal. No raw caller reason, identifier or hash is
+exported. Historical trace archives keep their original evidence shape and
+build binding.
+
 ### Read the node's actual log files
 
 The [whole-file v1 record](../../docs/owned-startup-file-logs.md) explains the
