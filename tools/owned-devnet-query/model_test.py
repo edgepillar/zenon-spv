@@ -181,6 +181,9 @@ class ModelTests(unittest.TestCase):
         observed = model.require_dispatch_metadata(trace_contract, environment, {"inputs": trace}, run, revision)
         self.assertTrue(observed.opening_trace)
         self.assertFalse(model.opening_trace_selection(observed)["fixture_transactions_permitted"])
+        historical_ack = {**trace, "ack_opening_trace_sha256": model.OPENING_TRACE_PIN_V1}
+        with self.assertRaisesRegex(model.Refused, "opening_trace_dispatch_scope"):
+            model.require_dispatch_metadata(trace_contract, environment, {"inputs": historical_ack}, run, revision)
         for field, value in (("execute_owned_fixture", True), ("execute_owned_fixture", "true"),
                              ("execute_owned_fixture", 0), ("vault_selection", "{}"),
                              ("ack_opening_trace_sha256", "f" * 64), ("ack_opening_trace_sha256", None)):

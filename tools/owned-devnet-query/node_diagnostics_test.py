@@ -593,6 +593,25 @@ class StartupNodeArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(model.Refused, "review_opening_trace_holder"):
             self.review(contract, files)
 
+    def test_review_refuses_mixed_current_and_historical_trace_builds(self):
+        contract, files, _ = self.files(runtime_trace=opening_stderr())
+        selected_key = "evidence/" + model.OPENING_TRACE_SELECTION
+        build_key = "evidence/image-build-node.json"
+        historical_selection = json.loads(files[selected_key])
+        historical_selection["trace_build_sha256"] = model.OPENING_TRACE_PIN_V1
+        historical_build = images.opening_trace_build()
+        historical_build["files"][images.TRACE_SOURCE] = {
+            "sha256": "9a9ae894e0623bfb2b093ca76f2ada36755a71dae555739089d63efea6c0edc7", "bytes": 4573}
+        self.assertEqual(hashlib.sha256(model.canonical(historical_build)).hexdigest(), model.OPENING_TRACE_PIN_V1)
+        historical_image = model.canonical({"opening_trace": historical_build,
+            "image": {"labels": {model.OPENING_TRACE_LABEL: model.OPENING_TRACE_PIN_V1}}})
+        historical_selected = model.canonical(historical_selection)
+        for swapped in ({selected_key: historical_selected}, {build_key: historical_image}):
+            with self.subTest(swapped=tuple(swapped)), self.assertRaisesRegex(model.Refused, "review_opening_trace_image"):
+                self.review(contract, {**files, **swapped})
+        with self.assertRaisesRegex(model.Refused, "review_opening_trace_record_fields"):
+            self.review(contract, {**files, selected_key: historical_selected, build_key: historical_image})
+
     def test_ready_trace_reports_debug_only_and_refuses_signed_fixture_evidence(self):
         contract, files, _ = self.files(runtime_trace=opening_stderr(), ready=True)
         result = self.review(contract, files)
