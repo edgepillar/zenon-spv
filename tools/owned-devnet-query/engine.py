@@ -575,7 +575,7 @@ class Engine:
                         ["container", "logs", "--tail", str(node_diag.LOG_LINES), owned.identity],
                         lambda result, role=role: node_diag.log_summary(result.stdout(node_diag.LOG_BYTES),
                                                             result.stderr(node_diag.LOG_BYTES),
-                                                            opening_trace_format=node_diag.OPENING_FORMAT_WITH_HOLDER
+                                                            opening_trace_format=node_diag.OPENING_FORMAT_WITH_POINTS
                                                             if self.execution.opening_trace and role == "rpc" else None),
                         node_diag.LOG_BYTES, node_diag.LOG_BYTES)
                 if row["logs"]["data"] is not None and "opening_trace" in row["logs"]["data"]:

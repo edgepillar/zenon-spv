@@ -29,6 +29,9 @@ type openingTrace struct {
 	used     int
 	overflow bool
 	holder   string
+
+	pointsStarted bool
+	pointsEnded   bool
 }
 
 func attachSPVOpeningTrace() {
@@ -68,6 +71,11 @@ func (t *openingTrace) observe(r *log15.Record) error {
 			if reason, ok := c[5].(string); ok {
 				t.recordLock(reason, r.Msg)
 			}
+		}
+	case "spv h2 points started", "spv h2 points completed", "spv h2 points incomplete":
+		if r.Lvl == log15.LvlDebug && len(c) == 4 && c[0] == "module" && c[1] == "consensus" &&
+			c[2] == "submodule" && c[3] == "points" {
+			t.recordPoints(r.Msg)
 		}
 	case "inserting new momentum":
 		if r.Lvl == log15.LvlInfo && len(c) == 6 && c[0] == "module" && c[1] == "chain" &&
@@ -151,6 +159,27 @@ func (t *openingTrace) recordLock(reason, phase string) {
 	}
 }
 
+func (t *openingTrace) recordPoints(message string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch message {
+	case "spv h2 points started":
+		if !t.pointsStarted {
+			t.pointsStarted = true
+			t.emit("h2_points_started", 0)
+		}
+	case "spv h2 points completed", "spv h2 points incomplete":
+		if t.pointsStarted && !t.pointsEnded {
+			t.pointsEnded = true
+			if message == "spv h2 points completed" {
+				t.emit("h2_points_completed", 0)
+			} else {
+				t.emit("h2_points_incomplete", 0)
+			}
+		}
+	}
+}
+
 func (t *openingTrace) recordPool(id types.HashHeight) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -188,13 +217,13 @@ func (t *openingTrace) emitWait(slot int) {
 	if holder == "" {
 		holder = "unobserved"
 	}
-	_, _ = fmt.Fprintf(t.out, "SPV_OPENING_TRACE {\"format\":\"spv-opening-trace/v2\",\"phase\":\"bridge_lock_waiting\",\"slot\":%d,\"elapsed_ns\":%d,\"holder\":\"%s\"}\n",
+	_, _ = fmt.Fprintf(t.out, "SPV_OPENING_TRACE {\"format\":\"spv-opening-trace/v3\",\"phase\":\"bridge_lock_waiting\",\"slot\":%d,\"elapsed_ns\":%d,\"holder\":\"%s\"}\n",
 		slot, time.Since(t.start).Nanoseconds(), holder)
 }
 
 // Only constant labels, slot numbers, and local elapsed times leave the
 // process. A diagnostic sink failure must not change the node log result.
 func (t *openingTrace) emit(phase string, slot int) {
-	_, _ = fmt.Fprintf(t.out, "SPV_OPENING_TRACE {\"format\":\"spv-opening-trace/v2\",\"phase\":\"%s\",\"slot\":%d,\"elapsed_ns\":%d}\n",
+	_, _ = fmt.Fprintf(t.out, "SPV_OPENING_TRACE {\"format\":\"spv-opening-trace/v3\",\"phase\":\"%s\",\"slot\":%d,\"elapsed_ns\":%d}\n",
 		phase, slot, time.Since(t.start).Nanoseconds())
 }

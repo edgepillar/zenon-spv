@@ -36,25 +36,63 @@ TRACE_CONFIG_INPUT = {"sha256": "bfa89782fe92ad631ac1b593475ecddb464a6a98f391162
                       "bytes": 3782}
 TRACE_CONFIG_OUTPUT = {"sha256": "47b39a87f2558146b057b32c19f7ae5c3e4c5f0374752a7f8e673ad90d4f7c8e",
                        "bytes": 3807}
-TRACE_SOURCE_PIN = {"sha256": "e09dcedde3e795d60c78f50ef89cbc629dad0db881ed488944406913841e69f6",
-                    "bytes": 5918}
+TRACE_SOURCE_PIN = {"sha256": "dcb5a261404523ac4ac4dabe5ee3b82d347bdd4cd9e22907a9efec7c01fc67c1", "bytes": 6707}
+TRACE_POINTS = "points.go"
+TRACE_POINTS_INPUT = {"sha256": "42984c2d60c5a5bc6f168445669d61adca16ce56c3ae8e02c701b02bd1bfc1fc", "bytes": 8494}
+TRACE_POINTS_OUTPUT = {"sha256": "17f148103d947adf776eded543efd5af2a7a8fa9f6160ef409cc87a2fd53b48e", "bytes": 8875}
+TRACE_POINTS_START = (
+    b'func (p *points) InsertMomentum(detailed *nom.DetailedMomentum) {\n'
+    b'\tblock := detailed.Momentum\n'
+)
+TRACE_POINTS_END = (
+    b'\tif p.lastCompletedEpoch < epochTick-1 {\n'
+    b'\t\tp.lastCompletedEpoch = epochTick - 1\n'
+    b'\t}\n'
+    b'}\n'
+)
+TRACE_POINTS_MARKERS = (
+    b'\ttracePoints := block.Height == 2 && os.Getenv("ZNND_ROLE") == "rpc" &&\n'
+    b'\t\tos.Getenv("ZNND_SPV_OPENING_TRACE") == "1"\n'
+    b'\tpointsComplete := false\n'
+    b'\tif tracePoints {\n'
+    b'\t\tp.log.Debug("spv h2 points started")\n'
+    b'\t\tdefer func() {\n'
+    b'\t\t\tif pointsComplete {\n'
+    b'\t\t\t\tp.log.Debug("spv h2 points completed")\n'
+    b'\t\t\t} else {\n'
+    b'\t\t\t\tp.log.Debug("spv h2 points incomplete")\n'
+    b'\t\t\t}\n'
+    b'\t\t}()\n'
+    b'\t}\n'
+)
+
+
+def opening_points_overlay(raw):
+    require(all(raw.count(anchor) == 1 for anchor in (b"import (\n", TRACE_POINTS_START, TRACE_POINTS_END)),
+            "opening_trace_points_anchors")
+    return (raw.replace(b"import (\n", b'import (\n\t"os"\n', 1)
+               .replace(TRACE_POINTS_START, TRACE_POINTS_START + TRACE_POINTS_MARKERS, 1)
+               .replace(TRACE_POINTS_END, TRACE_POINTS_END[:-2] + b"\tpointsComplete = true\n}\n", 1))
 TRACE_CONFIG_ANCHOR = b"\tcommon.InitLogging(cfg.DataPath, cfg.LogLevel)\n"
 
 
 def verify_trace_context(directory, identity):
     require(_directory_identity(directory) == identity
-            and {path.name for path in directory.iterdir()} == {"config.go", TRACE_SOURCE},
+            and {path.name for path in directory.iterdir()} == {"config.go", TRACE_SOURCE, TRACE_POINTS},
             "opening_trace_context_members")
-    for name, expected in (("config.go", TRACE_CONFIG_OUTPUT), (TRACE_SOURCE, TRACE_SOURCE_PIN)):
+    for name, expected in (("config.go", TRACE_CONFIG_OUTPUT), (TRACE_SOURCE, TRACE_SOURCE_PIN),
+                           (TRACE_POINTS, TRACE_POINTS_OUTPUT)):
         observed, _ = _regular_below(directory, name, expected["bytes"])
         require(observed == expected, "opening_trace_context_pin")
     require(_directory_identity(directory) == identity, "opening_trace_context_replaced")
 
 
 def opening_trace_build():
-    return {"format": "owned-devnet-opening-trace-build/v1", "node_revision": TRACE_NODE_REVISION,
+    return {"format": "owned-devnet-opening-trace-build/v2", "node_revision": TRACE_NODE_REVISION,
             "node_tree": TRACE_NODE_TREE, "original_config": TRACE_CONFIG_INPUT.copy(),
-            "files": {"config.go": TRACE_CONFIG_OUTPUT.copy(), TRACE_SOURCE: TRACE_SOURCE_PIN.copy()}}
+            "original_points": TRACE_POINTS_INPUT.copy(),
+            "files": {"config.go": TRACE_CONFIG_OUTPUT.copy(), TRACE_SOURCE: TRACE_SOURCE_PIN.copy(),
+                      TRACE_POINTS: TRACE_POINTS_OUTPUT.copy()}}
 
 
 def stage_opening_trace(contract, sources, directory):
@@ -64,6 +102,9 @@ def stage_opening_trace(contract, sources, directory):
     config_pin, config = _regular_below(node.path, "app/config.go", TRACE_CONFIG_INPUT["bytes"], keep=True)
     require(config_pin == TRACE_CONFIG_INPUT and config.count(TRACE_CONFIG_ANCHOR) == 1,
             "opening_trace_config_source")
+    points_pin, points = _regular_below(node.path, "consensus/" + TRACE_POINTS,
+                                        TRACE_POINTS_INPUT["bytes"], keep=True)
+    require(points_pin == TRACE_POINTS_INPUT, "opening_trace_points_source")
     original = Path(__file__).absolute().parent / "testdata"
     trace_pin, trace = _regular_below(original, TRACE_SOURCE, TRACE_SOURCE_PIN["bytes"], keep=True)
     require(trace_pin == TRACE_SOURCE_PIN, "opening_trace_source_pin")
@@ -71,7 +112,8 @@ def stage_opening_trace(contract, sources, directory):
                             TRACE_CONFIG_ANCHOR + b"\tattachSPVOpeningTrace()\n")
     directory.mkdir(mode=0o700)
     identity = _directory_identity(directory)
-    for name, raw in (("config.go", config), (TRACE_SOURCE, trace)):
+    for name, raw in (("config.go", config), (TRACE_SOURCE, trace),
+                      (TRACE_POINTS, opening_points_overlay(points))):
         target = directory / name
         with target.open("xb") as stream:
             stream.write(raw)
@@ -117,7 +159,8 @@ def recipe(contract, role, raw, *, opening_trace=False):
     if opening_trace:
         anchor = b"\nCOPY . .\n"
         require(derived.count(anchor) == 1, "opening_trace_recipe_anchor")
-        overlay = f"COPY --from={TRACE_CONTEXT} config.go {TRACE_SOURCE} /app/app/\n".encode("ascii")
+        overlay = (f"COPY --from={TRACE_CONTEXT} config.go {TRACE_SOURCE} /app/app/\n"
+                   f"COPY --from={TRACE_CONTEXT} {TRACE_POINTS} /app/consensus/\n").encode("ascii")
         derived = derived.replace(anchor, anchor + overlay)
     return derived, {"original": original, "original_git_blob": selected["git_blob"],
         "derived": {"sha256": hashlib.sha256(derived).hexdigest(), "bytes": len(derived)},
