@@ -14,7 +14,9 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).absolute().parent
 sys.path.insert(0, str(HERE))
 import engine
-from engine_test import FixtureRecorder
+from engine_test import FixtureRecorder, LifecycleTests
+import node_diagnostics as node_diag
+from node_diagnostics_test import MemoryResult
 import model
 from process import Recorder
 import runner
@@ -50,6 +52,49 @@ class StopStateTests(unittest.TestCase):
     def reports(self, recorder):
         return {name: json.loads(raw) for name, raw in recorder.seals.items()
                 if engine.STOP_STATE_FILE.fullmatch(name) is not None}
+
+    def test_reads_only_owned_nodes_with_nonzero_exit_under_existing_guard(self):
+        for changed_image in (False, True):
+            with self.subTest(changed_image=changed_image), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fixture = LifecycleTests()
+                client, recorder = fixture.prepare(root, contract=self.contract)
+                fixture.runtime(root, client)
+                owned = client.owned["pillar2"]
+                recorder.stop_exit_codes["pillar2"] = 2
+                if changed_image:
+                    recorder.containers[owned.identity]["Image"] = "sha256:" + "a" * 64
+                original = recorder.run
+                log_reads = []
+
+                def run(label, argv, *args, **options):
+                    if argv[1:3] != ["container", "logs"]:
+                        return original(label, argv, *args, **options)
+                    log_reads.append(argv[1:])
+                    self.assertIs(options["guard"], client.guard)
+                    self.assertLessEqual(options["timeout"], 5)
+                    self.assertEqual(options["stdout_cap"], node_diag.LOG_BYTES)
+                    self.assertEqual(options["stderr_cap"], node_diag.LOG_BYTES)
+                    return MemoryResult(label, b"", b"panic: private detail\n /app/chain/chain.go:42\n")
+
+                with mock.patch.object(recorder, "run", side_effect=run):
+                    closure = {row["service"]: row for row in client.cleanup()}
+                self.assertFalse(closure["pillar2"]["observed_closed"])
+                self.assertTrue(all(row["observed_closed"] for role, row in closure.items()
+                                    if role != "pillar2"))
+                report, = (json.loads(raw) for name, raw in recorder.seals.items()
+                           if node_diag.STOP_LOG_REPORT.fullmatch(name))
+                self.assertEqual(report["service"], "pillar2")
+                self.assertFalse(report["runtime_acceptance_established"])
+                if changed_image:
+                    self.assertEqual(log_reads, [])
+                    self.assertEqual(report["logs"]["status"], "REFUSED")
+                else:
+                    self.assertEqual(log_reads, [["container", "logs", "--tail", "128", owned.identity]])
+                    self.assertEqual(report["logs"]["data"]["events"]["panic"], 1)
+                    self.assertEqual(report["logs"]["data"]["source_frames"], [{"file": "chain/chain.go",
+                                                                                 "line": 42}])
+                    self.assertNotIn("private detail", json.dumps(report))
 
     def test_forced_builder_exit_is_preserved_and_still_refuses_runtime(self):
         with tempfile.TemporaryDirectory(prefix="stop-state-regular-control-") as temporary:

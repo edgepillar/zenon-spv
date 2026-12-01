@@ -1029,6 +1029,107 @@ def recorded_startup_rpc_cleanup(evidence, terminal):
             "runtime_acceptance_established": False}
 
 
+def recorded_stop_log_phase(evidence, row, label):
+    exact_keys(row, set(node_diag.empty_phase()), "review_stop_log_phase_fields")
+    status, reason = row["status"], row["reason"]
+    require(type(status) is str and status != "NOT_ATTEMPTED" and status in node_diag.PHASE_REASONS
+            and (reason is None or type(reason) is str) and reason in node_diag.PHASE_REASONS[status],
+            "review_stop_log_phase_status")
+    receipt = diagnostic_receipt(evidence, label, "review_stop_log_receipt")
+    if row["command"] is None:
+        require(receipt is None and status in ("REFUSED", "UNKNOWN")
+                and reason != "command_incomplete"
+                and all(row[key] is None for key in ("actual_exit", "output_complete", "outputs", "data")),
+                "review_stop_log_no_receipt")
+        return
+    require(row["command"] == label and receipt is not None, "review_stop_log_command")
+    same(row["actual_exit"], receipt["actual_exit"], "review_stop_log_exit")
+    same(row["output_complete"], receipt["output_complete"], "review_stop_log_completeness")
+    exact_keys(row["outputs"], {"stdout", "stderr"}, "review_stop_log_streams")
+    for channel, pin in row["outputs"].items():
+        exact_keys(pin, {"sha256", "bytes"}, "review_stop_log_stream_fields")
+        model.digest(pin["sha256"])
+        model.uint(pin["bytes"], node_diag.LOG_BYTES, minimum=0)
+        same(receipt["outputs"][channel], {"file": label + "." + channel, **pin},
+             "review_stop_log_stream_binding")
+    if status == "OBSERVED":
+        recorded_completion(evidence, label)
+        node_diag.check_log_summary(row["data"])
+    else:
+        require(row["data"] is None, "review_stop_log_unvalidated_data")
+        if status == "FAILURE":
+            require(type(row["actual_exit"]) is int and row["actual_exit"] != 0
+                    and row["output_complete"] is True, "review_stop_log_failure")
+        if reason == "capture_interrupted":
+            require(receipt.get("reason") == "interrupted", "review_stop_log_interruption")
+        if reason == "command_incomplete":
+            require(row["output_complete"] is False and receipt.get("reason") != "interrupted",
+                    "review_stop_log_incomplete")
+
+
+def recorded_unexpected_node_stop_logs(evidence, terminal):
+    reports, commands = {}, set()
+    for path in evidence.pins:
+        if not path.startswith("evidence/"):
+            continue
+        name = path.removeprefix("evidence/")
+        if match := node_diag.STOP_LOG_REPORT.fullmatch(name):
+            inspection, sequence, role = match.groups()
+            require(role not in reports, "review_stop_log_duplicate_role")
+            counter = model.uint(int(sequence), minimum=3)
+            # Engine.stop runs the stop, rechecks the engine, then inspects.
+            stop_command = f"docker-{counter - 2:03d}-stop-{role}"
+            log_command = f"docker-{counter + 1:03d}-stop-exit-logs-{role}"
+            reports[role] = (name, inspection, stop_command, log_command)
+        if match := node_diag.STOP_LOG_COMMAND.fullmatch(name):
+            require(not name.endswith((".stdout", ".stderr")), "review_stop_log_raw_stream")
+            commands.add(match[1])
+    require(commands <= {report[-1] for report in reports.values()}, "review_stop_log_missing_report")
+    if not reports:
+        return None
+    require(terminal["owned_runtime_observed_closed"] is False
+            and terminal["outcome"] != "DEVNET_CONSUMER_ACCEPTED", "review_stop_log_terminal")
+    cleanup = evidence.json("owned-container-cleanup.json")
+    rows = cleanup.get("containers")
+    require(cleanup.get("format") == "owned-devnet-cleanup/v1" and type(rows) is list
+            and all(type(row) is dict for row in rows), "review_stop_log_roster")
+    result = []
+    for role, (name, inspection, stop_command, label) in sorted(reports.items()):
+        row = evidence.json(name, 8 << 10)
+        exact_keys(row, {"format", "service", "inspection_command", "logs", "diagnostic_only",
+                         "runtime_acceptance_established"}, "review_stop_log_report_fields")
+        require(row["format"] == node_diag.STOP_LOG_FORMAT and row["service"] == role
+                and row["inspection_command"] == inspection and row["diagnostic_only"] is True
+                and row["runtime_acceptance_established"] is False, "review_stop_log_report")
+        state_name = inspection + "-stop-state.json"
+        stop = evidence.json(state_name, 8 << 10)
+        exact_keys(stop, {"format", "service", "container_id", "inspection_command", "inspection_stdout",
+                          "cleanup", "state", "diagnostic_only", "runtime_acceptance_established"},
+                   "review_stop_log_state_fields")
+        require(stop["format"] == "owned-devnet-stop-state/v1" and stop["service"] == role
+                and stop["inspection_command"] == inspection and stop["cleanup"] is True
+                and stop["diagnostic_only"] is True and stop["runtime_acceptance_established"] is False,
+                "review_stop_log_state_scope")
+        identity = model.digest(stop["container_id"])
+        model.pin(stop["inspection_stdout"], 128 << 10)
+        recorded_output(evidence, inspection, inspection + ".stdout", external_pin=stop["inspection_stdout"])
+        node_diag.check_state_summary(stop["state"])
+        require(node_diag.unexpected_stopped_node(stop["state"]), "review_stop_log_nonzero_exit")
+        owned = [item for item in rows if item.get("service") == role]
+        require(len(owned) == 1 and owned[0].get("id") == identity
+                and owned[0].get("observed_closed") is False, "review_stop_log_ownership")
+        stop_path = f"evidence/{stop_command}.complete.json"
+        require(stop_path in evidence.pins, "review_stop_log_stop_command")
+        recorded_completion(evidence, stop_command)
+        recorded_stop_log_phase(evidence, row["logs"], label)
+        result.append({"service": role, "exit_code": stop["state"]["fields"]["ExitCode"],
+                       "stop_receipt": evidence.pins[stop_path],
+                       "inspection_summary": evidence.pins["evidence/" + state_name],
+                       "logs": row["logs"], "diagnostic_assertions_only": True,
+                       "runtime_acceptance_established": False})
+    return result
+
+
 def review_stream(stream, archive_pin, source_revision, run_id, contract, checkout, *, include_resources=False):
     model.pin(archive_pin, MAX_ARCHIVE)
     model.digest(source_revision, model.HEX40)
@@ -1065,6 +1166,7 @@ def review_stream(stream, archive_pin, source_revision, run_id, contract, checko
                     and startup_nodes["summary"]["trigger"] == node_diag.TRACE_READY_TRIGGER,
                     "review_opening_trace_ready_diagnostics")
         rpc_cleanup = recorded_startup_rpc_cleanup(evidence, terminal)
+        stop_logs = recorded_unexpected_node_stop_logs(evidence, terminal)
         file_logs = node_file_logs.recorded(evidence, terminal, startup_nodes, diagnostic_receipt)
         fixture_timeout = recorded_fixture_timeout(evidence, terminal, binding_present)
         fixture_checkpoint_report = fixture_progress.recorded(evidence, contract, fixture_timeout)
@@ -1138,6 +1240,8 @@ def review_stream(stream, archive_pin, source_revision, run_id, contract, checko
             report["opening_trace_selection"] = opening_trace
         if rpc_cleanup is not None:
             report["startup_rpc_cleanup"] = rpc_cleanup
+        if stop_logs is not None:
+            report["unexpected_node_stop_logs"] = stop_logs
         if file_logs is not None:
             report["startup_file_log_diagnostics"] = file_logs
         if consumer_failure is not None:

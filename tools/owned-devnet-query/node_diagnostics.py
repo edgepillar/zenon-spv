@@ -13,6 +13,12 @@ ROLES = ("pillar", "pillar2", "pillar3", "rpc")
 COMMAND_FILE = re.compile(
     r"docker-[0-9]{3,6}-startup-(?:engine-info|(?:inspect|logs)-(?:pillar|pillar2|pillar3|rpc))"
     r"\.(?:(?:launch|started|complete)\.json|stdout|stderr)\Z")
+STOP_LOG_FORMAT = "owned-devnet-unexpected-node-stop-logs/v1"
+STOP_LOG_REPORT = re.compile(
+    r"(docker-([0-9]{3,6})-inspect-(pillar|pillar2|pillar3|rpc))-stop-logs\.json\Z")
+STOP_LOG_COMMAND = re.compile(
+    r"(docker-[0-9]{3,6}-stop-exit-logs-(?:pillar|pillar2|pillar3|rpc))"
+    r"\.(?:(?:launch|started|complete)\.json|stdout|stderr)\Z")
 LOG_BYTES = 32 << 10
 LOG_LINES = 128
 MAX_LINES = 512
@@ -215,6 +221,13 @@ def check_log_summary(row, *, opening_trace_format=None):
     require(values == sorted(set(values)), "review_node_log_frame_order")
     if opening_trace_format is not None:
         check_opening_trace(row["opening_trace"], total, opening_trace_format)
+
+
+def unexpected_stopped_node(state):
+    fields = state["fields"]
+    return (fields.get("Status") == "exited" and fields.get("Pid") == 0
+            and all(fields.get(key) is False for key in ("Running", "Restarting", "Dead", "Paused"))
+            and fields.get("ExitCode", 0) > 0)
 
 
 def check_state_summary(row):
