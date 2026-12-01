@@ -331,15 +331,50 @@ class Engine:
         if retain_stop:
             name = result.receipt["label"] + "-stop-state.json"
             require(STOP_STATE_FILE.fullmatch(name) is not None, "stop_state_filename")
+            state = stop_state_summary(value)
             self.recorder.seal(name, canonical({"format": "owned-devnet-stop-state/v1",
                 "service": owned.service, "container_id": owned.identity,
                 "inspection_command": result.receipt["label"],
                 "inspection_stdout": {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)},
-                "cleanup": cleanup, "state": stop_state_summary(value),
+                "cleanup": cleanup, "state": state,
                 "diagnostic_only": True, "runtime_acceptance_established": False}))
+            if cleanup and owned.service in NODE_ROLES and node_diag.unexpected_stopped_node(state):
+                self._capture_stop_logs(owned, value, result.receipt["label"])
         if not cleanup:
             require(value.get("Image") == self.expected_images[owned.service], "container_image_changed")
         return value
+
+    def _capture_stop_logs(self, owned, value, inspection):
+        """Collect only the bounded log classification of an owned node after stop."""
+        phase = node_diag.empty_phase()
+        try:
+            require(value.get("Image") == self.expected_images[owned.service], "stop_log_image_changed")
+            require_configured_limits(self.contract, self.admission, owned, value)
+            require(self.cleanup_deadline is not None, "stop_log_cleanup_scope")
+            remaining = self.cleanup_deadline - time.monotonic()
+            require(remaining > 0, "owned_cleanup_deadline")
+            result = self._run("stop-exit-logs-" + owned.service,
+                ["container", "logs", "--tail", str(node_diag.LOG_LINES), owned.identity],
+                timeout=min(5, remaining), stdout_cap=node_diag.LOG_BYTES, stderr_cap=node_diag.LOG_BYTES)
+            node_diag.complete_command(phase, result)
+            phase["data"] = node_diag.log_summary(result.stdout(node_diag.LOG_BYTES),
+                                                  result.stderr(node_diag.LOG_BYTES))
+        except CommandFailed as error:
+            try:
+                node_diag.failed_command(phase, error)
+            except KeyboardInterrupt:
+                # This optional read must not prevent the remaining owned stops.
+                pass
+        except (Refused, OSError, ValueError, KeyError, TypeError, AttributeError):
+            phase.update(status="REFUSED", reason="capture_refused", data=None)
+        except KeyboardInterrupt:
+            phase.update(status="UNKNOWN", reason="capture_interrupted", data=None)
+        else:
+            phase.update(status="OBSERVED", reason=None)
+        self.recorder.seal(inspection + "-stop-logs.json", canonical({
+            "format": node_diag.STOP_LOG_FORMAT, "service": owned.service,
+            "inspection_command": inspection, "logs": phase, "diagnostic_only": True,
+            "runtime_acceptance_established": False}))
 
     def prepare_files(self, sources):
         require(self.admission is not None and type(sources) is PreparedSources, "runtime_source_context")

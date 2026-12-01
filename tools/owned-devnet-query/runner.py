@@ -217,7 +217,8 @@ def evidence_index(recorders, extra):
         recorder.check()
         allowed = set(REVIEW_FILES)
         if recorder.directory.name == "evidence":
-            allowed.update(name for name in recorder.names if STOP_STATE_FILE.fullmatch(name) is not None)
+            allowed.update(name for name in recorder.names if STOP_STATE_FILE.fullmatch(name) is not None
+                           or node_diagnostics.STOP_LOG_REPORT.fullmatch(name) is not None)
         for record in recorder.records:
             for field in ("launch", "started", "receipt"):
                 if record[field] is not None:

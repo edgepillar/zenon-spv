@@ -297,6 +297,13 @@ The [source-f09006d attempt](../../docs/owned-devnet-startup-nodes-2026-11-14.md
 retained both reads: `SyncDone` at current/target height one, followed by another
 v1 H1 frontier. It reached no fixture configuration or native consumer result.
 Its after-stop nonzero exits cannot establish when or why a producer stopped.
+A stopped owned node with a nonzero exit can provide one additional Docker log
+classification after inspection. The read keeps the existing disk guard, uses at
+most five seconds of the remaining cleanup budget, and caps each stream at 32
+KiB with a 128-line tail. The archive binds the classification to the completed
+inspection and unresolved cleanup row. It retains command receipts and stream
+digests while excluding raw logs. These diagnostics leave the closure decision
+unchanged and may contain entries from before shutdown.
 
 ### Compare the primary pillar and RPC frontiers after refusal
 
