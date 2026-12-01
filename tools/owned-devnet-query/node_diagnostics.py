@@ -19,6 +19,9 @@ MAX_LINES = 512
 MAX_FRAMES = 16
 OPENING_PREFIX = b"SPV_OPENING_TRACE "
 OPENING_FORMAT = "spv-opening-trace/v1"
+OPENING_FORMAT_WITH_HOLDER = "spv-opening-trace/v2"
+OPENING_HOLDERS = ("state_tree_build", "genesis", "generation", "local_insert",
+                   "bridge_accounts", "bridge_momentums", "other", "unobserved")
 OPENING_PHASES = ("bridge_range", "bridge_lock_waiting", "bridge_lock_acquired", "h3_pool_entry")
 OPENING_OVERFLOW = "additional_range_omitted"
 OPENING_SLOTS = 4
@@ -84,7 +87,7 @@ def failed_command(phase, error):
                  reason="command_failed" if failed else "command_incomplete")
 
 
-def check_opening_trace(trace, total):
+def check_opening_trace(trace, total, opening_trace_format):
     exact_keys(trace, {"scope", "status", "records"}, "review_opening_trace_fields")
     require(trace["scope"] == "bounded-rpc-stderr-tail", "review_opening_trace_scope")
     records = trace["records"]
@@ -98,7 +101,12 @@ def check_opening_trace(trace, total):
     elapsed, last_range, overflow = 0, 0, False
     last_phase = {}
     for record in records:
-        exact_keys(record, {"phase", "slot", "elapsed_ns"}, "review_opening_trace_record_fields")
+        require(type(record) is dict, "review_opening_trace_record_fields")
+        fields = {"phase", "slot", "elapsed_ns"}
+        if opening_trace_format == OPENING_FORMAT_WITH_HOLDER and record.get("phase") == "bridge_lock_waiting":
+            fields.add("holder")
+            require(record.get("holder") in OPENING_HOLDERS, "review_opening_trace_holder")
+        exact_keys(record, fields, "review_opening_trace_record_fields")
         elapsed = uint(record["elapsed_ns"], (1 << 63) - 1, minimum=elapsed)
         slot = uint(record["slot"], OPENING_SLOTS, minimum=0)
         phase = record["phase"]
@@ -117,7 +125,7 @@ def check_opening_trace(trace, total):
             last_range = slot
 
 
-def opening_trace_summary(stderr, total):
+def opening_trace_summary(stderr, total, opening_trace_format):
     marked = [line[len(OPENING_PREFIX):] for line in stderr.split(b"\n")[:-1]
               if line.startswith(OPENING_PREFIX)]
     if not marked:
@@ -127,16 +135,16 @@ def opening_trace_summary(stderr, total):
         require(len(marked) <= MAX_OPENING_RECORDS, "opening_trace_count")
         for raw in marked:
             row = api_json(raw, MAX_OPENING_RECORD_BYTES)
-            exact_keys(row, {"format", "phase", "slot", "elapsed_ns"}, "opening_trace_record_fields")
-            require(row.pop("format") == OPENING_FORMAT, "opening_trace_format")
+            require(type(row) is dict and row.pop("format", None) == opening_trace_format,
+                    "opening_trace_format")
             trace["records"].append(row)
-        check_opening_trace(trace, total)
+        check_opening_trace(trace, total, opening_trace_format)
     except Refused:
         trace.update(status="REFUSED", records=[])
     return trace
 
 
-def log_summary(stdout, stderr, *, include_opening_trace=False):
+def log_summary(stdout, stderr, *, opening_trace_format=None):
     """Emit fixed event names and canonical source locations, excluding raw text."""
     require(all(type(raw) is bytes and len(raw) <= LOG_BYTES for raw in (stdout, stderr)),
             "startup_log_byte_bound")
@@ -175,17 +183,17 @@ def log_summary(stdout, stderr, *, include_opening_trace=False):
                "unclassified_lines": len(lines) - classified, "invalid_utf8": invalid,
                "source_frames": [{"file": name, "line": number} for name, number in ordered[:MAX_FRAMES]],
                "source_frames_truncated": len(ordered) > MAX_FRAMES, "raw_logs_exported": False}
-    if include_opening_trace:
-        trace = opening_trace_summary(stderr, len(lines))
+    if opening_trace_format is not None:
+        trace = opening_trace_summary(stderr, len(lines), opening_trace_format)
         if trace is not None:
             summary["opening_trace"] = trace
     return summary
 
 
-def check_log_summary(row, *, include_opening_trace=False):
+def check_log_summary(row, *, opening_trace_format=None):
     fields = {"events", "total_lines", "classified_lines", "unclassified_lines", "invalid_utf8",
               "source_frames", "source_frames_truncated", "raw_logs_exported"}
-    if include_opening_trace:
+    if opening_trace_format is not None:
         fields.add("opening_trace")
     exact_keys(row, fields, "review_node_log_fields")
     total = uint(row["total_lines"], MAX_LINES, minimum=0)
@@ -205,8 +213,8 @@ def check_log_summary(row, *, include_opening_trace=False):
         require(type(frame["file"]) is str and frame["file"] in STACK_FILES, "review_node_log_frame_path")
         values.append((frame["file"], uint(frame["line"], 99999)))
     require(values == sorted(set(values)), "review_node_log_frame_order")
-    if include_opening_trace:
-        check_opening_trace(row["opening_trace"], total)
+    if opening_trace_format is not None:
+        check_opening_trace(row["opening_trace"], total, opening_trace_format)
 
 
 def check_state_summary(row):

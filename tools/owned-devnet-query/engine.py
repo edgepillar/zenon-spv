@@ -540,8 +540,8 @@ class Engine:
                         ["container", "logs", "--tail", str(node_diag.LOG_LINES), owned.identity],
                         lambda result, role=role: node_diag.log_summary(result.stdout(node_diag.LOG_BYTES),
                                                             result.stderr(node_diag.LOG_BYTES),
-                                                            include_opening_trace=self.execution.opening_trace
-                                                            and role == "rpc"),
+                                                            opening_trace_format=node_diag.OPENING_FORMAT_WITH_HOLDER
+                                                            if self.execution.opening_trace and role == "rpc" else None),
                         node_diag.LOG_BYTES, node_diag.LOG_BYTES)
                 if row["logs"]["data"] is not None and "opening_trace" in row["logs"]["data"]:
                     report["format"] = node_diag.FORMAT_V2

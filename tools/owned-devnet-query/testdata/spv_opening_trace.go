@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,7 @@ type openingTrace struct {
 	ranges   [openingTraceCapacity]openingTraceRange
 	used     int
 	overflow bool
+	holder   string
 }
 
 func attachSPVOpeningTrace() {
@@ -112,9 +114,18 @@ func (t *openingTrace) recordRange(first, last types.HashHeight) {
 	t.emit("bridge_range", t.used)
 }
 
+// Acquire and release events bracket a single insertion mutex on the pinned
+// node. The release record precedes Unlock, so an empty class means that no
+// holder was observed when the wait was logged.
 func (t *openingTrace) recordLock(reason, phase string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	switch phase {
+	case "acquired":
+		t.holder = openingLockHolderClass(reason)
+	case "released":
+		t.holder = ""
+	}
 	for i := 0; i < t.used; i++ {
 		row := &t.ranges[i]
 		if row.reason != reason || row.released {
@@ -124,7 +135,7 @@ func (t *openingTrace) recordLock(reason, phase string) {
 		case "waiting":
 			if !row.waiting {
 				row.waiting = true
-				t.emit("bridge_lock_waiting", i+1)
+				t.emitWait(i + 1)
 			}
 		case "acquired":
 			if row.waiting && !row.acquired {
@@ -152,9 +163,38 @@ func (t *openingTrace) recordPool(id types.HashHeight) {
 	}
 }
 
-// Only constant phase names, slot numbers, and local elapsed times leave the
+func openingLockHolderClass(reason string) string {
+	switch {
+	case reason == "state-tree background build":
+		return "state_tree_build"
+	case reason == "add genesis momentum":
+		return "genesis"
+	case reason == "momentum-generator" || reason == "contract-generator":
+		return "generation"
+	case strings.HasPrefix(reason, "zenon - create momentum ") ||
+		strings.HasPrefix(reason, "zenon - create account-block "):
+		return "local_insert"
+	case strings.HasPrefix(reason, "Insert blocks in chain-bridge. Len:"):
+		return "bridge_accounts"
+	case strings.HasPrefix(reason, "Insert momentums in chain-bridge. Start-identifier:"):
+		return "bridge_momentums"
+	default:
+		return "other"
+	}
+}
+
+func (t *openingTrace) emitWait(slot int) {
+	holder := t.holder
+	if holder == "" {
+		holder = "unobserved"
+	}
+	_, _ = fmt.Fprintf(t.out, "SPV_OPENING_TRACE {\"format\":\"spv-opening-trace/v2\",\"phase\":\"bridge_lock_waiting\",\"slot\":%d,\"elapsed_ns\":%d,\"holder\":\"%s\"}\n",
+		slot, time.Since(t.start).Nanoseconds(), holder)
+}
+
+// Only constant labels, slot numbers, and local elapsed times leave the
 // process. A diagnostic sink failure must not change the node log result.
 func (t *openingTrace) emit(phase string, slot int) {
-	_, _ = fmt.Fprintf(t.out, "SPV_OPENING_TRACE {\"format\":\"spv-opening-trace/v1\",\"phase\":\"%s\",\"slot\":%d,\"elapsed_ns\":%d}\n",
+	_, _ = fmt.Fprintf(t.out, "SPV_OPENING_TRACE {\"format\":\"spv-opening-trace/v2\",\"phase\":\"%s\",\"slot\":%d,\"elapsed_ns\":%d}\n",
 		phase, slot, time.Since(t.start).Nanoseconds())
 }
