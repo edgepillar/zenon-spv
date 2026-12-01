@@ -912,9 +912,10 @@ def recorded_startup_nodes(evidence, terminal, opening_trace=None):
         phase(row["inspection"], "startup-inspect-" + role, "inspection")
         trace_format = None
         if role == "rpc" and summary["format"] == node_diag.FORMAT_V2:
-            trace_format = (node_diag.OPENING_FORMAT
-                            if opening_trace["trace_build_sha256"] == model.OPENING_TRACE_PIN_V1
-                            else node_diag.OPENING_FORMAT_WITH_HOLDER)
+            trace_format = {model.OPENING_TRACE_PIN_V1: node_diag.OPENING_FORMAT,
+                            model.OPENING_TRACE_PIN_V2: node_diag.OPENING_FORMAT_WITH_HOLDER,
+                            model.OPENING_TRACE_PIN: node_diag.OPENING_FORMAT_WITH_POINTS
+                            }[opening_trace["trace_build_sha256"]]
         phase(row["logs"], "startup-logs-" + role, "logs", opening_trace_format=trace_format)
         require(row["inspection"]["status"] == "OBSERVED" or row["logs"]["status"] == "NOT_ATTEMPTED",
                 "review_startup_node_log_scope")
@@ -949,7 +950,7 @@ def recorded_opening_trace(evidence, terminal, expected, contract, frontiers):
                                         expected["run_attempt"], "edgepillar", opening_trace=True)
     selection = evidence.json(model.OPENING_TRACE_SELECTION, 4096)
     trace_build_pin = selection.get("trace_build_sha256") if type(selection) is dict else None
-    require(trace_build_pin in (model.OPENING_TRACE_PIN_V1, model.OPENING_TRACE_PIN),
+    require(trace_build_pin in (model.OPENING_TRACE_PIN_V1, model.OPENING_TRACE_PIN_V2, model.OPENING_TRACE_PIN),
             "review_opening_trace_selection")
     same(selection, model.opening_trace_selection(execution, trace_build_sha256=trace_build_pin),
          "review_opening_trace_selection")

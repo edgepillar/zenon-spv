@@ -46,7 +46,7 @@ def opening_record(phase, slot=1, elapsed_ns=0, *, trace_format=diag.OPENING_FOR
 
 
 def opening_stderr():
-    return b"".join(opening_record(phase, elapsed_ns=i, trace_format=diag.OPENING_FORMAT_WITH_HOLDER,
+    return b"".join(opening_record(phase, elapsed_ns=i, trace_format=diag.OPENING_FORMAT_WITH_POINTS,
         **({"holder": "state_tree_build"} if phase == "bridge_lock_waiting" else {}))
         for i, phase in enumerate(diag.OPENING_PHASES))
 
@@ -90,6 +90,21 @@ class LogSummaryTests(unittest.TestCase):
                 self.assertEqual(row["opening_trace"]["status"], "REFUSED")
                 self.assertEqual(row["opening_trace"]["records"], [])
                 self.assertNotIn("unreviewed-private-field", json.dumps(row))
+
+    def test_points_markers_have_independent_order_and_fixed_scope(self):
+        trace_format = diag.OPENING_FORMAT_WITH_POINTS
+        begin = opening_record("h2_points_started", slot=0, trace_format=trace_format)
+        wait = opening_record("bridge_lock_waiting", trace_format=trace_format, holder="bridge_momentums")
+        done = opening_record("h2_points_completed", slot=0, trace_format=trace_format)
+        acquired = opening_record("bridge_lock_acquired", trace_format=trace_format)
+        row = diag.log_summary(b"", begin + wait + done + acquired, opening_trace_format=trace_format)
+        diag.check_log_summary(row, opening_trace_format=trace_format)
+        self.assertEqual([item["phase"] for item in row["opening_trace"]["records"]],
+                         ["h2_points_started", "bridge_lock_waiting", "h2_points_completed", "bridge_lock_acquired"])
+        for bad in (done + begin, begin + begin, done + done,
+                    opening_record("h2_points_started", slot=1, trace_format=trace_format)):
+            result = diag.log_summary(b"", bad, opening_trace_format=trace_format)
+            self.assertEqual(result["opening_trace"]["status"], "REFUSED")
 
     def test_opening_trace_retains_the_bounded_overflow_marker(self):
         events = b"".join(opening_record(phase, slot) for slot in range(1, diag.OPENING_SLOTS + 1)
@@ -571,7 +586,7 @@ class StartupNodeArchiveTests(unittest.TestCase):
                 "ExitCode": 2 if role == "pillar3" else 0, "OOMKilled": False, "Status": "exited", "Error": ""}})
             rpc_trace = runtime_trace if role == "rpc" else b""
             logs = diag.log_summary(b"panic: omitted\n", rpc_trace,
-                                    opening_trace_format=diag.OPENING_FORMAT_WITH_HOLDER if rpc_trace else None)
+                                    opening_trace_format=diag.OPENING_FORMAT_WITH_POINTS if rpc_trace else None)
             summary["nodes"].append({"service": role, "inspection": phase("startup-inspect-" + role, state),
                                      "logs": phase("startup-logs-" + role, logs, rpc_trace or b"private stderr")})
         files["evidence/" + diag.REPORT] = model.canonical(summary)
@@ -600,6 +615,9 @@ class StartupNodeArchiveTests(unittest.TestCase):
         historical_selection = json.loads(files[selected_key])
         historical_selection["trace_build_sha256"] = model.OPENING_TRACE_PIN_V1
         historical_build = images.opening_trace_build()
+        historical_build["format"] = "owned-devnet-opening-trace-build/v1"
+        del historical_build["original_points"]
+        del historical_build["files"]["points.go"]
         historical_build["files"][images.TRACE_SOURCE] = {
             "sha256": "9a9ae894e0623bfb2b093ca76f2ada36755a71dae555739089d63efea6c0edc7", "bytes": 4573}
         self.assertEqual(hashlib.sha256(model.canonical(historical_build)).hexdigest(), model.OPENING_TRACE_PIN_V1)

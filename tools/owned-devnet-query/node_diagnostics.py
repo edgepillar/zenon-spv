@@ -26,6 +26,8 @@ MAX_FRAMES = 16
 OPENING_PREFIX = b"SPV_OPENING_TRACE "
 OPENING_FORMAT = "spv-opening-trace/v1"
 OPENING_FORMAT_WITH_HOLDER = "spv-opening-trace/v2"
+OPENING_FORMAT_WITH_POINTS = "spv-opening-trace/v3"
+OPENING_POINT_PHASES = ("h2_points_started", "h2_points_completed", "h2_points_incomplete")
 OPENING_HOLDERS = ("state_tree_build", "genesis", "generation", "local_insert",
                    "bridge_accounts", "bridge_momentums", "other", "unobserved")
 OPENING_PHASES = ("bridge_range", "bridge_lock_waiting", "bridge_lock_acquired", "h3_pool_entry")
@@ -93,6 +95,10 @@ def failed_command(phase, error):
                  reason="command_failed" if failed else "command_incomplete")
 
 
+def opening_record_limit(opening_trace_format):
+    return MAX_OPENING_RECORDS + (2 if opening_trace_format == OPENING_FORMAT_WITH_POINTS else 0)
+
+
 def check_opening_trace(trace, total, opening_trace_format):
     exact_keys(trace, {"scope", "status", "records"}, "review_opening_trace_fields")
     require(trace["scope"] == "bounded-rpc-stderr-tail", "review_opening_trace_scope")
@@ -101,21 +107,28 @@ def check_opening_trace(trace, total, opening_trace_format):
     if trace["status"] == "REFUSED":
         require(not records, "review_opening_trace_refusal")
         return
-    require(trace["status"] == "OBSERVED" and 1 <= len(records) <= min(total, MAX_OPENING_RECORDS),
+    require(trace["status"] == "OBSERVED" and 1 <= len(records) <= min(total, opening_record_limit(opening_trace_format)),
             "review_opening_trace_count")
 
     elapsed, last_range, overflow = 0, 0, False
     last_phase = {}
+    point_stage = -1
     for record in records:
         require(type(record) is dict, "review_opening_trace_record_fields")
         fields = {"phase", "slot", "elapsed_ns"}
-        if opening_trace_format == OPENING_FORMAT_WITH_HOLDER and record.get("phase") == "bridge_lock_waiting":
+        if (opening_trace_format in (OPENING_FORMAT_WITH_HOLDER, OPENING_FORMAT_WITH_POINTS)
+                and record.get("phase") == "bridge_lock_waiting"):
             fields.add("holder")
             require(record.get("holder") in OPENING_HOLDERS, "review_opening_trace_holder")
         exact_keys(record, fields, "review_opening_trace_record_fields")
         elapsed = uint(record["elapsed_ns"], (1 << 63) - 1, minimum=elapsed)
         slot = uint(record["slot"], OPENING_SLOTS, minimum=0)
         phase = record["phase"]
+        if opening_trace_format == OPENING_FORMAT_WITH_POINTS and phase in OPENING_POINT_PHASES:
+            stage = 0 if phase == "h2_points_started" else 1
+            require(slot == 0 and stage > point_stage, "review_opening_trace_points_order")
+            point_stage = stage
+            continue
         if phase == OPENING_OVERFLOW:
             require(slot == 0 and not overflow, "review_opening_trace_overflow")
             overflow = True
@@ -138,7 +151,7 @@ def opening_trace_summary(stderr, total, opening_trace_format):
         return None
     trace = {"scope": "bounded-rpc-stderr-tail", "status": "OBSERVED", "records": []}
     try:
-        require(len(marked) <= MAX_OPENING_RECORDS, "opening_trace_count")
+        require(len(marked) <= opening_record_limit(opening_trace_format), "opening_trace_count")
         for raw in marked:
             row = api_json(raw, MAX_OPENING_RECORD_BYTES)
             require(type(row) is dict and row.pop("format", None) == opening_trace_format,

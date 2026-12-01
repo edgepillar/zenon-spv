@@ -366,7 +366,13 @@ An earlier startup failure retains its original outcome. The reader binds
 the observation to the selected trace build and checks for fixture command
 records before reporting the diagnostic selection.
 
-The updated trace adds one fixed holder class to a recorded H3 bridge wait.
+The current trace records the first H2 point-listener entry and its return
+with a completed or incomplete marker on the same monotonic clock as the
+H3 bridge wait and acquisition. Only the selected RPC diagnostic build adds
+these markers. A missing entry or return may be outside the retained tail.
+The image report binds the original and instrumented points source.
+
+The trace adds one fixed holder class to a recorded H3 bridge wait.
 It samples the most recent insertion mutex acquisition with no intervening
 release record when the logger handles that wait. Classes distinguish a
 background state-tree build, genesis, generation, local insertion, bridge

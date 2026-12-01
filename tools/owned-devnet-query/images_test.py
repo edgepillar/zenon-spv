@@ -97,6 +97,13 @@ ENTRYPOINT ["executor"]
 TRACE_TEST_CONFIG = b"package app\n\nfunc initLogging() {\n" + images.TRACE_CONFIG_ANCHOR + b"}\n"
 
 
+TRACE_TEST_POINTS = b"package consensus\n\nimport (\n\t\"io\"\n)\n\n" + images.TRACE_POINTS_START + images.TRACE_POINTS_END
+
+
+def pin(raw):
+    return {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+
+
 @contextmanager
 def trace_test_config():
     derived = TRACE_TEST_CONFIG.replace(images.TRACE_CONFIG_ANCHOR,
@@ -104,9 +111,11 @@ def trace_test_config():
     with mock.patch.multiple(images,
             TRACE_CONFIG_INPUT={"sha256": hashlib.sha256(TRACE_TEST_CONFIG).hexdigest(),
                                 "bytes": len(TRACE_TEST_CONFIG)},
-            TRACE_CONFIG_OUTPUT={"sha256": hashlib.sha256(derived).hexdigest(), "bytes": len(derived)}):
-        pin = hashlib.sha256(model.canonical(images.opening_trace_build())).hexdigest()
-        with mock.patch.object(model, "OPENING_TRACE_PIN", pin):
+            TRACE_CONFIG_OUTPUT={"sha256": hashlib.sha256(derived).hexdigest(), "bytes": len(derived)},
+            TRACE_POINTS_INPUT=pin(TRACE_TEST_POINTS),
+            TRACE_POINTS_OUTPUT=pin(images.opening_points_overlay(TRACE_TEST_POINTS))):
+        build_digest = hashlib.sha256(model.canonical(images.opening_trace_build())).hexdigest()
+        with mock.patch.object(model, "OPENING_TRACE_PIN", build_digest):
             yield
 
 
@@ -264,6 +273,8 @@ class BuildLifecycleTests(unittest.TestCase):
                 tree = images.TRACE_NODE_TREE
                 (path / "app").mkdir()
                 (path / "app/config.go").write_bytes(TRACE_TEST_CONFIG)
+                (path / "consensus").mkdir()
+                (path / "consensus/points.go").write_bytes(TRACE_TEST_POINTS)
             # Empty tracked sets isolate build orchestration. Source-checkout
             # validation is qualified separately, not by this response fixture.
             rows.append(sources.Checkout(role, path, sources._directory_identity(path),
@@ -314,14 +325,17 @@ class BuildLifecycleTests(unittest.TestCase):
             self.assertEqual(node[node.index("--build-context") + 1], f"{images.TRACE_CONTEXT}={context}")
             raw = (builder.root / "node.Dockerfile").read_bytes()
             ordinary, _ = images.recipe(builder.contract, "node", NODE_RECIPE)
-            addition = b"COPY --from=spv-opening-trace config.go spv_opening_trace.go /app/app/\n"
+            addition = (b"COPY --from=spv-opening-trace config.go spv_opening_trace.go /app/app/\n"
+                        b"COPY --from=spv-opening-trace points.go /app/consensus/\n")
             self.assertEqual(raw.replace(addition, b""), ordinary)
             self.assertLess(raw.index(addition), raw.index(b"RUN go build -tags devnet"))
             self.assertEqual((builder.sources.paths["node"] / "app/config.go").read_bytes(), TRACE_TEST_CONFIG)
             report = json.loads(recorder.seals["image-build-node.json"])
             observed = report["opening_trace"]
             labels = prepared.values["node"]["labels"]
-            self.assertEqual(set(observed["files"]), {"config.go", images.TRACE_SOURCE})
+            self.assertEqual(set(observed["files"]), {"config.go", images.TRACE_SOURCE, "points.go"})
+            self.assertEqual(observed["original_points"], pin(TRACE_TEST_POINTS))
+            self.assertEqual((builder.sources.paths["node"] / "consensus/points.go").read_bytes(), TRACE_TEST_POINTS)
             self.assertEqual(labels[images.TRACE_LABEL], hashlib.sha256(model.canonical(observed)).hexdigest())
             self.assertEqual(prepared.image_for("rpc"), "sha256:" + "1" * 64)
             self.assertNotIn("image-build-executor.json", recorder.seals)

@@ -22,7 +22,8 @@ REFERENCE_GAS_FORMAT = "owned-devnet-batch-query-contract/v2"
 TERMINAL_FORMAT_V2 = "owned-devnet-query-terminal/v2"
 TERMINAL_FORMAT = "owned-devnet-query-terminal/v3"
 OPENING_TRACE_PIN_V1 = "031ebd75d876fa35a83009941aed68be75c58a607575cad8c437430b74ac7099"
-OPENING_TRACE_PIN = "a9d21abe18aafbd70e1db33c1749d079ec03d274a85fa60894eb8541f53d4ae4"
+OPENING_TRACE_PIN_V2 = "a9d21abe18aafbd70e1db33c1749d079ec03d274a85fa60894eb8541f53d4ae4"
+OPENING_TRACE_PIN = "a66538b0de242727343135d7758d920c701898820f1ca6e46e6c29541299f1c9"
 OPENING_TRACE_LABEL = "org.zenon.spv.opening-trace-sha256"
 OPENING_TRACE_SELECTION = "opening-trace-selection.json"
 OPENING_TRACE_STOP = "opening_trace_observation_only"
@@ -402,7 +403,7 @@ def opening_trace_selection(execution, *, trace_build_sha256=None):
     if trace_build_sha256 is None:
         trace_build_sha256 = OPENING_TRACE_PIN
     require(execution.opening_trace is True and execution.vault_selection is None
-            and trace_build_sha256 in (OPENING_TRACE_PIN_V1, OPENING_TRACE_PIN),
+            and trace_build_sha256 in (OPENING_TRACE_PIN_V1, OPENING_TRACE_PIN_V2, OPENING_TRACE_PIN),
             "opening_trace_selection")
     return {"format": "owned-devnet-opening-trace-selection/v1", "mode": "DEBUG_ONLY",
             "source_revision": execution.source_revision, "run_id": execution.run_id,
