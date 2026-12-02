@@ -1,0 +1,14 @@
+{
+  "chain_id": 99,
+  "anchor": {
+    "height": 5000,
+    "hash": "a3666be365c3c14efa2adc6631c73a0321e31517f380847a0d4c54f01989abaa"
+  },
+  "tip": {
+    "height": 5017,
+    "hash": "b54f5edfbf2647f3a08cc583a33b57ea2567577bf1a6b969e3ae10e824aed44c"
+  },
+  "context": "30636e6fdcb4dc58bb2bd57f3026c401f2931cf2fb89aaac348e1b68d0b85fdf",
+  "archive_bytes": 13493,
+  "archive_sha256": "f62209d4d11f2a45e7b7ac66323c79916f6e618cd82ed71656b1d6f5d2e7e627"
+}

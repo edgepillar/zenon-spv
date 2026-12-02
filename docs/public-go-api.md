@@ -84,3 +84,29 @@ the input bundles.
 The fixture demonstrates native inclusion under its specified profile.
 Canonicality, consensus finality, network activation, and state values
 remain outside this example's claims.
+
+## Replay a header archive in batches
+
+The [header archive example](../examples/verify-header-archive/main.go) uses
+W=6 and K=32. It reads a header-only `fetch-bundle` JSON file in collector field
+order, with limits of 100,000 headers, 64 MiB per archive, and 4 KiB per header.
+It extends the state in batches of up to 1,024 headers and checks signatures
+under the selected anchor and profile. Producer eligibility is outside this
+example.
+
+Run the checked-in demonstration from the repository root in a private work
+area. Choose an unused checkpoint path and coordinate exclusive access to it.
+
+```bash
+go run ./examples/verify-header-archive \
+  examples/verify-header-archive/testdata/selection.json \
+  examples/verify-bundle/testdata/profile.json \
+  examples/verify-bundle/testdata/headers.json \
+  checkpoint.json
+```
+
+For your archive, select the anchor, expected tip and archive SHA-256 and byte
+count independently. Use `inspect-config --window low --retain-headers 32`
+with the same anchor and profile to check the expected context. The example
+validates the selected archive and final tip before writing a checkpoint.
+Reopen it with the same policy and [context pin](#persist-and-resume).
