@@ -19,6 +19,18 @@ macOS ARM64 Go consumer verified fixture inclusion and reopened its
 checkpoint using an independently selected context pin. Independent
 distribution review and preview publication remain open. [Full CI][preview-ci]
 
+The follow-up runtime `b2c4cc7` passed full Linux,
+macOS and Windows CI with 40 verified archives and 21 binaries. An offline
+Linux amd64 guest ran the exact `zenon-spv`, `observe-block` and
+`consume-query-report` binaries from CI artifact `15605006056`. It matched
+the original five preselected v2 testnet targets. The wrong-target control
+returned `target_mismatch`. The selected inputs still matched their original
+digests. The outer reader on the macOS host checked the actual observer
+exits of 0 and 2. The guest used one virtual CPU and 512 MiB of allocated
+memory. The 5.37-second run included boot and both cases.
+[Source][linux-replay-source] · [Exact-source CI][linux-replay-ci] ·
+[Historical fixture scope](native-archived-cli-replay.md)
+
 The core-only PR run for the pinned Go example completed in 6 minutes
 24 seconds with 64 reported steps on Linux, macOS and Windows.
 [Core-only PR CI][preview-pr-ci]
@@ -66,5 +78,7 @@ and [readiness history](typed-query-readiness.md).
 [preview-source]: https://github.com/edgepillar/zenon-spv/commit/03932299701eeee373bbedcc319819ce2779e6fb
 [preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46846328349/attempts/1
 [preview-pr-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46845191185/attempts/1
+[linux-replay-source]: https://github.com/edgepillar/zenon-spv/commit/b2c4cc7db29e72008dbb1d6216fb39c77c11589a
+[linux-replay-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46880436126/attempts/1
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
