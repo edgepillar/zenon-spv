@@ -56,7 +56,7 @@ measurement at `f5543e8`.
 | Active track | Next action |
 | --- | --- |
 | Zeno read-only | Hosted trace work is paused during native preview preparation. The positive vault proof remains open. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
-| Native v1/v2 | The native CLI replay matched five preselected v2 testnet targets. Choose the next account-block identity, trust inputs and named consumer independently for acceptance. [Historical replay](native-archived-cli-replay.md) · [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
+| Native v1/v2 | The native CLI replay matched five preselected v2 testnet targets. A separate retained-only workflow matched one historical mainnet v1 account block under its selected checkpoint. Choose the next target, trust inputs and named consumer independently. [v2 replay](native-archived-cli-replay.md) · [v1 replay](native-archived-cli-replay.md#historical-mainnet-v1-account-block-inclusion) · [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
 
 ## Retained reference-gas renewal attempts
 
