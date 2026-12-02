@@ -18,11 +18,15 @@ MODULE = "github.com/edgepillar/zenon-spv"
 CORE = (".", "./cmd/...", "./internal/...", "./examples/...")
 PACKAGES = frozenset(MODULE + suffix for suffix in (
     "", "/cmd/fetch-bundle", "/cmd/zenon-spv", "/examples/verify-bundle",
+    "/examples/verify-header-archive",
     "/internal/buildinfo", "/internal/chain", "/internal/conformance",
     "/internal/fetch", "/internal/proof", "/internal/statelock", "/internal/syncer",
     "/internal/verify",
 ))
-BUILD_TARGETS = ("./cmd/fetch-bundle", "./cmd/zenon-spv", "./examples/verify-bundle")
+BUILD_TARGETS = (
+    "./cmd/fetch-bundle", "./cmd/zenon-spv", "./examples/verify-bundle",
+    "./examples/verify-header-archive",
+)
 RESEARCH = "tools/gen-state-root-vectors/"
 RESEARCH_INPUTS = frozenset(RESEARCH + name for name in (
     "batch-entry-abi_test.go.txt", "candidate-v3-rpc-capture_test.go.txt",
