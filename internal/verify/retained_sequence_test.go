@@ -442,6 +442,13 @@ func runRetainedSequence(t *testing.T, f sequenceFixture, initial sequenceModel,
 }
 
 func TestRetainedStateSequenceModel(t *testing.T) {
+	seeds := []uint32{1, 0x5eed}
+	stressSteps := 32
+	if testing.Short() {
+		// Every policy still runs the fixed sequence and checks all required outcomes.
+		seeds = seeds[:1]
+		stressSteps = 0
+	}
 	for mode, name := range []string{"v1", "v1_v2_profile", "v1_v2_schedule"} {
 		fixture := newSequenceFixture(mode)
 		for _, w := range []uint64{1, 2, 6} {
@@ -451,11 +458,11 @@ func TestRetainedStateSequenceModel(t *testing.T) {
 					if explicit {
 						m.k = int(w) + 9
 					}
-					for _, seed := range []uint32{1, 0x5eed} {
+					for _, seed := range seeds {
 						operations := []byte{0x00, 0x06, 0x16, 0x26, 0x36, 0x40, 0x50,
 							0x06, 0x06, 0x06, 0x90, 0x60, 0x68, 0x6f, 0x70, 0x72, 0x80, 0xa0, 0xb0, 0xc0, 0xd0}
 						operations = append(operations, bytes.Repeat([]byte{0x06}, 10)...)
-						for i := 0; i < 32; i++ {
+						for i := 0; i < stressSteps; i++ {
 							seed = seed*1664525 + 1013904223
 							operations = append(operations, byte(seed>>24))
 						}

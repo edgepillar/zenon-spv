@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import sys; sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifacts
 import model
 from query_checks import address_text
