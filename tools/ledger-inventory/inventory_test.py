@@ -1126,6 +1126,32 @@ class LedgerChurnSeriesTests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(CHURN.inventory.Refused, reason):
                 self.inspect(plan, altered)
 
+    def test_each_report_binds_its_canonical_replay_plan(self):
+        pin = self.reports[1]["plan"]
+        variants = (None, {"bytes": pin["bytes"] - 1, "sha256": pin["sha256"]},
+                    {"bytes": pin["bytes"], "sha256": "00" * 32})
+        for variant in variants:
+            with self.subTest(pin=variant):
+                reports = copy.deepcopy(self.reports)
+                if variant is None:
+                    del reports[1]["plan"]
+                else:
+                    reports[1]["plan"] = variant
+                with self.assertRaisesRegex(CHURN.inventory.Refused, "series_report_plan"):
+                    self.inspect(*self.frames(reports))
+
+        reports = copy.deepcopy(self.reports)
+        reports[1]["selection"]["patch"]["sha256"] = "00" * 32
+        plan, body = self.frames(reports)
+        raw = INV.encoded(plan)
+        command = [sys.executable, "-I", "-B", str(HERE / "churn.py"), "series",
+                   "--plan-bytes", str(len(raw)), "--plan-sha256", hashlib.sha256(raw).hexdigest()]
+        result = subprocess.run(command, input=raw + body, capture_output=True, timeout=10)
+        refusal = json.loads(result.stdout)
+        self.assertEqual((result.returncode, result.stderr, refusal["status"], refusal["reason"]),
+                         (1, b"", "UNKNOWN", "series_report_plan"))
+        self.assertNotIn("operations", refusal)
+
     def test_report_counts_require_consistent_transition_accounting(self):
         reports = copy.deepcopy(self.reports)
         reports[1]["operations"]["touched_keys"] = 1
