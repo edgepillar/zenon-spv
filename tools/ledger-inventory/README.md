@@ -257,6 +257,47 @@ transport and root checks withhold successful reports until replay completes.
 The manifest-backed mode keeps the same trusted-input requirements for any
 later accepted-header comparison and snapshot import.
 
+### Summarize a completed series
+
+Select the exact start and end snapshot identities and their provenance before
+aggregating. Keep the ordered replays' stdout objects and command receipts.
+Use each receipt's actual exit and output completeness for the same stdout
+object whose bytes and SHA-256 appear in the plan.
+
+Encode the series plan as compact, key-sorted JSON followed by one newline.
+Its fields are:
+
+| Field | Required value |
+| --- | --- |
+| `format` | `zenon-r1-ledger-churn-series-plan/v1` |
+| `provenance_sha256` | The selected consistency and provenance record's SHA-256 |
+| `before` and `after` | The full snapshot identities defined in the adjacent-pair plan above |
+| `reports` | One entry per adjacent transition, in ascending order. Each entry supplies `bytes`, `sha256`, `actual_exit` (integer `0`) and `output_complete` (boolean `true`). |
+
+Use the approved controller, with `R1_CHURN_REPORT_OBJECTS` a Bash array of
+explicitly selected, verified stdout object paths in plan order. Set
+`R1_SERIES_PLAN_BYTES` and `R1_SERIES_PLAN_SHA256` from the separately retained
+plan pin. Send the original report bytes unchanged.
+
+```bash
+set -o pipefail
+cat "$R1_SERIES_PLAN_OBJECT" "${R1_CHURN_REPORT_OBJECTS[@]}" |
+  python3 -I -B tools/ledger-inventory/churn.py series \
+    --plan-bytes "$R1_SERIES_PLAN_BYTES" --plan-sha256 "$R1_SERIES_PLAN_SHA256"
+```
+
+The plan is limited to 16 KiB and 1–64 transitions. Each report is limited to
+128 KiB. The command checks report framing and digests, each report's
+canonical replay-plan pin, full snapshot continuity and per-family accounting.
+A key touched in two transitions contributes once to each transition's
+touched-key count. A complete success reports `SELECTED_CHURN_SERIES_MATCHED`.
+A refusal reports `UNKNOWN` and withholds the aggregate. Retain the outer
+pipeline's actual exit, stdout completeness and SHA-256.
+
+Aggregation reads only report metadata. Parent linkage, replay execution
+receipts, capture consistency and representative workload acceptance retain
+their own evidence requirements.
+
 ### Repeated-key allocation observation
 
 A paired in-memory observation compared the replay at
