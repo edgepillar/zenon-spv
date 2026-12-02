@@ -176,6 +176,9 @@ func TestRetainedCapacitySequenceModel(t *testing.T) {
 			// their cleanup. Higher -parallel values cannot add more windows;
 			// the root's elapsed diagnostic still includes their execution.
 			t.Run(fmt.Sprintf("K%d/%s", k, name), func(t *testing.T) {
+				if testing.Short() && k == MaxRetainHeaders {
+					t.Skip("maximum-capacity persistence sequences require the full suite")
+				}
 				for _, w := range []uint64{6, uint64(k - 1)} {
 					t.Run(fmt.Sprintf("W%d", w), func(t *testing.T) {
 						t.Parallel()

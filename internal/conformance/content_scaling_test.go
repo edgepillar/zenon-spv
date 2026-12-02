@@ -233,6 +233,9 @@ func (w flatWorkload) check(t testing.TB, bundle proof.HeaderBundle) {
 func TestNodeContentScaling(t *testing.T) {
 	for _, grid := range flatWorkloads {
 		t.Run(flatWorkloadName(grid.members, grid.proofs), func(t *testing.T) {
+			if testing.Short() && grid.members == 100000 && grid.proofs > 1 {
+				t.Skip("repeated maximum-size flat evidence requires the full suite")
+			}
 			w := newFlatWorkload(t, grid.members, grid.proofs)
 			bundle, err := w.load()
 			if err != nil {
