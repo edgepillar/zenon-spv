@@ -202,7 +202,7 @@ func openRegular(path string) (*os.File, error) {
 	}
 	opened, err := file.Stat()
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		file.Close()
+		_ = file.Close()
 		return nil, errors.New("selected input changed while opening")
 	}
 	return file, nil
@@ -213,9 +213,8 @@ func readSmall(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
 	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil {
+	if err := errors.Join(err, file.Close()); err != nil {
 		return nil, err
 	}
 	if int64(len(raw)) > limit {
@@ -252,9 +251,8 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer archive.Close()
 	state, err := readArchive(archive, selected, profile, batchSize)
-	if err != nil {
+	if err := errors.Join(err, archive.Close()); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(args[3]); !errors.Is(err, fs.ErrNotExist) {
