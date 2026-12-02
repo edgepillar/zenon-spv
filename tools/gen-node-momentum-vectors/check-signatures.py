@@ -24,7 +24,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import check as BYTES
-from check_account import account_bytes
+from check_account import account_bytes, optional_base64
 
 NODE_SOURCE = {
     "repository": "https://github.com/zenon-network/go-zenon",
@@ -41,6 +41,14 @@ SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 OPERATION = ("pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER", "-inkey", "public-key.der",
              "-in", "message.bin", "-sigfile", "signature.bin", "-provider", "default", "-propquery", "provider=default")
 CHECKER_FILES = ("check-signatures.py", "check.py", "check_account.py") + tuple("check-" + name + ".py" for name in ORACLES)
+HISTORICAL_FILES = {
+    "mainnet_account_block.json": (4914, "d1764ac5f85915bed94b3aac07972a5385e3f701269ee91ca99f12f15bb69d45"),
+    "mainnet_v1_momentums.json": (15467, "5f5599a72fe79d4cd733b9b09271fb7abe566a93d2d011801815e8d75124f528"),
+}
+HISTORICAL_ANCHOR = {"height": 74631, "hash": "fe4661262b11cb44ba148bbdfbe4928eb719007960520f76293c988d729beab4"}
+HISTORICAL_CONFIRMING = {"height": 74650, "hash": "0a486c1237e0c6ea7fc3b5c691999687f3595e2a1cd083b74c0c45f1fb58a585"}
+HISTORICAL_TIP = {"height": 74656, "hash": "65399d28caf13d0eb238b6c0727aa66eccab74d99d9a385d4df4b60d39f6d1d1"}
+HISTORICAL_TARGET = "01e4877c8273f16a9ad21a1e28a96a88e142d59aec0ac9a46a312c0301cda50c"
 
 
 class Refused(Exception):
@@ -221,6 +229,57 @@ def collect(directory):
     return records, identities
 
 
+def historical_content_row(member):
+    return (BYTES.address_bytes(member["address"]) + BYTES.uint64(member["height"]) +
+            BYTES.hash_bytes(member["hash"]))
+
+
+def collect_historical(directory):
+    """Read the two fixed captures and reconstruct the messages from wire bytes."""
+    snapshots, identities = {}, []
+    for name, (size, digest) in HISTORICAL_FILES.items():
+        with regular_file(directory / name, size, "historical_file") as (stream, info):
+            raw = stream.read(size + 1)
+        require(len(raw) == info.st_size == size and sha(raw) == digest, "historical_capture_pin")
+        snapshots[name] = json.loads(raw, object_pairs_hook=json_pairs)["result"]["list"]
+        identities.append({"name": name, "sha256": digest, "bytes": size})
+
+    accounts = snapshots["mainnet_account_block.json"]
+    require(type(accounts) is list and len(accounts) == 1, "historical_account")
+    rpc = accounts[0]
+    require((rpc["version"], rpc["chainIdentifier"], rpc["blockType"], rpc["height"], rpc["hash"]) ==
+            (1, 1, 2, 1, HISTORICAL_TARGET) and rpc["momentumAcknowledged"] == HISTORICAL_ANCHOR and
+            rpc["descendantBlocks"] == [], "historical_account")
+    target_row = historical_content_row(rpc)
+    account = dict(rpc, address=target_row[:20].hex(),
+                   toAddress=BYTES.address_bytes(rpc["toAddress"]).hex(),
+                   tokenStandard=BYTES.bech32_bytes(rpc["tokenStandard"], "zts", 10).hex(),
+                   amount=int(rpc["amount"]), dataHash=BYTES.digest(optional_base64(rpc["data"])).hex(),
+                   descendantBlocksHash=BYTES.digest(b"").hex())
+    _, preimage = account_bytes(account, rpc)
+    records = [record("historical-v1/account", "account", account, preimage)]
+
+    momentums = snapshots["mainnet_v1_momentums.json"]
+    require(type(momentums) is list and len(momentums) == HISTORICAL_TIP["height"] - HISTORICAL_ANCHOR["height"],
+            "historical_range")
+    previous = HISTORICAL_ANCHOR["hash"]
+    for height, wire in enumerate(momentums, HISTORICAL_ANCHOR["height"] + 1):
+        require((wire["version"], wire["chainIdentifier"], wire["height"], wire["previousHash"]) ==
+                (1, 1, height, previous), "historical_link")
+        members = [historical_content_row(member) for member in wire["content"]]
+        if height == HISTORICAL_CONFIRMING["height"]:
+            require(wire["hash"] == HISTORICAL_CONFIRMING["hash"] and members == [target_row],
+                    "historical_commitment")
+        projected = dict(wire, dataHash=BYTES.digest(BYTES.base64_bytes(wire["data"])).hex(),
+                         contentHash=BYTES.digest(b"".join(sorted(members))).hex(),
+                         nextFusionPrice=wire.get("nextFusionPrice", 0), nextWorkPrice=wire.get("nextWorkPrice", 0))
+        records.append(record(f"historical-v1/momentum/{height}", "momentum", projected,
+                              projected_preimage(projected)))
+        previous = wire["hash"]
+    require(previous == HISTORICAL_TIP["hash"], "historical_tip")
+    return records, identities
+
+
 def variants(row):
     message, signature = row["message"], row["signature"]
     scalar = int.from_bytes(signature[32:], "little")
@@ -298,10 +357,10 @@ class Backend:
                 "executable_origin_and_dynamic_libraries_authenticated": False}
 
 
-def run(directory, selected, source_revision=None):
+def run(directory, selected, source_revision=None, historical_v1=False):
     require(source_revision is None or re.fullmatch(r"[0-9a-f]{40}", source_revision) is not None, "source_revision")
     checker_inputs = [{"name": name, "sha256": sha((HERE / name).read_bytes())} for name in CHECKER_FILES]
-    rows, corpora = collect(directory)
+    rows, corpora = (collect_historical if historical_v1 else collect)(directory)
     outcomes = []
     signed = [row for row in rows if not row["unsigned"]]
     with tempfile.TemporaryDirectory(prefix="node-signature-verify-") as temporary:
@@ -334,17 +393,27 @@ def run(directory, selected, source_revision=None):
             failure = Refused("backend_identity")
             failure.outcomes = outcomes
             raise failure from error
-    return {"schema_version": 1, "status": "verified", "source_revision": source_revision,
-            "source_revision_is_caller_asserted": True, "node_source": NODE_SOURCE, "backend": identity,
+    report = {"schema_version": 1, "status": "verified", "source_revision": source_revision,
+            "source_revision_is_caller_asserted": True, "backend": identity,
             "checker_inputs": checker_inputs,
-            "corpora": corpora, "signed_vectors": len(signed), "signed_account_vectors": 12,
-            "signed_momentum_vectors": 79, "unsigned_embedded_account_vectors": 10,
-            "unsigned_genesis_momentum_vectors": 1, "intentionally_invalid_amount_vectors_with_valid_signatures": 4,
+            "corpora": corpora, "signed_vectors": len(signed),
+            "signed_account_vectors": sum(row["kind"] == "account" for row in signed),
+            "signed_momentum_vectors": sum(row["kind"] == "momentum" for row in signed),
+            "unsigned_embedded_account_vectors": sum(row["unsigned"] and row["kind"] == "account" for row in rows),
+            "unsigned_genesis_momentum_vectors": sum(row["unsigned"] and row["kind"] == "momentum" for row in rows),
+            "intentionally_invalid_amount_vectors_with_valid_signatures": sum(row["invalid_amount"] for row in signed),
             "distinct_signed_message_key_pairs": len({(r["message"], r["key"]) for r in signed}),
             "signature_process_outcomes": len(outcomes), "accepted_original_vectors": len(signed),
             "rejected_signature_controls": len(outcomes) - len(signed), "outcomes": outcomes,
             "signature_message": "Python-recomputed SHA3-256 envelope hash, ordinary Ed25519",
             "full_ledger_or_network_trust_validation_performed": False}
+    if historical_v1:
+        report["historical_selection"] = {"chain_id": 1, "anchor": HISTORICAL_ANCHOR,
+                                          "confirming_momentum": HISTORICAL_CONFIRMING, "tip": HISTORICAL_TIP,
+                                          "account_block_hash": HISTORICAL_TARGET}
+    else:
+        report["node_source"] = NODE_SOURCE
+    return report
 
 
 class QuietParser(argparse.ArgumentParser):
@@ -387,11 +456,14 @@ def discard_failed_output_at_shutdown():
 def main(argv=None):
     parser = QuietParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--openssl", required=True, metavar="EXECUTABLE")
-    parser.add_argument("--corpus-dir", type=Path, default=HERE.parents[1] / "internal/testdata/conformance")
+    parser.add_argument("--corpus-dir", type=Path)
+    parser.add_argument("--historical-v1", action="store_true", help="check the pinned historical mainnet captures")
     parser.add_argument("--source-revision", metavar="COMMIT")
     try:
         args = parser.parse_args(argv)
-        report = run(args.corpus_dir, args.openssl, args.source_revision)
+        default = "internal/fetch/testdata" if args.historical_v1 else "internal/testdata/conformance"
+        directory = args.corpus_dir if args.corpus_dir is not None else HERE.parents[1] / default
+        report = run(directory, args.openssl, args.source_revision, args.historical_v1)
     except Refused as error:
         return emit_report({"schema_version": 1, "status": "refused", "error_stage": error.stage,
                             "signature_process_outcomes": len(error.outcomes), "outcomes": error.outcomes}, 2)

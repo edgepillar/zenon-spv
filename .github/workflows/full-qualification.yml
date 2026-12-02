@@ -531,6 +531,7 @@ jobs:
         shell: bash
         run: |
           python -B tools/gen-node-momentum-vectors/check-signatures.py --openssl openssl --source-revision "${{ github.sha }}" > "${{ runner.temp }}/node-signatures.json"
+          python -B tools/gen-node-momentum-vectors/check-signatures.py --historical-v1 --openssl openssl --source-revision "${{ github.sha }}" > "${{ runner.temp }}/historical-v1-signatures.json"
           python -I -B tools/gen-node-momentum-vectors/check-first-v3-signatures_test.py
           python -I -B tools/gen-node-momentum-vectors/check-first-v3-signatures.py --openssl openssl --source-revision "${{ github.sha }}" > "${{ runner.temp }}/first-v3-signatures.json"
       - name: Node static corpus controls
@@ -596,6 +597,7 @@ jobs:
           name: independent-signatures-linux
           path: |
             ${{ runner.temp }}/node-signatures.json
+            ${{ runner.temp }}/historical-v1-signatures.json
             ${{ runner.temp }}/first-v3-signatures.json
             ${{ runner.temp }}/node-static-signatures.json
             ${{ runner.temp }}/node-account-signatures.json
@@ -1336,6 +1338,7 @@ jobs:
             signature_backend="$(brew --prefix openssl@3)/bin/openssl"
           fi
           python -B tools/gen-node-momentum-vectors/check-signatures.py --openssl "$signature_backend" --source-revision "${{ github.sha }}" > "${{ runner.temp }}/node-signatures.json"
+          python -B tools/gen-node-momentum-vectors/check-signatures.py --historical-v1 --openssl "$signature_backend" --source-revision "${{ github.sha }}" > "${{ runner.temp }}/historical-v1-signatures.json"
           python -I -B tools/gen-node-momentum-vectors/check-first-v3-signatures_test.py
           python -I -B tools/gen-node-momentum-vectors/check-first-v3-signatures.py --openssl "$signature_backend" --source-revision "${{ github.sha }}" > "${{ runner.temp }}/first-v3-signatures.json"
       - name: Node static corpus controls
@@ -1400,6 +1403,7 @@ jobs:
           name: independent-signatures-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/node-signatures.json
+            ${{ runner.temp }}/historical-v1-signatures.json
             ${{ runner.temp }}/first-v3-signatures.json
             ${{ runner.temp }}/node-static-signatures.json
             ${{ runner.temp }}/node-account-signatures.json

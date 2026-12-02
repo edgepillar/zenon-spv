@@ -28,6 +28,7 @@ spec = importlib.util.spec_from_file_location("signature_checker", HERE / "check
 CHECKER = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(CHECKER)
 CORPUS_DIR = HERE.parents[1] / "internal/testdata/conformance"
+HISTORICAL_DIR = HERE.parents[1] / "internal/fetch/testdata"
 
 
 def corpus(name):
@@ -74,6 +75,32 @@ class SignatureControls(unittest.TestCase):
         self.assertEqual(sum(r["kind"] == "momentum" and r["unsigned"] for r in self.rows), 1)
         self.assertEqual(sum(r["invalid_amount"] for r in self.rows), 4)
         self.assertTrue(all(not r["unsigned"] for r in self.rows if r["invalid_amount"]))
+
+    def test_historical_capture_reconstructs_the_selected_signed_messages(self):
+        rows, identities = CHECKER.collect_historical(HISTORICAL_DIR)
+        self.assertEqual(len(identities), 2)
+        self.assertEqual(len(rows), 26)
+        self.assertTrue(all(not row["unsigned"] for row in rows))
+        self.assertEqual(rows[0]["message"].hex(), CHECKER.HISTORICAL_TARGET)
+        self.assertEqual(len(rows[0]["preimage"]), 306)
+        self.assertTrue(all(len(row["preimage"]) == 160 for row in rows[1:]))
+        confirming = next(row for row in rows if row["id"] == "historical-v1/momentum/74650")
+        self.assertEqual(confirming["message"].hex(), CHECKER.HISTORICAL_CONFIRMING["hash"])
+        self.assertEqual(rows[-1]["message"].hex(), CHECKER.HISTORICAL_TIP["hash"])
+
+    def test_historical_capture_change_is_refused_before_backend_start(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in CHECKER.HISTORICAL_FILES:
+                (root / name).write_bytes((HISTORICAL_DIR / name).read_bytes())
+            path = root / "mainnet_v1_momentums.json"
+            raw = path.read_bytes().replace(b"74650", b"74651", 1)
+            path.write_bytes(raw)
+            with mock.patch.object(CHECKER, "Backend") as backend:
+                with self.assertRaises(CHECKER.Refused) as error:
+                    CHECKER.run(root, "unused", historical_v1=True)
+                self.assertEqual(error.exception.stage, "historical_capture_pin")
+                backend.assert_not_called()
 
     def test_checked_account_preimages_preserve_invalid_magnitudes(self):
         vectors = corpus("account-amounts")["vectors"]
