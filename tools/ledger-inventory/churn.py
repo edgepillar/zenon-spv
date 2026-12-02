@@ -449,6 +449,13 @@ def inspect_series(stream, plan_bytes, plan_sha256):
         require(type(patch["bytes"]) is int and 0 <= patch["bytes"] <= HARD_PATCH_BYTES
                 and type(patch["records"]) is int and 0 <= patch["records"] <= HARD_PATCH_RECORDS
                 and patch["records"] <= patch["bytes"] // 2 and digest(patch["sha256"]), "series_report_patch")
+        replay_plan = inventory.encoded(selected)
+        replay_plan_pin = report.get("plan")
+        require(type(replay_plan_pin) is dict and set(replay_plan_pin) == {"bytes", "sha256"}
+                and type(replay_plan_pin["bytes"]) is int
+                and replay_plan_pin["bytes"] == len(replay_plan) <= PLAN_BYTES
+                and replay_plan_pin["sha256"] == hashlib.sha256(replay_plan).hexdigest(),
+                "series_report_plan")
         operations = series_counts(report, patch["records"])
         for name, row in series_families(report, operations).items():
             previous = family_totals.get(name)
