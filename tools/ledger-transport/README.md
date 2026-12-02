@@ -139,6 +139,30 @@ order to `verify` or to the [combined inventory recount](../ledger-export/README
 That final pass checks the independent whole-stream digest. Prior successful
 fragment receipts and actual failed attempts remain distinct records.
 
+### Plan several missing ranges
+
+Use `plan-ranges` to list the offsets and byte counts for several selected
+missing ranges. Select the ranges from the completed fragment receipts and
+the same pinned manifest. Each `FIRST:COUNT` starts at a zero-based chunk
+index. List ranges in ascending order with no overlap. Adjacent ranges can
+remain separate to fit the selected transfer budget.
+
+```sh
+python3 -I -B tools/ledger-transport/transport.py plan-ranges \
+  --manifest-bytes "$R1_MANIFEST_BYTES" --manifest-sha256 "$R1_MANIFEST_SHA256" \
+  --expect-bytes "$R1_BYTES" --expect-sha256 "$R1_SHA256" \
+  --expect-height "$R1_HEIGHT" --expect-hash "$R1_HASH" \
+  --provenance-sha256 "$R1_PROVENANCE_SHA256" \
+  --ranges '1:1,4:2' < "$R1_MANIFEST_OBJECT"
+```
+
+`SELECTED_RANGES_PLANNED` returns each range's zero-based offset and exact
+length, including a shorter final chunk. `selected_bytes` totals the
+requested lengths for acquisition planning. The command reads the pinned
+manifest and checks EOF. Use each range with the existing range commands to
+check its acquired bytes. Run the complete ordered verification once all
+fragments are available. The plan leaves `whole_stream_digest_verified` false.
+
 ## Resource and failure boundaries
 
 | Limit | Default | Hard cap |

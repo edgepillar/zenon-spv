@@ -15,18 +15,21 @@ MANIFEST_FORMAT = "zenon-r1-transport-manifest/v1"
 RESULT_FORMAT = "zenon-r1-transport-check/v1"
 EMITTED_FORMAT = "zenon-r1-transport-emitted-check/v1"
 RANGE_FORMAT = "zenon-r1-transport-range/v1"
+RANGE_PLAN_FORMAT = "zenon-r1-transport-range-plan/v1"
+RANGES_ARGUMENT_BYTES = 16 << 10
 READ_BYTES = 64 << 10
 MANIFEST_BYTES = 512 << 10
 UINT64_MAX = (1 << 64) - 1
 DEFAULT_LIMITS = {"bytes": 256 << 20, "chunk_bytes": 16 << 20, "chunks": 1024}
 HARD_LIMITS = {"bytes": 16 << 30, "chunk_bytes": 64 << 20, "chunks": 4096}
 PIN_KEYS = {"bytes", "sha256", "height", "hash", "provenance_sha256", "record_space"}
-USAGE = ("ledger-transport describe|verify|plan-range|verify-range: require --expect-bytes, --expect-sha256, "
+USAGE = ("ledger-transport describe|verify|plan-range|verify-range|plan-ranges: require --expect-bytes, --expect-sha256, "
          "--expect-height, --expect-hash and --provenance-sha256; optional "
          "--max-bytes, --max-chunk-bytes and --max-chunks. Except for describe, require "
-         "--manifest-bytes and --manifest-sha256. Range modes also require "
-         "--first-chunk (zero-based) and --chunk-count. Describe reads the selected stream. "
-         "Verify reads the manifest followed by the whole stream, plan-range reads only "
+         "--manifest-bytes and --manifest-sha256. Single-range modes also require "
+         "--first-chunk (zero-based) and --chunk-count. Plan-ranges takes "
+         "--ranges FIRST:COUNT[,FIRST:COUNT...]. Describe reads the selected stream. "
+         "Verify reads the manifest followed by the whole stream, planning reads only "
          "the manifest, and verify-range reads the manifest followed by the selected range.\n")
 
 
@@ -356,6 +359,38 @@ def check_range(reader, manifest_bytes, manifest_sha256, selected, first_chunk, 
             "limits": caps, "read_request_limit_bytes": READ_BYTES, "scope": scope()}
 
 
+def validate_ranges(ranges, max_chunks):
+    require(type(ranges) in (list, tuple) and 0 < len(ranges) <= max_chunks, "range_selection")
+    end = 0
+    for span in ranges:
+        require(type(span) in (list, tuple) and len(span) == 2, "range_selection")
+        first, count = span
+        require(unsigned(first) and unsigned(count) and end <= first
+                and 0 < count <= max_chunks - first, "range_selection")
+        end = first + count
+    return end
+
+
+def plan_ranges(reader, manifest_bytes, manifest_sha256, selected, ranges, configured_limits=None):
+    """Plan caller-selected missing ranges from one pinned manifest and no payload."""
+    caps = limits(configured_limits)
+    pin = selection(selected, caps)
+    end = validate_ranges(ranges, caps["chunks"])
+    chunk_size, plan = _read_manifest(reader, manifest_bytes, manifest_sha256, pin, caps)
+    require(end <= len(plan), "range_selection")
+    require(not read_part(reader, 1), "trailing_input")
+    rows = []
+    for first, count in ranges:
+        offset = first * chunk_size
+        stop = min((first + count) * chunk_size, pin["bytes"])
+        rows.append({"first_chunk": first, "chunk_count": count, "offset": offset, "bytes": stop - offset})
+    return {"format": RANGE_PLAN_FORMAT, "status": "SELECTED_RANGES_PLANNED", "reason": None,
+            "manifest": {"bytes": manifest_bytes, "sha256": manifest_sha256}, "selection": pin,
+            "ranges": rows, "selected_bytes": sum(row["bytes"] for row in rows),
+            "manifest_eof_observed": True, "whole_stream_digest_verified": False,
+            "limits": caps, "read_request_limit_bytes": READ_BYTES, "scope": scope()}
+
+
 def decimal(token):
     require(type(token) is str and 0 < len(token) <= 20 and
             re.fullmatch(r"0|[1-9][0-9]*", token, re.ASCII), "options")
@@ -366,15 +401,19 @@ def decimal(token):
 
 def options(args):
     require(type(args) in (list, tuple) and 0 < len(args) <= 25 and
-            all(type(arg) is str for arg in args) and sum(map(len, args)) <= 4096, "options")
+            all(type(arg) is str for arg in args), "options")
     mode = args[0]
-    require(mode in ("describe", "verify", "plan-range", "verify-range"), "options")
+    require(mode in ("describe", "verify", "plan-range", "verify-range", "plan-ranges"), "options")
+    planning_ranges = mode == "plan-ranges"
+    require(sum(map(len, args)) <= 4096 + (RANGES_ARGUMENT_BYTES if planning_ranges else 0), "options")
     ranged = mode in ("plan-range", "verify-range")
     required = {"--expect-bytes", "--expect-sha256", "--expect-height", "--expect-hash", "--provenance-sha256"}
     if mode != "describe":
         required |= {"--manifest-bytes", "--manifest-sha256"}
     if ranged:
         required |= {"--first-chunk", "--chunk-count"}
+    if planning_ranges:
+        required.add("--ranges")
     optional = {"--max-" + key.replace("_", "-") for key in DEFAULT_LIMITS}
     values, index = {}, 1
     while index < len(args):
@@ -402,6 +441,15 @@ def options(args):
     if ranged:
         span = (decimal(values["--first-chunk"]), decimal(values["--chunk-count"]))
         require(0 < span[1] <= caps["chunks"] - span[0], "options")
+    if planning_ranges:
+        text = values["--ranges"]
+        require(len(text) <= RANGES_ARGUMENT_BYTES, "options")
+        span = []
+        for item in text.split(","):
+            first, separator, count = item.partition(":")
+            require(separator, "options")
+            span.append((decimal(first), decimal(count)))
+        validate_ranges(span, caps["chunks"])
     return mode, pin, caps, manifest, span
 
 
@@ -425,6 +473,8 @@ def main(args, reader, writer, diagnostic):
                 result = describe(reader, pin, caps)
             elif mode == "verify":
                 result = verify(reader, *manifest, pin, caps)
+            elif mode == "plan-ranges":
+                result = plan_ranges(reader, *manifest, pin, span, caps)
             else:
                 result = check_range(reader, *manifest, pin, *span, caps, verify_payload=mode == "verify-range")
     except Refused as error:
