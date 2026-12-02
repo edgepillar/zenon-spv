@@ -293,7 +293,7 @@ class RootSuiteControls(unittest.TestCase):
             CHECKER.check_cli_build_batch(report, [{"binaries": executed[0]["binaries"][:-1]}])
 
     def test_source_root_reuse_preserves_parent_instrumentation_and_complete_suite(self):
-        workflow = (HERE.parent / ".github/workflows/ci.yml").read_text()
+        workflow = (HERE.parent / ".github/workflows/full-qualification.yml").read_text()
         linux, matrix = workflow.split("\n  native-platform:\n", 1)
         matrix = matrix.split("\n  recorded-oracles:\n", 1)[0]
         for root in ("TestCompiledPilotSourceEnumeration", "TestCompiledAdvancingBlockObserver",
@@ -361,7 +361,7 @@ class RootSuiteControls(unittest.TestCase):
                 CHECKER.check_observer_resources(receipt["observer_resources"], "linux")
 
     def test_resource_dedup_preserves_linux_parent_race_distinction(self):
-        workflow = (HERE.parent / ".github/workflows/ci.yml").read_text()
+        workflow = (HERE.parent / ".github/workflows/full-qualification.yml").read_text()
         linux, matrix = workflow.split("\n  native-platform:\n", 1)
         matrix = matrix.split("\n  recorded-oracles:\n", 1)[0]
         command = "-run '^TestCompiledBlockObserverResources$'"
@@ -383,7 +383,7 @@ class RootSuiteControls(unittest.TestCase):
         self.assertEqual(rejected.exception.category, "metadata")
 
     def test_native_receipt_is_checked_before_long_remaining_controls(self):
-        workflow = (HERE.parent / ".github/workflows/ci.yml").read_text()
+        workflow = (HERE.parent / ".github/workflows/full-qualification.yml").read_text()
         native = workflow.split("\n  native-platform:\n", 1)[1].split("\n  recorded-oracles:\n", 1)[0]
         steps = re.findall(r"^      - name: (.+)$", native, re.M)
         producer = steps.index("Native test")
