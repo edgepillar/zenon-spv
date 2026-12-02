@@ -36,6 +36,13 @@ jobs:
             /tools/select-core-ci.py
             /tools/select-core-ci_test.py
             /tools/owned-devnet-query/input_retention.py
+            /tools/owned-devnet-query/runner.py
+            /tools/owned-devnet-query/model.py
+            /tools/owned-devnet-query/process.py
+            /tools/owned-devnet-query/capture.py
+            /tools/owned-devnet-query/sources.py
+            /tools/owned-devnet-query/query_checks.py
+            /tools/owned-devnet-query/reference-gas-contract.json
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.13'
