@@ -73,8 +73,10 @@ go run ./examples/verify-bundle
 The example imports only the public facade and the standard library. Its
 embedded headers and content come from the
 [delayed inclusion conformance fixture](delayed-inclusion.md) at heights
-5001–5017, with v2 from 5009. The expected account block and momentum
-identities are selected in the example separately from its inputs.
+5001–5017, with v2 from 5009. The example sets a reviewed
+`ExpectedContext` before extending the header window. It selects that pin
+and the expected account block and momentum identities independently of
+the input bundles.
 The fixture demonstrates native inclusion under its specified profile.
 Canonicality, consensus finality, network activation, and state values
 remain outside this example's claims.

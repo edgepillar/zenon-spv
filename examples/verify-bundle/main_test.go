@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -18,6 +19,18 @@ func TestVerifyFixture(t *testing.T) {
 	}
 	if result.Outcome != spv.OutcomeAccept || !slices.Contains(result.Proven, spv.GuaranteeContentInclusion) {
 		t.Fatalf("unexpected result %+v", result)
+	}
+}
+
+func TestVerifyFixturePinsProfileRules(t *testing.T) {
+	// Both profile coverage limits include all the supplied headers.
+	changed := bytes.ReplaceAll(profile, []byte(`"valid_through": 5019`), []byte(`"valid_through": 5020`))
+	if bytes.Equal(changed, profile) {
+		t.Fatal("fixture no longer contains the reviewed coverage limit")
+	}
+	if _, err := verifyFixture(headers, proofs, changed); err == nil ||
+		!strings.Contains(err.Error(), "context fingerprint does not match") {
+		t.Fatalf("expected context mismatch for different coverage, got %v", err)
 	}
 }
 
