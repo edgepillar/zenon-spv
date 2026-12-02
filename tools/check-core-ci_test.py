@@ -33,6 +33,7 @@ class CoreEvidenceTests(unittest.TestCase):
     def test_complete_test_stream(self):
         result = core.inspect_events(events(self.run), self.expected)
         self.assertEqual(result["package_results"], {core.MODULE: {"pass": 1, "skip": 1}})
+        self.assertEqual(result["test_roots"], {core.MODULE: {"TestRead": "pass"}})
         self.assertEqual(result["skips"][0]["root"], "TestOther")
         self.assertNotIn("private-fixture", str(result))
 

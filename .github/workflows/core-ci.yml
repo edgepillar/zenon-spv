@@ -1,9 +1,11 @@
-name: Core CI shadow
+name: Projected core CI
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]
+  workflow_call:
+    inputs:
+      compare_warm:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,8 +15,7 @@ jobs:
     name: Core tests (${{ matrix.os }})
     if: >-
       github.repository == 'edgepillar/zenon-spv' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'codex/core-ci-isolation-20261202'
+      github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +30,7 @@ jobs:
       CORE_BASE_REVISION: ${{ github.event.pull_request.base.sha }}
       CORE_FEATURE_REVISION: ${{ github.event.pull_request.head.sha }}
       CORE_RUNNER_LABEL: ${{ matrix.os }}
+      CORE_COMPARE_WARM: ${{ inputs.compare_warm }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -85,7 +87,7 @@ jobs:
           git diff --exit-code -- go.mod go.sum
       - name: Core receipt controls
         run: python -I -B tools/check-core-ci_test.py -v
-      - name: Run full core tests and builds with cold and warm caches
+      - name: Run full core tests and builds
         id: core
         run: python -I -B tools/check-core-ci.py
       - name: Retain core qualification receipt
@@ -104,10 +106,15 @@ jobs:
           GOSUMDB: 'off'
         run: |
           go vet . ./cmd/... ./internal/... ./examples/...
-          python -I -B tools/gen-node-momentum-vectors/check.py
-          python -I -B tools/gen-node-momentum-vectors/check-account-amounts.py internal/testdata/conformance/account-amounts.json
-          python -I -B tools/gen-node-momentum-vectors/check-account-segments.py internal/testdata/conformance/account-segments.json
-          python -I -B tools/gen-node-momentum-vectors/check-genesis.py
+          python -E -s -B tools/gen-node-momentum-vectors/check.py
+          python -E -s -B tools/gen-node-momentum-vectors/check-account-amounts.py internal/testdata/conformance/account-amounts.json
+          python -E -s -B tools/gen-node-momentum-vectors/check-account-segments.py internal/testdata/conformance/account-segments.json
+          python -E -s -B tools/gen-node-momentum-vectors/check-contract-batches.py internal/testdata/conformance/contract-batches.json
+          python -E -s -B tools/gen-node-momentum-vectors/check-delayed-inclusion.py internal/testdata/conformance/delayed-inclusion.json
+          python -E -s -B tools/gen-node-momentum-vectors/check-content-scaling.py
+          python -E -s -B tools/gen-node-momentum-vectors/check-genesis.py
+          python -E -s -B tools/gen-node-momentum-vectors/check-genesis_test.py
+          python -E -s -B tools/gen-node-momentum-vectors/check_bytes_test.py
           python -I -B tools/check-address-checksum-vectors.py
           python -I -B tools/check-verification-context.py
       - name: Verify pinned lint schema

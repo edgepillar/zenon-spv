@@ -578,23 +578,29 @@ class CIChangeScopeControls(unittest.TestCase):
         report = self.native_result()
         self.assertEqual(self.workflow_guard(self.guard_bytes(report)),
                          (None, "run_runtime=true\nrun_recorded_oracles=false\n"))
-        workflow = (ROOT / ".github/workflows/ci.yml").read_text("utf-8")
+        caller = (ROOT / ".github/workflows/ci.yml").read_text("utf-8")
+        workflow = (ROOT / ".github/workflows/full-qualification.yml").read_text("utf-8")
+        full = caller.split("\n  full:\n", 1)[1].split("\n  qualification:\n", 1)[0]
+        self.assertIn("uses: ./.github/workflows/full-qualification.yml", full)
+        self.assertIn("needs.change_scope.result != 'success'", full)
+        self.assertIn("run_runtime: ${{ github.event_name == 'push' || needs.change_scope.result != 'success' || "
+                      "needs.change_scope.outputs.run_runtime != 'false' }}", full)
+        self.assertIn("run_recorded_oracles: ${{ github.event_name == 'push' || needs.change_scope.result != 'success' || "
+                      "needs.change_scope.outputs.run_recorded_oracles != 'false' }}", full)
         for name in ("test", "native-platform"):
             block = workflow.split("\n  " + name + ":\n", 1)[1].split("    runs-on:", 1)[0]
-            self.assertIn("needs.change_scope.outputs.run_runtime != 'false'", block)
-            self.assertNotIn("outputs.run_recorded_oracles", block)
+            self.assertIn("if: inputs.run_runtime", block)
+            self.assertNotIn("inputs.run_recorded_oracles", block)
         block = workflow.split("\n  recorded-oracles:\n", 1)[1].split("    runs-on:", 1)[0]
-        self.assertIn("needs.change_scope.outputs.run_recorded_oracles != 'false'", block)
-        self.assertIn("needs.change_scope.result != 'success'", block)
+        self.assertIn("if: inputs.run_recorded_oracles", block)
 
     def test_deferred_upload_failures_still_fail_each_runtime_job(self):
-        workflow = (ROOT / ".github/workflows/ci.yml").read_text("utf-8")
-        jobs = ("change_scope", "test", "native-platform", "recorded-oracles")
-        for job, following in zip(jobs[1:], jobs[2:] + (None,)):
+        workflow = (ROOT / ".github/workflows/full-qualification.yml").read_text("utf-8")
+        jobs = ("test", "native-platform", "recorded-oracles")
+        for job, following in zip(jobs, jobs[1:] + ("full-evidence",)):
             with self.subTest(job=job):
                 block = workflow.split("\n  " + job + ":\n", 1)[1]
-                if following is not None:
-                    block = block.split("\n  " + following + ":\n", 1)[0]
+                block = block.split("\n  " + following + ":\n", 1)[0]
                 self.assertNotIn("uses: actions/upload-artifact@", block)
                 _, *steps = block.split("\n      - ")
                 uploads = []

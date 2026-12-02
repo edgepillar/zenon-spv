@@ -90,6 +90,12 @@ def inspect_events(raw, expected=PACKAGES):
     # Compare exact outcome identities without publishing arbitrary subtest text.
     rows = sorted((pkg, name, result) for (pkg, name), result in outcomes.items())
     encoded = json.dumps(rows, separators=(",", ":")).encode("ascii")
+    roots = {pkg: {} for pkg in sorted(finished)}
+    for pkg, name, result in rows:
+        if "/" not in name:
+            if not SAFE_ROOT.fullmatch(name):
+                raise Refused("invalid_test_root")
+            roots[pkg][name] = result
     skips = [{"package": pkg, "root": name.split("/", 1)[0],
               "name_sha256": sha256(name.encode("utf-8")).hexdigest()}
              for pkg, name, result in rows
@@ -98,7 +104,7 @@ def inspect_events(raw, expected=PACKAGES):
         raise Refused("invalid_skip_identity")
     return {"outcomes_sha256": sha256(encoded).hexdigest(),
             "package_results": {p: dict(counts[p]) for p in sorted(finished)},
-            "skips": skips}
+            "test_roots": roots, "skips": skips}
 
 
 def research_checkout(raw):
@@ -207,12 +213,13 @@ def qualify(report, env, scratch):
     cache.mkdir()
     env["GOCACHE"] = str(cache)
     phases = report["phases"]
-    for label in ("cold", "warm"):
+    compare_warm = env.get("CORE_COMPARE_WARM") == "true"
+    for label in (("cold", "warm") if compare_warm else ("cold",)):
         output = scratch / label
         output.mkdir()
         phase(env, output, phases.setdefault(label, {}), report["race"], goos)
     for key in ("tests", "binaries"):
-        if phases["cold"][key] != phases["warm"][key]:
+        if compare_warm and phases["cold"][key] != phases["warm"][key]:
             raise Refused("cold_and_warm_disagree")
     if git("clean_after", *changes):
         raise Refused("source_modified")
@@ -223,7 +230,8 @@ def main():
     env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0",
                GOWORK="off", GOENV="off", GOFLAGS="", GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off")
     report = {
-        "format": "zenon-core-ci/v1", "state": "REFUSED", "commands": {}, "phases": {},
+        "format": "zenon-core-ci/v2", "state": "REFUSED", "commands": {}, "phases": {},
+        "mode": "comparison" if env.get("CORE_COMPARE_WARM") == "true" else "qualification",
         "run_id": int(env["GITHUB_RUN_ID"]), "run_attempt": int(env["GITHUB_RUN_ATTEMPT"]),
         "runner": env["CORE_RUNNER_LABEL"], "event": env["GITHUB_EVENT_NAME"],
     }
