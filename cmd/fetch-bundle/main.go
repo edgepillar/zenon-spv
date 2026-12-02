@@ -11,8 +11,9 @@
 // momentum as a checkpoint trust root. The bundle's `claimed_genesis`
 // is set to the checkpoint hash so verify-headers can be invoked with
 // `--genesis-config <checkpoint>` directly.
-// --proof-only omits the headers for a later --retained-only query. It
+// --proof-only omits the headers for a later retained-state query. It
 // requires commitment or segment targets and cannot export a checkpoint.
+// --genesis-config binds a proof-only bundle to the caller's selected anchor.
 // Fetch success never authenticates the caller's local state or a proof.
 //
 // Single-peer (default):
@@ -99,6 +100,14 @@ func run(args []string) error {
 	commitmentsFlag := fs.String("commitments", "", "comma-separated z1... addresses to attest in the bundle window (also retains parsed Content slices)")
 	segmentsFlag := fs.String("segments", "", "comma-separated z1ADDR:HEIGHT or z1ADDR:START-END specs; fetched account blocks become AccountSegments and their addresses are auto-added to commitments")
 	proofOnly := fs.Bool("proof-only", false, "emit evidence without headers for a retained-state query; requires targets and forbids --checkpoint")
+	var genesisConfig string
+	fs.Func("genesis-config", "bind --proof-only output to an independently selected anchor JSON file", func(value string) error {
+		if genesisConfig != "" || value == "" {
+			return errors.New("duplicate or empty genesis config")
+		}
+		genesisConfig = value
+		return nil
+	})
 	var momentumHeights string
 	var heightSelections int
 	fs.Func("momentum-heights", "increasing unique confirming heights; requires --proof-only and a positive --height (max 1024)", func(value string) error {
@@ -136,6 +145,17 @@ func run(args []string) error {
 	}
 	if *proofOnly && *checkpointPath != "" {
 		return errors.New("--proof-only cannot export a checkpoint; use the independently trusted anchor and state for verification")
+	}
+	var proofAnchor *verify.GenesisTrustRoot
+	if genesisConfig != "" {
+		if !*proofOnly {
+			return errors.New("--genesis-config requires --proof-only")
+		}
+		selected, err := verify.LoadGenesisFromConfig(genesisConfig)
+		if err != nil {
+			return errors.New("could not load --genesis-config")
+		}
+		proofAnchor = &selected
 	}
 	requestedCount := uint64(*count) + 1 // Include the checkpoint before the bundle.
 	var selectedHeights []uint64
@@ -265,6 +285,18 @@ func run(args []string) error {
 		}
 	}
 	anchor := detailed[0].Header
+	claimedGenesis := anchor.HeaderHash
+	if proofAnchor != nil {
+		if proofAnchor.ChainID != anchor.ChainIdentifier {
+			return errors.New("--genesis-config chain ID differs from the fetched chain")
+		}
+		for _, momentum := range detailed {
+			if momentum.Header.Height == proofAnchor.Height && momentum.Header.HeaderHash != proofAnchor.HeaderHash {
+				return errors.New("fetched momentum disagrees with --genesis-config at the selected anchor height")
+			}
+		}
+		claimedGenesis = proofAnchor.HeaderHash
+	}
 	bundleDetailed := detailed[1:]
 	bundleHeaders := []chain.Header{}
 	if !*proofOnly {
@@ -282,7 +314,7 @@ func run(args []string) error {
 	bundle := proof.HeaderBundle{
 		Version:        proof.WireVersion,
 		ChainID:        anchor.ChainIdentifier,
-		ClaimedGenesis: anchor.HeaderHash,
+		ClaimedGenesis: claimedGenesis,
 		Headers:        bundleHeaders,
 		Commitments:    commitments,
 	}
