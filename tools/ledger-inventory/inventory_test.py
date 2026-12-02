@@ -1037,6 +1037,133 @@ class LedgerChurnTests(unittest.TestCase):
             "representative_workload": False}
 
 
+class LedgerChurnSeriesTests(unittest.TestCase):
+    def setUp(self):
+        balance = b"\x03" + b"a" * 20 + b"\x03" + b"b" * 10
+        before = [(balance, b"old")]
+        middle = [(balance, b"new"), (b"z", b"present")]
+        after = [(b"z", b"present")]
+        first, patch_one, old = replay_case(before, middle, middle)
+        second, patch_two, prefix = replay_case(middle, [(balance, None), (b"z", b"present")], after)
+        second["before"]["momentum"] = first["after"]["momentum"]
+        second["after"]["momentum"] = {"height": 102, "hash": "ef" * 32}
+        manifest = INV.encoded(target_manifest(second, dump(after), 8))
+        cases = ((first, patch_one, old, b"", {}), (second, patch_two, prefix, manifest,
+                  {"after_manifest_bytes": len(manifest),
+                   "after_manifest_sha256": hashlib.sha256(manifest).hexdigest()}))
+        self.reports = []
+        for plan, patch, initial, transport, options in cases:
+            raw = INV.encoded(plan)
+            self.reports.append(CHURN.inspect(io.BytesIO(raw + transport + patch + initial), len(raw),
+                                              hashlib.sha256(raw).hexdigest(), **options))
+        self.plan = {"format": CHURN.SERIES_PLAN_FORMAT, "provenance_sha256": PROVENANCE,
+                     "before": first["before"], "after": second["after"]}
+
+    def frames(self, reports=None):
+        bodies = [INV.encoded(report) for report in (self.reports if reports is None else reports)]
+        plan = dict(self.plan, reports=[
+            {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest(),
+             "actual_exit": 0, "output_complete": True} for body in bodies])
+        return plan, b"".join(bodies)
+
+    def inspect(self, plan, body):
+        raw = INV.encoded(plan)
+        return CHURN.inspect_series(ShortReads(raw + body), len(raw), hashlib.sha256(raw).hexdigest())
+
+    def test_contiguous_completed_reports_are_summed_without_ledger_payload(self):
+        plan, body = self.frames()
+        result = self.inspect(plan, body)
+        self.assertEqual(result["status"], "SELECTED_CHURN_SERIES_MATCHED")
+        self.assertEqual(result["steps"], 2)
+        self.assertEqual(result["operations"], {"inserted": 1, "changed": 1, "deleted": 1, "unchanged_puts": 1,
+                                                "absent_deletes": 0, "touched_keys": 4, "repeated_key_operations": 0})
+        families = result["families"]
+        balance, other = families["typed_balance"], families["other_namespace"]
+        self.assertEqual((balance["before"]["records"], balance["after"]["records"]), (1, 0))
+        self.assertEqual((other["before"]["records"], other["after"]["records"]), (0, 1))
+        self.assertEqual(balance["operations"], dict.fromkeys(CHURN.OPERATIONS, 0) |
+            {"changed": 1, "deleted": 1, "touched_keys": 2})
+        self.assertEqual(other["operations"], dict.fromkeys(CHURN.OPERATIONS, 0) |
+            {"inserted": 1, "unchanged_puts": 1, "touched_keys": 2})
+        self.assertEqual({name: sum(row["operations"][name] for row in families.values()) for name in CHURN.OPERATIONS},
+                         result["operations"])
+        self.assertEqual((result["before"], result["after"]), (plan["before"], plan["after"]))
+        self.assertEqual(result["metadata_bytes_read"], len(INV.encoded(plan)) + len(body))
+        self.assertEqual(result["ledger_payload_bytes_read"], 0)
+        self.assertFalse(result["source_executions_rechecked"])
+        self.assertFalse(result["scope"]["momentum_parent_link_authenticated"])
+        raw = INV.encoded(plan)
+        command = [sys.executable, "-I", "-B", str(HERE / "churn.py"), "series",
+                   "--plan-bytes", str(len(raw)), "--plan-sha256", hashlib.sha256(raw).hexdigest()]
+        run = subprocess.run(command, input=raw + body, capture_output=True, timeout=10)
+        self.assertEqual((run.returncode, run.stderr, run.stdout), (0, b"", INV.encoded(result)))
+
+    def test_same_height_foreign_hash_or_stream_cannot_join_steps(self):
+        for field in ("hash", "sha256"):
+            with self.subTest(field=field):
+                reports = copy.deepcopy(self.reports)
+                before = reports[1]["selection"]["before"]
+                if field == "hash":
+                    before["momentum"]["hash"] = "aa" * 32
+                else:
+                    before[field] = "aa" * 32
+                with self.assertRaisesRegex(CHURN.inventory.Refused, "series_continuity"):
+                    self.inspect(*self.frames(reports))
+        with self.assertRaisesRegex(CHURN.inventory.Refused, "series_continuity"):
+            self.inspect(*self.frames(self.reports[::-1]))
+
+    def test_partial_failed_or_changed_frames_withhold_the_series(self):
+        for field, value in (("output_complete", False), ("actual_exit", 1), ("actual_exit", False)):
+            with self.subTest(field=field, value=value):
+                plan, body = self.frames()
+                plan["reports"][1][field] = value
+                with self.assertRaisesRegex(CHURN.inventory.Refused, "series_completion"):
+                    self.inspect(plan, b"")
+        plan, body = self.frames()
+        for altered, reason in ((body[:-1], "truncated_input"),
+                                (body[:-1] + b"x", "series_report_digest"),
+                                (body + b"x", "series_trailing_input")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(CHURN.inventory.Refused, reason):
+                self.inspect(plan, altered)
+
+    def test_report_counts_require_consistent_transition_accounting(self):
+        reports = copy.deepcopy(self.reports)
+        reports[1]["operations"]["touched_keys"] = 1
+        with self.assertRaisesRegex(CHURN.inventory.Refused, "series_operations"):
+            self.inspect(*self.frames(reports))
+        reports = copy.deepcopy(self.reports)
+        operations = reports[1]["operations"]
+        operations["deleted"], operations["inserted"] = 0, 1
+        plan, body = self.frames(reports)
+        raw = INV.encoded(plan)
+        command = [sys.executable, "-I", "-B", str(HERE / "churn.py"), "series",
+                   "--plan-bytes", str(len(raw)), "--plan-sha256", hashlib.sha256(raw).hexdigest()]
+        run = subprocess.run(command, input=raw + body, capture_output=True, timeout=10)
+        result = json.loads(run.stdout)
+        self.assertEqual((run.returncode, run.stderr, result["status"], result["reason"]),
+                         (1, b"", "UNKNOWN", "series_record_delta"))
+        self.assertNotIn("operations", result)
+
+    def test_family_counts_must_sum_to_the_selected_report(self):
+        reports = copy.deepcopy(self.reports)
+        deleted = reports[1]["families"]["typed_balance"]["operations"]
+        deleted["absent_deletes"] = True
+        with self.assertRaisesRegex(CHURN.inventory.Refused, "series_family_operations"):
+            self.inspect(*self.frames(reports))
+        reports = copy.deepcopy(self.reports)
+        reports[1]["families"]["typed_balance"]["before"]["put_wire_bytes"] += 1
+        with self.assertRaisesRegex(CHURN.inventory.Refused, "series_family_totals"):
+            self.inspect(*self.frames(reports))
+
+    def test_same_snapshot_pin_requires_the_same_intermediate_family_counts(self):
+        reports = copy.deepcopy(self.reports)
+        before = reports[1]["families"]
+        before["typed_balance"]["before"]["raw_value_bytes"] += 1
+        before["other_namespace"]["before"]["raw_value_bytes"] -= 1
+        with self.assertRaisesRegex(CHURN.inventory.Refused, "series_family_continuity"):
+            self.inspect(*self.frames(reports))
+
+
 class RecordedResult(unittest.TextTestResult):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
