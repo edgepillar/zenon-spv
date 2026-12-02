@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+from importlib.util import module_from_spec, spec_from_file_location
+import json
+from pathlib import Path
+import unittest
+
+
+spec = spec_from_file_location("core_ci", Path(__file__).with_name("check-core-ci.py"))
+core = module_from_spec(spec)
+spec.loader.exec_module(core)
+
+
+def events(actions):
+    return b"".join(
+        (json.dumps(dict(Action=action, Package=core.MODULE, **fields)) + "\n").encode("ascii")
+        for action, fields in actions
+    )
+
+
+class CoreEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.expected = {core.MODULE}
+        self.run = [
+            ("start", {}),
+            ("run", {"Test": "TestRead"}),
+            ("pass", {"Test": "TestRead"}),
+            ("run", {"Test": "TestOther/private-fixture"}),
+            ("skip", {"Test": "TestOther/private-fixture"}),
+            ("pass", {}),
+        ]
+
+    def test_complete_test_stream(self):
+        result = core.inspect_events(events(self.run), self.expected)
+        self.assertEqual(result["package_results"], {core.MODULE: {"pass": 1, "skip": 1}})
+        self.assertEqual(result["skips"][0]["root"], "TestOther")
+        self.assertNotIn("private-fixture", str(result))
+
+    def test_partial_or_unexpected_stream_refuses(self):
+        for data, expected in (
+            (events(self.run)[:-1], self.expected),
+            (events(self.run[:-1]), self.expected),
+            (events(self.run[:5] + [("skip", {})]), self.expected),
+            (events(self.run[:-1] + [("fail", {})]), self.expected),
+            (events(self.run), self.expected | {core.MODULE + "/other"}),
+            (events(self.run[:3] + self.run[1:3] + self.run[3:]), self.expected),
+        ):
+            with self.subTest(data=data), self.assertRaises(core.Refused):
+                core.inspect_events(data, expected)
+
+    def test_projection_only_contains_exact_selected_research_inputs(self):
+        materialized = b"".join(b"H " + name.encode("ascii") + b"\0" for name in sorted(core.RESEARCH_INPUTS))
+        other = (core.RESEARCH + "research-only.go").encode("ascii") + b"\0"
+        self.assertEqual(core.research_checkout(materialized + b"S " + other), core.RESEARCH_INPUTS)
+        for data in (materialized + b"H " + other, materialized[:-1],
+                     materialized[materialized.index(b"\0") + 1:], materialized + materialized):
+            with self.subTest(data=data), self.assertRaises(core.Refused):
+                core.research_checkout(data)
+
+
+if __name__ == "__main__":
+    unittest.main()

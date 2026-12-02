@@ -1,0 +1,125 @@
+name: Core CI shadow
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Core tests (${{ matrix.os }})
+    if: >-
+      github.repository == 'edgepillar/zenon-spv' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/core-ci-isolation-20261202'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      GOWORK: 'off'
+      GOENV: 'off'
+      GOFLAGS: ''
+      GOTOOLCHAIN: local
+      CORE_BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+      CORE_FEATURE_REVISION: ${{ github.event.pull_request.head.sha }}
+      CORE_RUNNER_LABEL: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitattributes
+            /.gitignore
+            /.golangci.yml
+            /LICENSE
+            /go.mod
+            /go.sum
+            /spv.go
+            /spv_test.go
+            /.github/actions/upload-runtime-evidence/
+            /.github/schemas/golangci.v2.6.2.jsonschema.json
+            /.github/workflows/ci.yml
+            /.github/workflows/core-ci.yml
+            /cmd/
+            /examples/
+            /internal/
+            /tools/check-core-ci.py
+            /tools/check-core-ci_test.py
+            /tools/check-ci-change-scope.py
+            /tools/consume-observer-report.py
+            /tools/consume-query-report/
+            /tools/derive-checkpoints/
+            /tools/derive-producer-schedule/
+            /tools/observe-block/
+            /tools/verify-mainnet-genesis/
+            /tools/gen-node-momentum-vectors/
+            /tools/check-verification-context.py
+            /tools/check-address-checksum-vectors.py
+            /tools/gen-state-root-vectors/batch-entry-abi_test.go.txt
+            /tools/gen-state-root-vectors/candidate-v3-rpc-capture_test.go.txt
+            /tools/gen-state-root-vectors/domain-context-abi_test.go.txt
+            /tools/gen-state-root-vectors/first-v3-header-capture_test.go.txt
+            /tools/gen-state-root-vectors/selected-devnet-genesis-lifecycle_test.go.txt
+            /tools/gen-state-root-vectors/testdata/candidate-v3-balances.json
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.25'
+          cache: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Verify core module dependencies
+        shell: bash
+        run: |
+          go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+      - name: Core receipt controls
+        run: python -I -B tools/check-core-ci_test.py -v
+      - name: Run full core tests and builds with cold and warm caches
+        id: core
+        run: python -I -B tools/check-core-ci.py
+      - name: Retain core qualification receipt
+        if: ${{ !cancelled() && steps.core.outcome != 'skipped' }}
+        uses: ./.github/actions/upload-runtime-evidence
+        with:
+          name: core-ci-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/core-ci.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Core vet and independent native checks
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          go vet . ./cmd/... ./internal/... ./examples/...
+          python -I -B tools/gen-node-momentum-vectors/check.py
+          python -I -B tools/gen-node-momentum-vectors/check-account-amounts.py internal/testdata/conformance/account-amounts.json
+          python -I -B tools/gen-node-momentum-vectors/check-account-segments.py internal/testdata/conformance/account-segments.json
+          python -I -B tools/gen-node-momentum-vectors/check-genesis.py
+          python -I -B tools/check-address-checksum-vectors.py
+          python -I -B tools/check-verification-context.py
+      - name: Verify pinned lint schema
+        if: runner.os == 'Linux'
+        run: python -I -B -c "import hashlib; from pathlib import Path; assert hashlib.sha256(Path('.github/schemas/golangci.v2.6.2.jsonschema.json').read_bytes()).hexdigest() == 'fb4e21238eb335951ed287f36dd46edb56f741fbef22a27c6d89bd697fa7468f'"
+      - name: Lint core packages
+        if: runner.os == 'Linux'
+        uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7
+        with:
+          version: v2.6.2
+          verify: false
+          args: . ./cmd/... ./internal/... ./examples/...
+      - name: Verify pinned lint configuration
+        if: runner.os == 'Linux'
+        run: golangci-lint config verify --schema .github/schemas/golangci.v2.6.2.jsonschema.json
