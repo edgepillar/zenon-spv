@@ -49,6 +49,16 @@ class CoreEvidenceTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(core.Refused):
                 core.inspect_events(data, expected)
 
+    def test_runnable_public_examples_are_tested_and_built(self):
+        examples = core.ROOT / "examples"
+        runnable = {path.parent.relative_to(core.ROOT).as_posix()
+                    for path in examples.glob("*/main.go")}
+        self.assertTrue(runnable)
+        self.assertEqual({path for path in core.PACKAGES if path.startswith(core.MODULE + "/examples/")},
+                         {core.MODULE + "/" + path for path in runnable})
+        self.assertEqual({path for path in core.BUILD_TARGETS if path.startswith("./examples/")},
+                         {"./" + path for path in runnable})
+
     def test_projection_only_contains_exact_selected_research_inputs(self):
         materialized = b"".join(b"H " + name.encode("ascii") + b"\0" for name in sorted(core.RESEARCH_INPUTS))
         other = (core.RESEARCH + "research-only.go").encode("ascii") + b"\0"
