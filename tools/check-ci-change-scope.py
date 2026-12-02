@@ -76,7 +76,7 @@ PORTABLE_WORKFLOWS = (
 )
 # Keep every remaining non-document dependency, including all workflows.
 # Refresh only after reviewing dependencies and selecting full runtime CI.
-PORTABLE_SOURCE_PIN = "8493e7dd82a2e4f7b490652de9bde302cf4ab07557f5855202a3031acf15e556"
+PORTABLE_SOURCE_PIN = "ca890ef2c87c33e5bbd7c4ff341f1bfbb9983d4818a8f9631fd3b76c3c468a9b"
 MAX_FILTERED_DIFF_RECORDS = 256
 MAX_TREE_BYTES = 2 << 20
 MAX_TREE_RECORDS = 8192
