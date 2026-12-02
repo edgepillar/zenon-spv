@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 /*
 Package spv verifies native Zenon v1/v2 headers and account-block inclusion
 offline. It operates under caller-selected anchor, profile, producer schedule,
@@ -63,8 +65,29 @@ const (
 // Guarantee names a claim in the verifier's bounded guarantee vocabulary.
 type Guarantee string
 
+// A verification result establishes only the guarantees listed in Proven.
+const (
+	GuaranteeHeaderChainIntegrity  = Guarantee(verify.GuaranteeHeaderChainIntegrity)
+	GuaranteeContentInclusion      = Guarantee(verify.GuaranteeContentInclusion)
+	GuaranteeSignatureAuthenticity = Guarantee(verify.GuaranteeSignatureAuthenticity)
+	GuaranteeProducerAuthorization = Guarantee(verify.GuaranteeProducerAuthorization)
+	GuaranteeCanonicality          = Guarantee(verify.GuaranteeCanonicality)
+	GuaranteeStateTransition       = Guarantee(verify.GuaranteeStateTransition)
+	GuaranteeStateValueInclusion   = Guarantee(verify.GuaranteeStateValueInclusion)
+)
+
 // TrustAssumption names an external input or condition the result relies on.
 type TrustAssumption string
+
+// These labels identify the trust inputs required by the selected verifier path.
+const (
+	TrustConfiguredAnchor         = TrustAssumption(verify.TrustConfiguredAnchor)
+	TrustPersistedState           = TrustAssumption(verify.TrustPersistedState)
+	TrustExternalProtocolProfile  = TrustAssumption(verify.TrustExternalProtocolProfile)
+	TrustExternalProducerSchedule = TrustAssumption(verify.TrustExternalProducerSchedule)
+	TrustRetainedWindowDepth      = TrustAssumption(verify.TrustRetainedWindowDepth)
+	TrustCheckpointAnchor         = TrustAssumption(verify.TrustCheckpointAnchor)
+)
 
 // Result carries a decision, native reason code and diagnostic details.
 // FailedAt is the verifier's input index or -1 when there is no index.
@@ -95,6 +118,25 @@ type Result struct {
 type VerifiedState struct {
 	state  verify.VerifiedState
 	anchor GenesisTrustRoot
+}
+
+// ContextFingerprint returns the verifier's settings fingerprint for the
+// supplied anchor and options. Leave ExpectedContext nil to derive a pin.
+// A supplied pin must match. The fingerprint commits to the settings. The
+// caller is responsible for selecting and authenticating the trust inputs.
+func ContextFingerprint(anchor GenesisTrustRoot, opts VerifyOptions) ([32]byte, error) {
+	state, err := NewVerifiedState(anchor, opts)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	context, err := state.state.VerificationContext()
+	if err != nil {
+		return [32]byte{}, err
+	}
+	if context.Fingerprint == nil {
+		return [32]byte{}, verify.ErrContextFingerprintUnavailable
+	}
+	return *context.Fingerprint, nil
 }
 
 // NewVerifiedState constructs an empty window. Supply headers with Extend.

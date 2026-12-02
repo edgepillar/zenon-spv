@@ -7,12 +7,16 @@ parent oracle use the separately qualified source `58e03fa`. The frozen
 native review candidate remains `6ecc231`. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
 
-The latest native runtime-qualified main revision is [`f5543e8`][runtime-source].
-Its Linux, macOS and Windows general CI supplied 40 verified archives.
-The first-insertion workflow supplied three more, including the Linux
-half-core measurement. [Main CI, attempt 1][runtime-ci] ·
-[First-insertion CI, attempt 1][insertion-ci] ·
-[Preparation CI on c405dc7, attempt 1][preparation-ci]
+The [public Go API and module path](public-go-api.md) shipped in
+[PR #478](https://github.com/edgepillar/zenon-spv/pull/478). The
+`v0.1.0-rc1` Native v1/v2 Read-Only Inclusion Preview is in preparation.
+Review the selected source, three-platform release artifacts and notices
+before tagging or distributing it.
+
+Main [`6f9c259`][runtime-source] passed Linux, macOS and Windows CI, with
+44 verified archives across general and preparation workflows.
+The earlier [first-insertion CI][insertion-ci] retains its Linux half-core
+measurement at `f5543e8`. [Main CI][runtime-ci] · [Preparation CI][preparation-ci]
 
 | Delivery and gate | Status | Scoped state |
 | --- | --- | --- |
@@ -28,7 +32,7 @@ half-core measurement. [Main CI, attempt 1][runtime-ci] ·
 
 | Active track | Next action |
 | --- | --- |
-| Zeno read-only | Compare H3 production and receiver insertion under the selected resource profile before reviewing another signed fixture attempt. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
+| Zeno read-only | Hosted trace work is paused during native preview preparation. The positive vault proof remains open. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
 | Native v1/v2 | The native CLI replay matched five preselected v2 testnet targets. Choose the next account-block identity, trust inputs and named consumer independently for acceptance. [Historical replay](native-archived-cli-replay.md) · [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
 
 ## Retained reference-gas renewal attempts
@@ -46,7 +50,7 @@ Earlier source cohorts and attempts retain their
 [15 November evidence records](typed-query-evidence-2026-11-15.md)
 and [readiness history](typed-query-readiness.md).
 
-[runtime-source]: https://github.com/edgepillar/zenon-spv/commit/f5543e8759d27e4ad27bcad3c295d13d8f338883
-[runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694419/attempts/1
+[runtime-source]: https://github.com/edgepillar/zenon-spv/commit/6f9c2595492b08b9669c9c658c3c18338899d7b5
+[runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
-[preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46509418107/attempts/1
+[preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1

@@ -414,8 +414,8 @@ already rule out?":
 
 ## License
 
-The Go verifier under `cmd/` and `internal/` is covered by the root
-[MIT license](LICENSE). Any future public Go facade will use the same license.
+The Go verifier under `cmd/` and `internal/`, the public Go API in `spv.go`,
+and the programs under `examples/` are covered by the root [MIT license](LICENSE).
 
 Research and qualification tools under `tools/` include `GPL-3.0-only` files.
 Individual SPDX headers identify their licenses. The
