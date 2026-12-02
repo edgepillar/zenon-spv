@@ -89,6 +89,53 @@ unless a separately selected operation needs them, or assume APFS sharing
 reduces logical quota charges. Enforce actual acquisition/extraction limits
 independently of directory claims.
 
+### Owner-supplied restore points
+
+The reviewed `nomctl` source at `9278f09` selects the public bootstrap archive
+above and assigns snapshot production to a separate service. The restore
+path checks the archive against its sidecar and checks the member layout.
+Obtain the public archive's capture provenance from its publisher.
+[Bootstrap configuration](https://github.com/0x3639/nomctl/blob/9278f099f345ecbfefa041074b02fd18d48ab339/internal/config/config.go#L51)
+· [Bootstrap guide](https://github.com/0x3639/nomctl/blob/9278f099f345ecbfefa041074b02fd18d48ab339/website/docs/guide/bootstrap.md#L36-L38)
+
+An existing complete restore point is another candidate when its owner
+authorizes use. The reviewed capture path selects the binary before stopping
+the node, stops the node before copying the data, and records the saved
+binary SHA-256 with any available version and commit. Have the owner confirm
+which binary served the captured ledger. Retain the complete capture record,
+archive byte count and digest, and select the network, genesis and full
+ledger frontier height and hash independently. Keep local paths and labels
+private.
+[Capture ordering](https://github.com/0x3639/nomctl/blob/9278f099f345ecbfefa041074b02fd18d48ab339/internal/backup/backup.go#L195-L230)
+· [Restore-point metadata](https://github.com/0x3639/nomctl/blob/9278f099f345ecbfefa041074b02fd18d48ab339/internal/backup/restorepoint.go#L24-L43)
+
+### Select the raw-ledger directory
+
+The reviewed `9c71ae8` and `2835c43` node revisions open the raw ledger below
+the data directory's `nom` child and select the effective frontier using
+physical prefix `55`. For those layouts the archive member paths begin with
+`./nom/` in a `nomctl` restore-point tar and `backup/nom.bak/` in the
+observed bootstrap ZIP. Bind the mapping to the selected producer revision
+and verify the archive layout before staging.
+[Exporter reference node](https://github.com/digitalSloth/go-zenon/blob/9c71ae82fc983e16f914ae085d4034030c8ebe3b/zenon/zenon.go)
+· [Reference-gas node](https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/zenon/zenon.go#L34)
+
+For a raw-ledger-only export, retain the whole `nom` directory. Select its
+ordinary files, including `CURRENT`, the referenced manifest, journals,
+tables and `LOCK` when present. Check member identities and bytes within the
+declared limits, then open only the verified immutable copy for read-only
+export. The reference-gas node's separate `statetree` is derived input for a
+separate operation. [Exporter input contract](../tools/ledger-export/README.md#select-and-retain-inputs-first)
+
+A local rehearsal rebuilt a small LevelDB fixture from retained H3 logical
+records in the restore-point layout. It staged four ledger files totaling
+15,183 bytes. The CI-built read-only exporter checked the selected H3 height
+and hash and produced the same 99 records and 14,896 bytes as the retained
+stream. The staged ledger files' identities and bytes matched after export.
+This rehearsal exercised the reconstructed fixture. Representative capture
+and full-node restore still require their own evidence.
+[Exact exporter artifact](https://github.com/edgepillar/zenon-spv/actions/runs/45938634780/artifacts/15171727047)
+
 ## Declare the sample before collection
 
 The node/operator and consumer owners must select and record:
