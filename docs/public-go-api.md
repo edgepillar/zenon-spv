@@ -29,8 +29,12 @@ defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
 3. For an accepted inclusion, compare the result's account address, block
    height and block hash with the independently selected request. The
    result also identifies the committing momentum by height and hash.
-   Read `Proven`, `NotProven` and `TrustAssumptions` for that result. Batch
-   and segment proof claims are on the per-item results.
+   Read `Proven`, `NotProven` and `TrustAssumptions` for that result. Use
+   typed labels such as `spv.GuaranteeContentInclusion` and
+   `spv.TrustConfiguredAnchor` to check them. Batch and segment proof
+   claims are on the per-item results. Exported labels name possible
+   guarantees and assumptions, and only `Proven` identifies the guarantees
+   established by that result.
 
 A Go error signals a malformed bundle or an API or I/O error. `REFUSED`
 covers missing, pruned, insufficient-depth, unsupported or oversized
@@ -46,15 +50,19 @@ local path. Coordinate exclusive writes to each path. A durability error
 after rename can leave new bytes visible. Keep the previous in-memory state
 and handle the error before consuming the new checkpoint.
 
-Supply the same anchor, verification policy, profile and schedule to
-`LoadTrustedState`, together with a nonzero `ExpectedContext` selected
-independently of the saved checkpoint. To generate a candidate pin, inspect
-the locally selected settings with `zenon-spv inspect-config --json`. Review
-the [context fingerprint](verification-context.md) before pinning it. Use the
-same `ExpectedContext` at construction to check settings before extending.
-The checkpoint must already exist. Protect its provenance and storage,
-including trust in evicted ancestry. Matching the settings pin and
-revalidating the retained window cannot authenticate the file's history.
+Use `spv.ContextFingerprint(anchor, opts)` to compute the same settings
+fingerprint as `zenon-spv inspect-config --json`. Build `opts` from the anchor,
+window policy, profile and schedule you selected independently of the
+checkpoint. Leave `ExpectedContext` nil when deriving a pin. When supplied,
+the helper checks that it matches the settings. Review the [context
+fingerprint](verification-context.md) before pinning it.
+
+Set `opts.ExpectedContext` to that reviewed pin before calling
+`spv.LoadTrustedState(path, anchor, opts)`. The same pin can also be
+checked by `spv.NewVerifiedState` before the first extension. The checkpoint
+must already exist. Protect its provenance and storage, including trust
+in evicted ancestry. Matching the settings pin and revalidating the
+retained window cannot authenticate the file's history.
 
 ## Run the example offline
 

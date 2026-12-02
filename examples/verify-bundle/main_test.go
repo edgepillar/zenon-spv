@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 package main
 
 import (
@@ -14,7 +16,7 @@ func TestVerifyFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Outcome != spv.OutcomeAccept || !slices.Contains(result.Proven, "CONTENT_INCLUSION") {
+	if result.Outcome != spv.OutcomeAccept || !slices.Contains(result.Proven, spv.GuaranteeContentInclusion) {
 		t.Fatalf("unexpected result %+v", result)
 	}
 }

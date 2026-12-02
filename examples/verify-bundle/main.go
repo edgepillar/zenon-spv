@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 // The example verifies a recorded mixed-version fixture without network access.
 package main
 

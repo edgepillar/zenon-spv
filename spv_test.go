@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 package spv_test
 
 import (
@@ -103,8 +105,8 @@ func TestPublicMixedVersionAndRetainedDepth(t *testing.T) {
 	if err != nil || result.Outcome != spv.OutcomeAccept || !result.HasTarget ||
 		result.TargetAddress != want.Address || result.TargetHeight != want.Height || result.TargetHash != want.Hash ||
 		result.MomentumHeight != 5011 || result.MomentumHash != headers.Headers[10].HeaderHash ||
-		!slices.Equal(result.Proven, []spv.Guarantee{"CONTENT_INCLUSION"}) ||
-		!slices.Contains(result.TrustAssumptions, "TRUST_EXTERNAL_PROTOCOL_PROFILE") {
+		!slices.Equal(result.Proven, []spv.Guarantee{spv.GuaranteeContentInclusion}) ||
+		!slices.Contains(result.TrustAssumptions, spv.TrustExternalProtocolProfile) {
 		t.Fatalf("accepted inclusion: %+v %v", result, err)
 	}
 	if hash, ok := next.HeaderAtHeight(5011); !ok || hash != result.MomentumHash {
@@ -112,7 +114,7 @@ func TestPublicMixedVersionAndRetainedDepth(t *testing.T) {
 	}
 	result.Proven[0] = "caller mutation"
 	again, err := next.VerifyCommitment(wire(t, proofs), 0)
-	if err != nil || !slices.Equal(again.Proven, []spv.Guarantee{"CONTENT_INCLUSION"}) {
+	if err != nil || !slices.Equal(again.Proven, []spv.Guarantee{spv.GuaranteeContentInclusion}) {
 		t.Fatal("caller modified subsequent results")
 	}
 }
@@ -155,7 +157,7 @@ func TestPublicBatchAndSegmentIdentifyAcceptedCandidate(t *testing.T) {
 	}
 	item := result.Items[0]
 	if !item.HasTarget || item.MomentumHeight != accepted.Height || item.MomentumHash != headers.Headers[10].HeaderHash ||
-		item.TargetHash != accepted.Target.Hash || !slices.Contains(item.Proven, "SIGNATURE_AUTHENTICITY") {
+		item.TargetHash != accepted.Target.Hash || !slices.Contains(item.Proven, spv.GuaranteeSignatureAuthenticity) {
 		t.Fatalf("segment selected the wrong candidate: %+v", item)
 	}
 }
@@ -211,6 +213,55 @@ func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {
 	}
 }
 
+func checkPublicContextParity(t *testing.T, anchor spv.GenesisTrustRoot, opts spv.VerifyOptions, native verify.VerifyOptions) [32]byte {
+	t.Helper()
+	nativeAnchor := verify.GenesisTrustRoot{ChainID: anchor.ChainID, Height: anchor.Height, HeaderHash: anchor.HeaderHash}
+	core, err := verify.NewVerifiedState(nativeAnchor, native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	context, err := core.VerificationContext()
+	if err != nil || context.Fingerprint == nil {
+		t.Fatalf("fixture context: %v", err)
+	}
+	pin, err := spv.ContextFingerprint(anchor, opts)
+	if err != nil || pin != [32]byte(*context.Fingerprint) {
+		t.Fatalf("public fingerprint %x differs from native fingerprint %x: %v", pin, *context.Fingerprint, err)
+	}
+	return pin
+}
+
+func TestPublicContextFingerprintChecksSelectedSettings(t *testing.T) {
+	anchor, _, _, _ := publicFixture(t)
+	opts := spv.VerifyOptions{}
+	native := verify.VerifyOptions{Policy: verify.DefaultPolicy()}
+	pin := checkPublicContextParity(t, anchor, opts, native)
+	opts.ExpectedContext = &pin
+	if got, err := spv.ContextFingerprint(anchor, opts); err != nil || got != pin {
+		t.Fatalf("matching pin: %x %v", got, err)
+	}
+	wrong := pin
+	wrong[0] ^= 1
+	opts.ExpectedContext = &wrong
+	if got, err := spv.ContextFingerprint(anchor, opts); !errors.Is(err, verify.ErrContextFingerprintMismatch) || got != [32]byte{} {
+		t.Fatalf("wrong pin: %x %v", got, err)
+	}
+	opts = spv.VerifyOptions{Policy: spv.Policy{W: 3, RetainHeaders: 16}}
+	native.Policy.W, native.Policy.RetainHeaders = 3, 16
+	if got := checkPublicContextParity(t, anchor, opts, native); got == pin {
+		t.Fatal("changed window policy did not change the fingerprint")
+	}
+	for _, invalid := range []spv.VerifyOptions{
+		{Policy: spv.Policy{RetainHeaders: 1}},
+		{ProtocolProfileJSON: []byte("{")},
+		{ProducerScheduleJSON: []byte("{")},
+	} {
+		if got, err := spv.ContextFingerprint(anchor, invalid); err == nil || got != [32]byte{} {
+			t.Fatalf("invalid settings returned a fingerprint: %x %v", got, err)
+		}
+	}
+}
+
 func TestPublicResumeRequiresContextAndExistingState(t *testing.T) {
 	anchor, opts, headers, proofs := publicFixture(t)
 	var profile verify.ProtocolProfile
@@ -219,15 +270,7 @@ func TestPublicResumeRequiresContextAndExistingState(t *testing.T) {
 	}
 	policy := verify.DefaultPolicy()
 	policy.ProtocolProfile = &profile
-	core, err := verify.NewVerifiedState(profile.Anchor, verify.VerifyOptions{Policy: policy})
-	if err != nil {
-		t.Fatal(err)
-	}
-	context, err := core.VerificationContext()
-	if err != nil || context.Fingerprint == nil {
-		t.Fatalf("fixture context: %v", err)
-	}
-	pin := [32]byte(*context.Fingerprint)
+	pin := checkPublicContextParity(t, anchor, opts, verify.VerifyOptions{Policy: policy})
 	opts.ExpectedContext = &pin
 	state := extendFixture(t, anchor, opts, wire(t, headers))
 
@@ -261,7 +304,7 @@ func TestPublicResumeRequiresContextAndExistingState(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := resumed.VerifyCommitment(wire(t, proofs), 0)
-	if err != nil || result.Outcome != spv.OutcomeAccept || !slices.Contains(result.TrustAssumptions, "TRUST_PERSISTED_STATE") {
+	if err != nil || result.Outcome != spv.OutcomeAccept || !slices.Contains(result.TrustAssumptions, spv.TrustPersistedState) {
 		t.Fatalf("trusted resume: %+v %v", result, err)
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, saved) {
@@ -286,9 +329,19 @@ func TestPublicScheduleIsRequiredWhenSupplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var profile verify.ProtocolProfile
+	if err := json.Unmarshal(opts.ProtocolProfileJSON, &profile); err != nil {
+		t.Fatal(err)
+	}
+	policy := verify.DefaultPolicy()
+	policy.ProtocolProfile = &profile
+	native := verify.VerifyOptions{Policy: policy, ProducerAuth: verify.ProducerAuthOptions{
+		Mode: verify.ProducerAuthRequired, Authorizer: verify.NewScheduleAuthorizer(schedule),
+	}}
+	checkPublicContextParity(t, anchor, opts, native)
 	state := extendFixture(t, anchor, opts, wire(t, headers))
 	result, err := state.VerifyCommitment(wire(t, proofs), 0)
-	if err != nil || result.Outcome != spv.OutcomeAccept || !slices.Contains(result.TrustAssumptions, "TRUST_EXTERNAL_PRODUCER_SCHEDULE") {
+	if err != nil || result.Outcome != spv.OutcomeAccept || !slices.Contains(result.TrustAssumptions, spv.TrustExternalProducerSchedule) {
 		t.Fatalf("schedule boundary: %+v %v", result, err)
 	}
 	entries[0].ProducingAddr = entries[1].ProducingAddr
