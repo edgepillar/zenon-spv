@@ -111,17 +111,70 @@ archives with zero downloads, builds or RPC calls. Target-host install
 execution on Linux and Windows and independent consumer acceptance remain
 open.
 
+## Historical mainnet v1 account-block inclusion
+
+The recorded account block supplied the selected target, its acknowledged
+checkpoint at H74631 and its expected confirming momentum at H74650. The
+subsequent read-only capture contains 25 v1 momentums through H74656.
+Independent byte checks reproduced the 25 header hashes and the account-block
+hash. The one entry at H74650 matched the selected address, height and hash.
+[Recorded inputs and offline regression](../internal/fetch/historical_v1_test.go)
+
+The macOS amd64 CLI from `6f9c259` verified the proof offline under the configured
+H74631 checkpoint, a finite v1-only profile, a pinned context, K=32 and W=6.
+H74656 supplied six successors. The account query exited 0 with
+`CONTENT_INCLUSION` and `SIGNATURE_AUTHENTICITY`. At H74655 the same query exited 2
+with `ReasonInsufficientFinality` and no accepted target. A separate external Go
+module consumer at the same source verified the header-only bundle and then
+called `VerifySegment` with the proof-only bundle. It matched the same target,
+confirming momentum and guarantees, and refused the five-successor case.
+[Exact-source candidate run](https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1)
+
+### Retained-only observer and report consumer
+
+The macOS candidate also ran the retained-only proof through `observe-block`,
+`consume-query-report` and the standalone observer report reader. This replay
+pinned the configuration after selecting a finite producer schedule from the
+public keys and timestamps in the 25 recorded headers. The schedule has
+observational provenance. [Observer input selection](block-observer.md#select-inputs-before-checking)
+
+| Retained replay | Verifier exit | Query consumer exit | Observer result | Outer reader result |
+| --- | ---: | ---: | --- | --- |
+| Selected target with six successors | 0 | 0 | 0, one match | 0, one match |
+| Selected target with five successors | 2 | Skipped | 2, `process_failure` | 2, `process_failure` |
+| Different expected block hash with six successors | 0 | 2 | 2, `target_mismatch` | 2, `process_failure` |
+
+The observer preserved both saved state files' identities and bytes, cleared its
+private staging, and made zero RPC calls during replay.
+
+### Replay from the source-selected mainnet genesis
+
+A separate read-only collection retained 74,630 headers from H2 through
+H74631. The 49,841,862-byte bundle had SHA-256
+`d67c92efdf2bc14b9482a57a2364c8d481e8eb259d1244209c2f6fc6057d4b2a`.
+The offline verifier started from the source-selected mainnet genesis under an
+explicit profile and context pin. Its H74631 hash matched the original account
+fixture. It saved and reopened that checkpoint with K=32, extended it to
+H74656, and repeated the H74650 inclusion check in a fresh retained-only
+query. The saved state file's identity and bytes matched after the query.
+[Source genesis reproduction](source-genesis-ledger-export.md#selected-source-and-operations)
+
+The recorded cases establish scoped header linkage and account inclusion
+relative to their selected trust inputs. Checkpoint authentication, producer
+election, canonicality, consensus finality, and acceptance by a named consumer
+remain separate gates.
+
 ## Scope for review
 
 The operational choice is a read-only native CLI observation against a retained
 testnet segment. The protected inputs are needed to reproduce this exact sample.
 An operator selecting another sample uses their own exact targets, tip and
 context, along with the anchor, profile, schedule and documented trust
-assumptions. This run establishes compatibility with the selected v2 history on
-one local host. Evaluating a v1 sample with this workflow, acquiring fresh peer
-data, authenticating the trust inputs independently and accepting the workflow
-on target hardware require separate evidence. Independent consumer selection
-remains open. Network activation, canonicality, consensus finality and
+assumptions. The earlier cases cover the selected v2 testnet history. The
+mainnet v1 sample above has its own configured-checkpoint and genesis-based
+evidence on macOS. Fresh peer data, independent authentication of the trust
+inputs, and acceptance by a named consumer on target hardware require separate
+evidence. Network activation, canonicality, consensus finality and
 state-value proofs remain unestablished. [Operator procedure](operator-pilot.md)
 
 The frozen `6ecc2310538d511e3b26bea4c658082853266a11` review candidate keeps
