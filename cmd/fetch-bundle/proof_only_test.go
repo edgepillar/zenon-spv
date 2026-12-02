@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/edgepillar/zenon-spv"
 	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/proof"
 	"github.com/edgepillar/zenon-spv/internal/verify"
@@ -232,6 +233,129 @@ func TestProofOnlyBundleFeedsRetainedQueries(t *testing.T) {
 			}
 			for _, r := range state.VerifySegment(bundle.Segments[0], bundle.Commitments).Blocks {
 				check(r)
+			}
+		})
+	}
+}
+
+func TestProofOnlyConfiguredAnchorFeedsPublicVerifier(t *testing.T) {
+	c := loadProofQueryCorpus(t)
+	peer, _ := c.peer(t, false)
+	anchor := c.Chain.Anchor
+	dir := t.TempDir()
+	anchorPath := filepath.Join(dir, "anchor.json")
+	bundlePath := filepath.Join(dir, "proof.json")
+	statePath := filepath.Join(dir, "state.json")
+	config, err := json.Marshal(anchor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(anchorPath, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"--proof-only", "--genesis-config", anchorPath, "--rpc", peer,
+		"--height", "4009", "--count", "8", "--segments", c.Segments[0].RPCAddress + ":1-5", "--out", bundlePath}); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := proof.LoadHeaderBundle(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Headers) != 0 || bundle.ClaimedGenesis != anchor.HeaderHash ||
+		bundle.ClaimedGenesis == c.Chain.Vectors[0].Header.HeaderHash {
+		t.Fatal("proof bundle did not carry the separately selected anchor")
+	}
+	state := c.retainedState(t)
+	if err := state.Save(statePath); err != nil {
+		t.Fatal(err)
+	}
+	selected := spv.GenesisTrustRoot{
+		ChainID: anchor.ChainID, Height: anchor.Height, HeaderHash: anchor.HeaderHash,
+	}
+	fingerprint, err := spv.ContextFingerprint(selected, spv.VerifyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumer, err := spv.LoadTrustedState(statePath, selected, spv.VerifyOptions{ExpectedContext: &fingerprint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := consumer.VerifySegment(raw, 0)
+	if err != nil || result.Outcome != spv.OutcomeAccept || len(result.Items) != 5 {
+		t.Fatalf("public segment verification: %+v %v", result, err)
+	}
+	for i, item := range result.Items {
+		want := c.Segments[0].Vectors[i].Block
+		if !item.HasTarget || item.TargetAddress != want.Address || item.TargetHeight != want.Height ||
+			item.TargetHash != want.BlockHash || !slices.Contains(item.Proven, spv.GuaranteeContentInclusion) {
+			t.Fatalf("unexpected public inclusion at index %d: %+v", i, item)
+		}
+	}
+	bundle.ClaimedGenesis = c.Chain.Vectors[0].Header.HeaderHash
+	observedAnchor, err := json.Marshal(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected, err := consumer.VerifySegment(observedAnchor, 0)
+	if err != nil || rejected.Outcome != spv.OutcomeReject || len(rejected.Proven) != 0 {
+		t.Fatalf("fetched predecessor satisfied the selected anchor binding: %+v %v", rejected, err)
+	}
+}
+
+func TestProofOnlyGenesisConfigRefusalsPreserveOutput(t *testing.T) {
+	c := loadProofQueryCorpus(t)
+	peer, calls := c.peer(t, false)
+	anchor := c.Chain.Anchor
+	wrongChain := anchor
+	wrongChain.ChainID++
+	observed := c.Chain.Vectors[0].Header
+	wrongHash := verify.GenesisTrustRoot{ChainID: anchor.ChainID, Height: observed.Height, HeaderHash: observed.HeaderHash}
+	wrongHash.HeaderHash[0] ^= 1
+	for _, tc := range []struct {
+		name, reason string
+		anchor       verify.GenesisTrustRoot
+		flags        []string
+		fetches      bool
+	}{
+		{"header mode", "--genesis-config requires --proof-only", anchor, nil, false},
+		{"invalid anchor", "could not load --genesis-config", verify.GenesisTrustRoot{}, []string{"--proof-only"}, false},
+		{"repeated", "invalid command syntax", anchor, []string{"--proof-only", "--genesis-config", "another-anchor.json"}, false},
+		{"empty", "invalid command syntax", anchor, []string{"--proof-only", "--genesis-config", ""}, false},
+		{"chain", "chain ID differs", wrongChain, []string{"--proof-only"}, true},
+		{"observed height", "disagrees with --genesis-config", wrongHash, []string{"--proof-only"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			configPath := filepath.Join(dir, "private-anchor.json")
+			out := filepath.Join(dir, "previous-proof.json")
+			config, err := json.Marshal(tc.anchor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prior := []byte("previous candidate")
+			if err := os.WriteFile(configPath, config, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(out, prior, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--rpc", peer, "--height", "4009", "--count", "8",
+				"--commitments", c.Segments[0].RPCAddress, "--out", out, "--genesis-config", configPath}
+			before := calls.Load()
+			if err := run(append(args, tc.flags...)); err == nil || !strings.Contains(err.Error(), tc.reason) ||
+				strings.Contains(err.Error(), configPath) {
+				t.Fatalf("unexpected refusal: %v", err)
+			}
+			if (calls.Load() > before) != tc.fetches {
+				t.Fatal("unexpected RPC activity")
+			}
+			data, err := os.ReadFile(out)
+			if err != nil || !bytes.Equal(data, prior) {
+				t.Fatalf("refusal changed output: %v", err)
 			}
 		})
 	}
