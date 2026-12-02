@@ -10,13 +10,24 @@ native review candidate remains `6ecc231`. [Source and evidence details](typed-q
 The [public Go API and module path](public-go-api.md) shipped in
 [PR #478](https://github.com/edgepillar/zenon-spv/pull/478). The
 `v0.1.0-rc1` Native v1/v2 Read-Only Inclusion Preview is in preparation.
-Review the selected source, three-platform release artifacts and notices
-before tagging or distributing it.
 
-Main [`6f9c259`][runtime-source] passed Linux, macOS and Windows CI, with
-44 verified archives across general and preparation workflows.
+The proposed preview source [`0393229`][preview-source] passed full Linux
+amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
+archives and 21 binaries against that source. The public Go proxy resolved
+the commit as `v0.0.0-20261202085814-03932299701e`, and a separate offline
+macOS ARM64 Go consumer verified fixture inclusion and reopened its
+checkpoint using an independently selected context pin. Independent
+distribution review and preview publication remain open. [Full CI][preview-ci]
+
+The core-only PR run for the pinned Go example completed in 6 minutes
+24 seconds with 64 reported steps on Linux, macOS and Windows.
+[Core-only PR CI][preview-pr-ci]
+
+The earlier source [`6f9c259`][runtime-source] passed with 44 verified archives
+across its general and preparation workflows. [General CI][runtime-ci] ·
+[Preparation CI][preparation-ci]
 The earlier [first-insertion CI][insertion-ci] retains its Linux half-core
-measurement at `f5543e8`. [Main CI][runtime-ci] · [Preparation CI][preparation-ci]
+measurement at `f5543e8`.
 
 | Delivery and gate | Status | Scoped state |
 | --- | --- | --- |
@@ -52,5 +63,8 @@ and [readiness history](typed-query-readiness.md).
 
 [runtime-source]: https://github.com/edgepillar/zenon-spv/commit/6f9c2595492b08b9669c9c658c3c18338899d7b5
 [runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
+[preview-source]: https://github.com/edgepillar/zenon-spv/commit/03932299701eeee373bbedcc319819ce2779e6fb
+[preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46846328349/attempts/1
+[preview-pr-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46845191185/attempts/1
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
