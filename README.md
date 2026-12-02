@@ -431,6 +431,20 @@ terms for those packages.
 
 The separate [complete fixture seed and retained tail comparison](tools/gen-state-root-vectors/README.md#scale-churn-and-complete-fixture-seed-with-retained-tail) adds finite scale/churn experiments with the unchanged NodeTree bulk API. Independent roots, proofs and retained graph records must match sequential pruning; separately preserved local resource samples do not qualify snapshot import, authenticated history or production budgets.
 
+To summarize completed raw-ledger churn reports, use `churn.py series` with
+`--plan-bytes` and `--plan-sha256`. Send the canonical series plan followed by
+its report bytes in order on stdin. The `zenon-r1-ledger-churn-series-plan/v1`
+plan contains `provenance_sha256`, the exact `before` and `after` snapshot
+identities, and `reports`. Each report entry supplies `bytes`, `sha256`,
+`actual_exit` and `output_complete`. The before and after fields use the
+same snapshot identity as an individual churn report.
+
+The summary checks snapshot and momentum continuity across up to 64
+transitions and totals operations by raw key family. A key touched in two
+transitions contributes once to each transition's touched-key count. The
+summary reads report metadata and uses the caller's completion and provenance
+selections. [Raw-ledger inventory and replay](tools/ledger-inventory/README.md)
+
 
 The separate [bulk guard and shared-root checks](tools/gen-state-root-vectors/README.md#bulk-ordering-staged-retry-and-shared-roots) exercise staged retry, empty commits, serial zero/delete accumulation and retained references. Deliberately incomplete bulk inputs produce coherent proofs that fail against independently selected complete fixture roots; this does not authenticate snapshots or enable production state proofs.
 

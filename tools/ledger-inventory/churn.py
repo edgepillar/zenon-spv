@@ -17,7 +17,11 @@ PLAN_FORMAT = "zenon-r1-ledger-churn-plan/v1"
 REPORT_FORMAT = "zenon-r1-ledger-churn/v1"
 PROJECTION_REPORT_FORMAT = "zenon-r1-ledger-churn-projection/v1"
 TRANSPORT_REPORT_FORMAT = "zenon-r1-ledger-churn-transport/v1"
+SERIES_PLAN_FORMAT = "zenon-r1-ledger-churn-series-plan/v1"
+SERIES_REPORT_FORMAT = "zenon-r1-ledger-churn-series/v1"
 PLAN_BYTES = 8 << 10
+SERIES_PLAN_BYTES = 16 << 10
+MAX_SERIES_STEPS = 64
 DEFAULT_PATCH_BYTES = 8 << 20
 HARD_PATCH_BYTES = 64 << 20
 DEFAULT_PATCH_RECORDS = 32768
@@ -335,7 +339,148 @@ def inspect(stream, plan_bytes, plan_sha256, configured_limits=None, *,
     return result
 
 
+def selected_series_frame(stream, size, sha256, maximum, reason):
+    require(type(size) is int and 0 < size <= maximum and digest(sha256), reason + "_pin")
+    reader = inventory.Reader(stream, size)
+    raw = reader.take(size)
+    require(reader.hash.hexdigest() == sha256, reason + "_digest")
+    value = json.loads(raw)
+    require(raw == inventory.encoded(value), reason + "_encoding")
+    return value
+
+
+def check_series_operations(operations, patch_count, reason):
+    exact_fields(operations, set(OPERATIONS))
+    require(all(type(n) is int and 0 <= n <= patch_count for n in operations.values()), reason)
+    require(sum(operations[name] for name in OPERATIONS[:5]) == patch_count
+            and operations["touched_keys"] + operations["repeated_key_operations"] == patch_count, reason)
+
+
+def series_counts(report, patch_count):
+    operations = report["operations"]
+    check_series_operations(operations, patch_count, "series_operations")
+    before, after = report["selection"]["before"], report["selection"]["after"]
+    require(after["records"] - before["records"] == operations["inserted"] - operations["deleted"],
+            "series_record_delta")
+    return operations
+
+
+def series_families(report, operations):
+    families = report["families"]
+    exact_fields(families, set(inventory.FAMILIES))
+    sums = {side: dict.fromkeys(COUNTERS, 0) for side in ("before", "after")}
+    summed_operations = dict.fromkeys(OPERATIONS, 0)
+    for row in families.values():
+        exact_fields(row, {"before", "after", "operations"})
+        for side, total in sums.items():
+            values = row[side]
+            exact_fields(values, set(COUNTERS))
+            for key, count in values.items():
+                require(type(count) is int and 0 <= count <= report["selection"][side]["bytes"],
+                        "series_family_counts")
+                total[key] += count
+        edits = row["operations"]
+        exact_fields(edits, set(OPERATIONS))
+        require(all(type(n) is int and 0 <= n <= operations[key] for key, n in edits.items()),
+                "series_family_operations")
+        check_series_operations(edits, sum(edits[key] for key in OPERATIONS[:5]), "series_family_operations")
+        require(row["after"]["records"] - row["before"]["records"] == edits["inserted"] - edits["deleted"],
+                "series_family_record_delta")
+        for key, count in edits.items():
+            summed_operations[key] += count
+    for side, total in sums.items():
+        selected = report["selection"][side]
+        recorded = report[side + "_totals"]
+        exact_fields(recorded, set(COUNTERS))
+        require(all(type(n) is int for n in recorded.values()) and recorded == total
+                and selected["records"] == total["records"] and selected["bytes"] == total["put_wire_bytes"],
+                "series_family_totals")
+    require(summed_operations == operations, "series_family_totals")
+    return families
+
+
+def inspect_series(stream, plan_bytes, plan_sha256):
+    """Bind ordered completed report frames and sum their per-transition counts."""
+    plan = selected_series_frame(stream, plan_bytes, plan_sha256, SERIES_PLAN_BYTES, "series_plan")
+    exact_fields(plan, {"format", "provenance_sha256", "before", "after", "reports"})
+    require(plan["format"] == SERIES_PLAN_FORMAT and digest(plan["provenance_sha256"]), "series_plan")
+    before, after = plan["before"], plan["after"]
+    for endpoint in (before, after):
+        snapshot(endpoint, plan["provenance_sha256"], inventory.HARD_LIMITS)
+    receipts = plan["reports"]
+    require(type(receipts) is list and 1 <= len(receipts) <= MAX_SERIES_STEPS and
+            after["momentum"]["height"] - before["momentum"]["height"] == len(receipts), "series_range")
+    for receipt in receipts:
+        exact_fields(receipt, {"bytes", "sha256", "actual_exit", "output_complete"})
+        require(type(receipt["actual_exit"]) is int and receipt["actual_exit"] == 0
+                and receipt["output_complete"] is True, "series_completion")
+        require(type(receipt["bytes"]) is int and 0 < receipt["bytes"] <= inventory.REPORT_BYTES
+                and digest(receipt["sha256"]), "series_report_pin")
+
+    success = {
+        REPORT_FORMAT: {"SELECTED_PATCH_REPLAY_MATCHED"},
+        PROJECTION_REPORT_FORMAT: {"SELECTED_PATCH_REPLAY_AND_CANDIDATE_PROJECTION_MATCHED"},
+        TRANSPORT_REPORT_FORMAT: {"SELECTED_PATCH_REPLAY_AND_TRANSPORT_MATCHED",
+                                  "SELECTED_PATCH_REPLAY_TRANSPORT_AND_PROJECTION_MATCHED"},
+    }
+    current = before
+    totals = dict.fromkeys(OPERATIONS, 0)
+    family_totals = {}
+    for receipt in receipts:
+        report = selected_series_frame(stream, receipt["bytes"], receipt["sha256"],
+                                       inventory.REPORT_BYTES, "series_report")
+        require(type(report) is dict and type(report.get("format")) is str
+                and type(report.get("status")) is str
+                and report["status"] in success.get(report["format"], ())
+                and report.get("end_of_stream_observed") is True and report.get("scope") == scope(),
+                "series_report_scope")
+        selected = report["selection"]
+        exact_fields(selected, {"format", "record_space", "provenance_sha256", "before", "after", "patch"})
+        require(selected["format"] == PLAN_FORMAT and selected["record_space"] == "effective-raw-ledger",
+                "series_report_selection")
+        following = selected["after"]
+        for endpoint in (selected["before"], following):
+            snapshot(endpoint, selected["provenance_sha256"], inventory.HARD_LIMITS)
+        require(selected["before"] == current
+                and following["momentum"]["height"] == current["momentum"]["height"] + 1
+                and following["momentum"]["hash"] != current["momentum"]["hash"], "series_continuity")
+        patch = selected["patch"]
+        exact_fields(patch, STREAM_FIELDS)
+        require(type(patch["bytes"]) is int and 0 <= patch["bytes"] <= HARD_PATCH_BYTES
+                and type(patch["records"]) is int and 0 <= patch["records"] <= HARD_PATCH_RECORDS
+                and patch["records"] <= patch["bytes"] // 2 and digest(patch["sha256"]), "series_report_patch")
+        operations = series_counts(report, patch["records"])
+        for name, row in series_families(report, operations).items():
+            previous = family_totals.get(name)
+            if previous is None:
+                family_totals[name] = {"before": row["before"], "after": row["after"],
+                                       "operations": row["operations"]}
+                continue
+            require(previous["after"] == row["before"], "series_family_continuity")
+            previous["after"] = row["after"]
+            for key, count in row["operations"].items():
+                previous["operations"][key] += count
+        for name, count in operations.items():
+            totals[name] += count
+        current = following
+    require(current == after, "series_end")
+    require(not inventory.Reader(stream, 0).raw_read(1), "series_trailing_input")
+    return {"format": SERIES_REPORT_FORMAT, "status": "SELECTED_CHURN_SERIES_MATCHED",
+            "plan": {"bytes": plan_bytes, "sha256": plan_sha256}, "provenance_sha256": plan["provenance_sha256"],
+            "before": before, "after": after, "steps": len(receipts), "operations": totals, "families": family_totals,
+            "metadata_bytes_read": plan_bytes + sum(row["bytes"] for row in receipts),
+            "ledger_payload_bytes_read": 0, "operations_are_per_transition_totals": True,
+            "source_executions_rechecked": False, "scope": scope()}
+
+
 def main(argv=None, stream=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "series":
+        parser = inventory.Parser(description="Read a pinned series plan followed by completed churn reports on stdin.")
+        parser.add_argument("--plan-bytes", required=True, type=inventory.decimal)
+        parser.add_argument("--plan-sha256", required=True)
+        args = parser.parse_args(argv[1:])
+        return inspect_series(sys.stdin.buffer if stream is None else stream, args.plan_bytes, args.plan_sha256)
     parser = inventory.Parser(description=__doc__)
     parser.add_argument("--plan-bytes", required=True, type=inventory.decimal)
     parser.add_argument("--plan-sha256", required=True)
@@ -359,12 +504,13 @@ def main(argv=None, stream=None):
 
 if __name__ == "__main__":
     code = 0
+    failure_format = SERIES_REPORT_FORMAT if sys.argv[1:2] == ["series"] else REPORT_FORMAT
     try:
         report = main()
     except inventory.Refused as error:
-        code, report = 1, {"format": REPORT_FORMAT, "status": "UNKNOWN", "reason": str(error), "scope": scope()}
-    except (OSError, TypeError, ValueError, OverflowError, RecursionError):
-        code, report = 1, {"format": REPORT_FORMAT, "status": "UNKNOWN", "reason": "input_refused", "scope": scope()}
+        code, report = 1, {"format": failure_format, "status": "UNKNOWN", "reason": str(error), "scope": scope()}
+    except (OSError, TypeError, ValueError, KeyError, OverflowError, RecursionError):
+        code, report = 1, {"format": failure_format, "status": "UNKNOWN", "reason": "input_refused", "scope": scope()}
     raw = inventory.encoded(report)
     try:
         require(sys.stdout.buffer.write(raw) == len(raw), "output_write")
