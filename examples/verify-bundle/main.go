@@ -34,10 +34,12 @@ func main() {
 }
 
 func verifyFixture(headerBytes, proofBytes, profileBytes []byte) (spv.Result, error) {
-	// The consumer selects the anchor and expected result independently of
-	// the received bundles. These constants describe the checked-in fixture.
+	// The consumer selects the anchor, settings pin, and expected result
+	// independently of the received evidence. The settings pin covers the
+	// reviewed profile rules and default native policy for this fixture.
 	const (
 		anchorHash     = "a3666be365c3c14efa2adc6631c73a0321e31517f380847a0d4c54f01989abaa"
+		contextPin     = "90d42c47a87028887d1f1269b5abdeaa4665619194bb2f5f44ca91a6acb7372b"
 		accountAddress = "004f57405c0cc25ae5d2feef6a26e4e0ae26d535"
 		accountHash    = "b00b23462221ce7442d7c7191465cbe23910b3b77d0a6a309263cc3f0fd6b970"
 		momentumHash   = "9fc77fb1627188e9953df2a34845cdada8cd13f11ef22c448c3abb0cded76b8f"
@@ -46,8 +48,15 @@ func verifyFixture(headerBytes, proofBytes, profileBytes []byte) (spv.Result, er
 	if _, err := hex.Decode(anchor.HeaderHash[:], []byte(anchorHash)); err != nil {
 		return spv.Result{}, err
 	}
+	var expectedContext [32]byte
+	if _, err := hex.Decode(expectedContext[:], []byte(contextPin)); err != nil {
+		return spv.Result{}, err
+	}
 
-	initial, err := spv.NewVerifiedState(anchor, spv.VerifyOptions{ProtocolProfileJSON: profileBytes})
+	initial, err := spv.NewVerifiedState(anchor, spv.VerifyOptions{
+		ProtocolProfileJSON: profileBytes,
+		ExpectedContext:     &expectedContext,
+	})
 	if err != nil {
 		return spv.Result{}, err
 	}
