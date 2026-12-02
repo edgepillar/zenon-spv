@@ -243,6 +243,87 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(checked.returncode, 0, checked.stderr)
         self.assertEqual(json.loads(checked.stdout)["status"], "SELECTED_TRANSPORT_MATCHED")
 
+    def test_plan_multiple_ranges_with_one_manifest_and_a_short_final_chunk(self):
+        raw = b"abcdefghijklmnop"
+        manifest = json_bytes(oracle_manifest(raw))
+        reader = ObservedReader(manifest, short=2)
+        plan = tool.plan_ranges(reader, len(manifest), sha(manifest), selected(raw), [(0, 1), (2, 2), (5, 1)])
+        self.assertEqual(plan["format"], "zenon-r1-transport-range-plan/v1")
+        self.assertEqual(plan["status"], "SELECTED_RANGES_PLANNED")
+        self.assertEqual(plan["manifest"], {"bytes": len(manifest), "sha256": sha(manifest)})
+        self.assertEqual(plan["selection"], selected(raw))
+        self.assertEqual(plan["ranges"], [
+            {"first_chunk": 0, "chunk_count": 1, "offset": 0, "bytes": 3},
+            {"first_chunk": 2, "chunk_count": 2, "offset": 6, "bytes": 6},
+            {"first_chunk": 5, "chunk_count": 1, "offset": 15, "bytes": 1},
+        ])
+        self.assertEqual(plan["selected_bytes"], 10)
+        self.assertEqual((reader.position, reader.requests[-1]), (len(manifest), 1))
+        self.assertTrue(plan["manifest_eof_observed"])
+        self.assertFalse(plan["whole_stream_digest_verified"])
+        self.assertTrue(all(value is False for value in plan["scope"].values()))
+
+    def test_plan_multiple_ranges_refuses_invalid_selection_and_trailing_input(self):
+        raw = b"abcdefgh"
+        manifest = json_bytes(oracle_manifest(raw))
+        invalid = ([], [(True, 1)], [(0, False)], [(0, 0)], [(0,)],
+                   [(1, 2), (2, 1)], [(2, 1), (0, 1)], [(1023, 2)])
+        for ranges in invalid:
+            with self.subTest(ranges=ranges), self.assertRaisesRegex(tool.Refused, "range_selection"):
+                tool.plan_ranges(NeverRead(), len(manifest), sha(manifest), selected(raw), ranges)
+        for ranges, digest, reason, count in (
+                ([(0, 1), (3, 1)], sha(manifest), "range_selection", len(manifest)),
+                ([(0, 1), (2, 1)], "00" * 32, "manifest_digest", len(manifest)),
+                ([(0, 1), (2, 1)], sha(manifest), "trailing_input", len(manifest) + 1)):
+            with self.subTest(reason=reason):
+                reader = ObservedReader(manifest + raw)
+                with self.assertRaisesRegex(tool.Refused, reason):
+                    tool.plan_ranges(reader, len(manifest), digest, selected(raw), ranges)
+                self.assertEqual(reader.position, count)
+
+    def test_plan_multiple_ranges_accepts_alternating_chunks_at_the_hard_limit(self):
+        raw = b"x" * 4096
+        manifest = json_bytes(oracle_manifest(raw, 1))
+        ranges = ",".join(str(index) + ":1" for index in range(0, 4096, 2))
+        args = ["plan-ranges"] + self.arguments(raw)[1:] + [
+            "--manifest-bytes", str(len(manifest)), "--manifest-sha256", sha(manifest),
+            "--max-chunks", "4096", "--ranges", ranges,
+        ]
+        output = io.BytesIO()
+        self.assertEqual(tool.main(args, ObservedReader(manifest), output, io.StringIO()), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["selected_bytes"], 2048)
+        self.assertEqual(report["ranges"], [
+            {"first_chunk": index, "chunk_count": 1, "offset": index, "bytes": 1}
+            for index in range(0, 4096, 2)
+        ])
+        self.assertLessEqual(len(output.getvalue()), 512 << 10)
+
+    def test_actual_multi_range_cli_and_separate_verification(self):
+        raw = b"abcdefghijklmnop"
+        manifest = json_bytes(oracle_manifest(raw))
+        base = self.arguments(raw)[1:] + ["--manifest-bytes", str(len(manifest)), "--manifest-sha256", sha(manifest)]
+        command = [sys.executable, "-I", "-B", str(HERE / "transport.py")]
+        run = subprocess.run(command + ["plan-ranges"] + base + ["--ranges", "1:1,4:2"],
+                             input=manifest, capture_output=True, timeout=10)
+        self.assertEqual((run.returncode, run.stderr), (0, b""))
+        plan = json.loads(run.stdout)
+        self.assertEqual(plan["selected_bytes"], 7)
+        for row in plan["ranges"]:
+            start, size = row["offset"], row["bytes"]
+            matched = tool.check_range(ObservedReader(manifest + raw[start:start+size]), len(manifest),
+                                       sha(manifest), selected(raw), row["first_chunk"], row["chunk_count"],
+                                       verify_payload=True)
+            self.assertEqual(matched["status"], "SELECTED_RANGE_MATCHED")
+            self.assertFalse(matched["whole_stream_digest_verified"])
+        self.assertEqual(self.check(raw)["status"], "SELECTED_TRANSPORT_MATCHED")
+        for arguments in ([], ["--ranges", "01:1"], ["--ranges", "0:1,0:1"],
+                          ["--ranges", "0:1,"], ["--ranges", "0:1", "--chunk-count", "1"]):
+            with self.subTest(arguments=arguments):
+                out = io.BytesIO()
+                self.assertEqual(tool.main(["plan-ranges"] + base + arguments, NeverRead(), out, io.StringIO()), 64)
+                self.assertEqual(json.loads(out.getvalue())["status"], "UNKNOWN")
+
     def test_first_chunk_bytes_are_hashed_once_in_describe_and_verify(self):
         original_sha256 = hashlib.sha256
         updates = []
