@@ -19,6 +19,26 @@ macOS ARM64 Go consumer verified fixture inclusion and reopened its
 checkpoint using an independently selected context pin. Independent
 distribution review and preview publication remain open. [Full CI][preview-ci]
 
+A later source rehearsal used the public Go pseudo-version
+[`v0.0.0-20261203070229-93239fc5df01`][current-preview-module].
+The checksum database validated the module and all 910 archive entries
+matched the exact Git source. The public archive example on macOS ARM64
+verified 74,630 recorded mainnet v1 headers and saved the historical H74631
+checkpoint. A separate Go consumer reopened it and verified the selected
+H74650 account inclusion. The five-successor and wrong-context controls
+refused. [Historical selection](native-archived-cli-replay.md#replay-from-the-source-selected-mainnet-genesis)
+
+For the recorded v2 testnet case, the public Go API and the CI macOS amd64
+CLI separately advanced the H12 checkpoint by 6,132 headers. Both
+serialized the same H6144 checkpoint as the archived reference. Each
+reopened the other's output and matched all five preselected account blocks.
+The Go API refused the original proof envelope's predecessor label. A
+separate copy bound that envelope to the configured genesis and retained the
+original proof values. The CLI consumer refused the wrong fifth target.
+The replays were offline and retain the recorded producer schedule's
+observational provenance. [Historical testnet selection](native-archived-cli-replay.md#candidate-and-input-selection)
+[Exact-source CI][current-preview-ci]
+
 The follow-up runtime `b2c4cc7` passed full Linux,
 macOS and Windows CI with 40 verified archives and 21 binaries. An offline
 Linux amd64 guest ran the exact `zenon-spv`, `observe-block` and
@@ -192,3 +212,5 @@ and [readiness history](typed-query-readiness.md).
 [archived-insertchain]: https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/protocol/chain_bridge.go#L151
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
+[current-preview-module]: https://sum.golang.org/lookup/github.com/edgepillar/zenon-spv@v0.0.0-20261203070229-93239fc5df01
+[current-preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47054713825/attempts/1
