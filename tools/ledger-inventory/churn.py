@@ -15,6 +15,8 @@ import inventory
 
 PLAN_FORMAT = "zenon-r1-ledger-churn-plan/v1"
 REPORT_FORMAT = "zenon-r1-ledger-churn/v1"
+ROLLBACK_PLAN_FORMAT = "zenon-r1-ledger-rollback-plan/v1"
+ROLLBACK_REPORT_FORMAT = "zenon-r1-ledger-rollback/v1"
 PROJECTION_REPORT_FORMAT = "zenon-r1-ledger-churn-projection/v1"
 TRANSPORT_REPORT_FORMAT = "zenon-r1-ledger-churn-transport/v1"
 SERIES_PLAN_FORMAT = "zenon-r1-ledger-churn-series-plan/v1"
@@ -56,7 +58,7 @@ def snapshot(row, provenance, caps):
             and digest(momentum["hash"]), "momentum_identity")
 
 
-def read_plan(stream, size, sha256, caps, max_patch_bytes, max_patch_records):
+def read_plan(stream, size, sha256, caps, max_patch_bytes, max_patch_records, *, rollback=False):
     require(type(size) is int and 0 < size <= PLAN_BYTES and digest(sha256), "plan_pin")
     reader = inventory.Reader(stream, size)
     raw = reader.take(size)
@@ -64,12 +66,14 @@ def read_plan(stream, size, sha256, caps, max_patch_bytes, max_patch_records):
     plan = json.loads(raw)
     require(raw == inventory.encoded(plan), "plan_encoding")
     exact_fields(plan, {"format", "record_space", "provenance_sha256", "before", "patch", "after"})
-    require(plan["format"] == PLAN_FORMAT and plan["record_space"] == "effective-raw-ledger"
+    plan_format = ROLLBACK_PLAN_FORMAT if rollback else PLAN_FORMAT
+    require(plan["format"] == plan_format and plan["record_space"] == "effective-raw-ledger"
             and digest(plan["provenance_sha256"]), "plan_identity")
     for name in ("before", "after"):
         snapshot(plan[name], plan["provenance_sha256"], caps)
     before, after = (plan[name]["momentum"] for name in ("before", "after"))
-    require(after["height"] == before["height"] + 1 and after["hash"] != before["hash"],
+    step = -1 if rollback else 1
+    require(after["height"] == before["height"] + step and after["hash"] != before["hash"],
             "selected_momentum_pair")
     patch = plan["patch"]
     exact_fields(patch, STREAM_FIELDS)
@@ -280,7 +284,7 @@ def projection_options(profile, root, max_leaves):
 def inspect(stream, plan_bytes, plan_sha256, configured_limits=None, *,
             max_patch_bytes=DEFAULT_PATCH_BYTES, max_patch_records=DEFAULT_PATCH_RECORDS,
             projection_profile=None, expect_candidate_root=None, max_projected_leaves=None,
-            after_manifest_bytes=None, after_manifest_sha256=None):
+            after_manifest_bytes=None, after_manifest_sha256=None, rollback=False):
     caps = inventory.limits(configured_limits)
     require(type(max_patch_bytes) is int and 0 < max_patch_bytes <= HARD_PATCH_BYTES
             and type(max_patch_records) is int and 0 < max_patch_records <= HARD_PATCH_RECORDS, "patch_limits")
@@ -290,7 +294,7 @@ def inspect(stream, plan_bytes, plan_sha256, configured_limits=None, *,
         require(type(after_manifest_bytes) is int and digest(after_manifest_sha256), "after_manifest_options")
         transport = load_source("churn_transport", "ledger-transport/transport.py")
         require(0 < after_manifest_bytes <= transport.MANIFEST_BYTES, "after_manifest_options")
-    plan = read_plan(stream, plan_bytes, plan_sha256, caps, max_patch_bytes, max_patch_records)
+    plan = read_plan(stream, plan_bytes, plan_sha256, caps, max_patch_bytes, max_patch_records, rollback=rollback)
     projector = None
     if options is not None:
         projection, root, limit = options
@@ -336,6 +340,8 @@ def inspect(stream, plan_bytes, plan_sha256, configured_limits=None, *,
         status = ("SELECTED_PATCH_REPLAY_AND_TRANSPORT_MATCHED" if projected is None
                   else "SELECTED_PATCH_REPLAY_TRANSPORT_AND_PROJECTION_MATCHED")
         result.update(format=TRANSPORT_REPORT_FORMAT, status=status, after_transport=checked_transport)
+    if rollback:
+        result.update(format=ROLLBACK_REPORT_FORMAT, status="SELECTED_ROLLBACK_REPLAY_MATCHED")
     return result
 
 
@@ -488,7 +494,9 @@ def main(argv=None, stream=None):
         parser.add_argument("--plan-sha256", required=True)
         args = parser.parse_args(argv[1:])
         return inspect_series(sys.stdin.buffer if stream is None else stream, args.plan_bytes, args.plan_sha256)
-    parser = inventory.Parser(description=__doc__)
+    rollback = bool(argv and argv[0] == "rollback")
+    description = "Replay a selected rollback patch into the pinned lower snapshot digest." if rollback else __doc__
+    parser = inventory.Parser(description=description)
     parser.add_argument("--plan-bytes", required=True, type=inventory.decimal)
     parser.add_argument("--plan-sha256", required=True)
     parser.add_argument("--max-patch-bytes", type=inventory.decimal, default=DEFAULT_PATCH_BYTES)
@@ -500,18 +508,20 @@ def main(argv=None, stream=None):
     parser.add_argument("--after-manifest-sha256")
     for key, default in inventory.DEFAULT_LIMITS.items():
         parser.add_argument("--max-" + key.replace("_", "-"), type=inventory.decimal, default=default)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv[1:] if rollback else argv)
     caps = {key: getattr(args, "max_" + key) for key in inventory.DEFAULT_LIMITS}
     return inspect(sys.stdin.buffer if stream is None else stream, args.plan_bytes, args.plan_sha256, caps,
                    max_patch_bytes=args.max_patch_bytes, max_patch_records=args.max_patch_records,
                    projection_profile=args.projection_profile, expect_candidate_root=args.expect_candidate_root,
                    max_projected_leaves=args.max_projected_leaves,
-                   after_manifest_bytes=args.after_manifest_bytes, after_manifest_sha256=args.after_manifest_sha256)
+                   after_manifest_bytes=args.after_manifest_bytes, after_manifest_sha256=args.after_manifest_sha256,
+                   rollback=rollback)
 
 
 if __name__ == "__main__":
     code = 0
-    failure_format = SERIES_REPORT_FORMAT if sys.argv[1:2] == ["series"] else REPORT_FORMAT
+    mode = sys.argv[1] if len(sys.argv) > 1 else None
+    failure_format = {"series": SERIES_REPORT_FORMAT, "rollback": ROLLBACK_REPORT_FORMAT}.get(mode, REPORT_FORMAT)
     try:
         report = main()
     except inventory.Refused as error:

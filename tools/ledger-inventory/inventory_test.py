@@ -641,6 +641,13 @@ def replay_case(before, operations, after):
     return plan, patch, old
 
 
+def rollback_case(higher, operations, lower):
+    plan, patch, initial = replay_case(higher, operations, lower)
+    plan["format"] = CHURN.ROLLBACK_PLAN_FORMAT
+    plan["before"]["momentum"], plan["after"]["momentum"] = plan["after"]["momentum"], plan["before"]["momentum"]
+    return plan, patch, initial
+
+
 def projection_replay_case():
     def meta(marker, height):
         return b"\x0a\x22\x0a\x20" + bytes([marker]) * 32 + b"\x10" + varint(height)
@@ -686,6 +693,72 @@ class LedgerChurnTests(unittest.TestCase):
         raw = INV.encoded(plan)
         return CHURN.inspect(reader(raw + manifest + patch + before), len(raw),
                              hashlib.sha256(raw).hexdigest(), **options)
+
+    def test_rollback_restores_the_selected_lower_snapshot(self):
+        plan, patch, initial = rollback_case([(b"a", b"new"), (b"z", b"extra")],
+                                             [(b"z", None), (b"a", b"old"), (b"b", b"")],
+                                             [(b"a", b"old"), (b"b", b"")])
+        report = self.check(plan, patch, initial, rollback=True, reader=ShortReads)
+        self.assertEqual(report["format"], "zenon-r1-ledger-rollback/v1")
+        self.assertEqual(report["status"], "SELECTED_ROLLBACK_REPLAY_MATCHED")
+        self.assertEqual(report["selection"], plan)
+        self.assertEqual(report["operations"], dict.fromkeys(CHURN.OPERATIONS, 0) |
+                         {"inserted": 1, "changed": 1, "deleted": 1, "touched_keys": 3})
+        self.assertEqual(report["derived_snapshot_bytes_written"], 0)
+        self.assertFalse(report["scope"]["momentum_parent_link_authenticated"])
+        self.assertFalse(report["scope"]["complete_ordered_patch_authenticated"])
+
+    def test_rollback_plan_and_replay_direction_must_be_explicit(self):
+        plan, patch, initial = rollback_case([(b"a", b"new")], [(b"a", b"old")], [(b"a", b"old")])
+        forward = {**plan, "format": CHURN.PLAN_FORMAT, "before": plan["after"], "after": plan["before"]}
+        wrong_direction = {**plan, "before": plan["after"], "after": plan["before"]}
+        for selected, rollback, reason in (
+                (plan, False, "plan_identity"), (forward, True, "plan_identity"),
+                (wrong_direction, True, "selected_momentum_pair"),
+                ({**plan, "after": {**plan["after"], "momentum": {"height": 99, "hash": "ab" * 32}}},
+                 True, "selected_momentum_pair"),
+                ({**plan, "after": {**plan["after"], "momentum": {"height": 100, "hash": "cd" * 32}}},
+                 True, "selected_momentum_pair")):
+            with self.subTest(selected=selected, rollback=rollback):
+                raw = INV.encoded(selected)
+                stream = CountedReads(raw + patch + initial)
+                with self.assertRaisesRegex(CHURN.inventory.Refused, reason):
+                    CHURN.inspect(stream, len(raw), hashlib.sha256(raw).hexdigest(), rollback=rollback)
+                self.assertEqual(stream.tell(), len(raw))
+
+    def test_rollback_cli_refuses_bad_pins_without_partial_counts(self):
+        plan, patch, initial = rollback_case([(b"a", b"new")], [(b"a", b"old")], [(b"a", b"old")])
+        for frame, reason in ((None, None), ("patch", "patch_digest"), ("before", "before_digest"), ("after", "after_digest")):
+            with self.subTest(frame=frame):
+                selected = plan if frame is None else {**plan, frame: {**plan[frame], "sha256": "00" * 32}}
+                raw = INV.encoded(selected)
+                result = subprocess.run([sys.executable, "-I", "-B", str(HERE / "churn.py"), "rollback",
+                                         "--plan-bytes", str(len(raw)), "--plan-sha256", hashlib.sha256(raw).hexdigest()],
+                                        input=raw + patch + initial, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, int(frame is not None), result.stderr)
+                self.assertEqual(result.stderr, b"")
+                report = json.loads(result.stdout)
+                self.assertEqual(report["format"], CHURN.ROLLBACK_REPORT_FORMAT)
+                if reason is None:
+                    self.assertEqual(report["status"], "SELECTED_ROLLBACK_REPLAY_MATCHED")
+                else:
+                    self.assertEqual(report["status"], "UNKNOWN")
+                    self.assertEqual(report["reason"], reason)
+                    self.assertNotIn("families", report)
+
+    def test_rollback_can_check_lower_transport_and_candidate_projection(self):
+        (lower_metadata, _, higher), root, _ = projection_replay_case()
+        lower = [lower_metadata[0], *higher[1:]]
+        plan, patch, initial = rollback_case(higher, lower[:1], lower)
+        manifest = INV.encoded(target_manifest(plan, dump(lower), 4096))
+        report = self.check(plan, patch, initial, rollback=True, manifest=manifest,
+                            after_manifest_bytes=len(manifest), after_manifest_sha256=hashlib.sha256(manifest).hexdigest(),
+                            projection_profile="zenon-l1-balance-storage-sha3/v1", expect_candidate_root=root)
+        self.assertEqual(report["format"], CHURN.ROLLBACK_REPORT_FORMAT)
+        self.assertEqual(report["status"], "SELECTED_ROLLBACK_REPLAY_MATCHED")
+        self.assertEqual(report["candidate_projection"]["computed_root"], root)
+        self.assertEqual(report["after_transport"]["selection"]["height"], 100)
+        self.assertEqual(report["after_snapshot_bytes_read"], 0)
 
     def test_replays_ordered_puts_deletes_empty_values_and_repeated_keys(self):
         account = b"\x03" + b"A" * 20
@@ -1069,6 +1142,14 @@ class LedgerChurnSeriesTests(unittest.TestCase):
     def inspect(self, plan, body):
         raw = INV.encoded(plan)
         return CHURN.inspect_series(ShortReads(raw + body), len(raw), hashlib.sha256(raw).hexdigest())
+
+    def test_rollback_report_cannot_be_used_in_a_forward_series(self):
+        selection, patch, initial = rollback_case([(b"a", b"new")], [(b"a", b"old")], [(b"a", b"old")])
+        raw = INV.encoded(selection)
+        rollback = CHURN.inspect(io.BytesIO(raw + patch + initial), len(raw), hashlib.sha256(raw).hexdigest(), rollback=True)
+        plan, body = self.frames([rollback, self.reports[1]])
+        with self.assertRaisesRegex(CHURN.inventory.Refused, "series_report_scope"):
+            self.inspect(plan, body)
 
     def test_contiguous_completed_reports_are_summed_without_ledger_payload(self):
         plan, body = self.frames()
