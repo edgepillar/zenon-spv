@@ -47,7 +47,7 @@ measurement at `f5543e8`.
 | D1–D2 / G1 | **CLOSED (Scoped)** | The experiment checked the configured H2 anchor and v3 range H3–H127 under finite closed-ledger producer slots. Intended-network agreement remains open. |
 | D3 and native D5 / G2 | **CLOSED (Scoped)** | The selected owned read succeeded at H126. Three present rows matched one header root and all 17 stored gateway fields matched. The archived macOS candidate reproduced the result offline. |
 | D4 | **OPEN** | The `e5cefd7` attempt stopped at RPC startup before vault setup and deposit. The first positive vault read requires a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. [Read-only storage consumer](owned-l2-storage-read.md) |
-| N2 / G3 | **OPEN** | The full-identifier reorg and reopen comparison and the first-insertion listener measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Node recovery review](node-recovery-review.md) |
+| N2 / G3 | **OPEN** | The archived native chain bridge rejected an equal-length branch, accepted a longer branch and reopened at its full momentum identifier. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. |
 | D6 / G6 | **OPEN** | Independent review and authenticated distribution remain open for each proposed release scope. |
@@ -101,9 +101,21 @@ expected frontiers on disk before initialization could reconcile them.
 At H2, the removed momentum entries, patch pairs and root versions were
 absent. After restoration, the H4 image again matched the 101 effective
 records, all four patch pairs and all four selected roots. The source seed
-retained its byte digest. Qualification of a competing signed branch from
-this seed, original node snapshot import, power-loss durability and
-representative-data measurement remain open.
+retained its byte digest.
+
+The [native chain bridge][archived-insertchain] was also tested offline with
+the [two recorded signed openings](typed-query-evidence-2026-11-27.md#original-node-replay-of-the-recorded-openings).
+From the primary H2, `InsertChain` refused the alternate H2 alone under its
+length rule. The primary ledger, cache and state tree matched their expected
+state after the refusal. Given the linked alternate H2 and H3, `InsertChain`
+accepted the longer branch. A fresh process reopened at the alternate H3
+with 99 effective ledger records, three patch pairs and matching roots
+and frontiers. The primary H2, H3 and H4 hashes were absent from the ledger.
+The native bridge checked the archived signatures and the selected
+producer slots during the switch.
+
+Live-network fork choice, original node snapshot import, power-loss
+durability and representative-data measurement remain open.
 
 Use [`churn.py rollback`](../tools/ledger-inventory/README.md#verify-a-selected-rollback-patch)
 with a lower snapshot manifest and candidate projection to prepare a rollback
@@ -141,5 +153,6 @@ and [readiness history](typed-query-readiness.md).
 [round-trip-export-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47008767369/attempts/1
 [archived-prebuild-node]: https://github.com/digitalSloth/go-zenon/commit/2835c436b197fece5c76adf4ba8dc1decca2e3ea
 [archived-rollback-order]: https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/protocol/chain_bridge.go#L26
+[archived-insertchain]: https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/protocol/chain_bridge.go#L151
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
