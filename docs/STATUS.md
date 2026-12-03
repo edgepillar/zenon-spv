@@ -47,7 +47,7 @@ measurement at `f5543e8`.
 | D1–D2 / G1 | **CLOSED (Scoped)** | The experiment checked the configured H2 anchor and v3 range H3–H127 under finite closed-ledger producer slots. Intended-network agreement remains open. |
 | D3 and native D5 / G2 | **CLOSED (Scoped)** | The selected owned read succeeded at H126. Three present rows matched one header root and all 17 stored gateway fields matched. The archived macOS candidate reproduced the result offline. |
 | D4 | **OPEN** | The `e5cefd7` attempt stopped at RPC startup before vault setup and deposit. The first positive vault read requires a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. [Read-only storage consumer](owned-l2-storage-read.md) |
-| N2 / G3 | **OPEN** | The archived native chain bridge rejected an equal-length branch, accepted a longer branch and reopened at its full momentum identifier. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
+| N2 / G3 | **OPEN** | The archived node switched branches, recovered from process interruptions, refused mismatched stored components and rebuilt them from the selected ledger. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. |
 | D6 / G6 | **OPEN** | Independent review and authenticated distribution remain open for each proposed release scope. |
@@ -132,6 +132,23 @@ effective ledger records and three patch pairs. The locally derived
 proof after replay and reopening. An independent reader matched the proof
 bytes to the archived witness and reconstructed the root in the alternate
 H3 header. Both interruption controls ran offline on macOS arm64.
+
+Two further process interruption controls bracketed the alternate H3 ledger
+write. The node advances the cache and state tree before writing the ledger.
+Before that write, the persisted ledger was at alternate H2 and the derived
+stores were at alternate H3. A fresh `Chain.Init` returned them to the full
+H2 identifier. The native bridge then applied archived H3. After the ledger
+write, all three stores reopened at the full H3 identifier. Both routes
+reproduced the archived absence proof.
+
+A separate check paired the verified alternate H3 ledger with the primary H3
+cache, then with the primary H3 state tree. The headers shared a StateRoot
+and height but had distinct momentum hashes. `Chain.Init` refused both pairs
+and left the state tree unready. These checks used independent APFS clones.
+Rebuilding both stores in fresh directories from a copy of the selected
+ledger restored its exact H3 identifier and archived absence proof.
+A subsequent reopen confirmed the result. The original component copies
+retained their byte digests.
 
 Live-network fork choice, original node snapshot import, power-loss
 durability and representative-data measurement remain open.
