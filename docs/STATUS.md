@@ -48,7 +48,7 @@ measurement at `f5543e8`.
 | D3 and native D5 / G2 | **CLOSED (Scoped)** | The selected owned read succeeded at H126. Three present rows matched one header root and all 17 stored gateway fields matched. The archived macOS candidate reproduced the result offline. |
 | D4 | **OPEN** | The `e5cefd7` attempt stopped at RPC startup before vault setup and deposit. The first positive vault read requires a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. [Read-only storage consumer](owned-l2-storage-read.md) |
 | N2 / G3 | **OPEN** | The full-identifier reorg and reopen comparison and the first-insertion listener measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Node recovery review](node-recovery-review.md) |
-| N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native state-tree prebuild and chain initialization. Recovery from an original node snapshot and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
+| N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. |
 | D6 / G6 | **OPEN** | Independent review and authenticated distribution remain open for each proposed release scope. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
@@ -90,8 +90,20 @@ projected roots, including the commitments in the archived H3 and H4 headers.
 Both `Chain.Init` runs reported the state tree ready, and each process closed
 its managers. The frozen ledger files retained their byte digests.
 
-Original node snapshot import, sequential native rollback and reopen,
-power-loss durability, and representative-data qualification remain open.
+A separate rehearsal ran the [node's rollback and restoration call order][archived-rollback-order]
+against a disposable reconstruction of the same H4 ledger. It rolled back
+from H4 to H3 and H2, reopened H2, restored H3 and H4 using the archived signed
+momentums, and reopened H4. Each of the seven phases used a fresh process and
+closed the managers. The ledger, cache and state tree agreed on the full
+momentum identifier at every height. The cache and tree also matched the
+expected frontiers on disk before initialization could reconcile them.
+
+At H2, the removed momentum entries, patch pairs and root versions were
+absent. After restoration, the H4 image again matched the 101 effective
+records, all four patch pairs and all four selected roots. The source seed
+retained its byte digest. Qualification of a competing signed branch from
+this seed, original node snapshot import, power-loss durability and
+representative-data measurement remain open.
 
 Use [`churn.py rollback`](../tools/ledger-inventory/README.md#verify-a-selected-rollback-patch)
 with a lower snapshot manifest and candidate projection to prepare a rollback
@@ -128,5 +140,6 @@ and [readiness history](typed-query-readiness.md).
 [linux-replay-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46880436126/attempts/1
 [round-trip-export-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47008767369/attempts/1
 [archived-prebuild-node]: https://github.com/digitalSloth/go-zenon/commit/2835c436b197fece5c76adf4ba8dc1decca2e3ea
+[archived-rollback-order]: https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/protocol/chain_bridge.go#L26
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
