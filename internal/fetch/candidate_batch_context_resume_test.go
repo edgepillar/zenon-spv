@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -38,12 +39,30 @@ func contextResumeClient(t *testing.T, rows []json.RawMessage, selected Candidat
 		switch call.Method {
 		case "ledger.getMomentumsByHeight":
 			var start, count uint64
-			if len(call.Params) != 2 || json.Unmarshal(call.Params[0], &start) != nil || json.Unmarshal(call.Params[1], &count) != nil || start < 12 || count == 0 || count > 3 || start-12+count > 3 {
+			if len(call.Params) != 2 || json.Unmarshal(call.Params[0], &start) != nil || json.Unmarshal(call.Params[1], &count) != nil {
+				t.Fatal("unexpected successor range")
+			}
+			if mode == "full-width-identity" {
+				if start != selected.Height || count != 1 {
+					t.Fatal("unexpected full-width identity query")
+				}
+				result = map[string]any{"list": []any{map[string]any{
+					"height": start, "chainIdentifier": selected.ChainID, "hash": selected.HeaderHash,
+				}}, "count": 1}
+				break
+			}
+			if start < 12 || start > 14 || count == 0 || count > 3 || start-12+count > 3 {
 				t.Fatal("unexpected successor range")
 			}
 			members := rows[start-12 : start-12+count]
 			if mode == "short" {
 				members = members[:len(members)-1]
+			}
+			if mode == "ambiguous-query-hash" && start == selected.Height && count == 1 {
+				claimed := hashHex(selected.HeaderHash)
+				members = []json.RawMessage{json.RawMessage(fmt.Sprintf(
+					`{"height":%d,"chainIdentifier":%d,"hash":%q,"hash":%q}`,
+					selected.Height, selected.ChainID, claimed, claimed))}
 			}
 			result = map[string]any{"list": members, "count": len(members)}
 		case "ledger.getProof":
@@ -102,8 +121,11 @@ func TestCandidateBatchContextResumeRanges(t *testing.T) {
 			if i < 3 {
 				want = append([]string{"ledger.getMomentumsByHeight"}, want...)
 			}
+			if point.Height >= selected.Height {
+				want = append([]string{"ledger.getMomentumsByHeight"}, want...)
+			}
 			if !reflect.DeepEqual(*methods, want) {
-				t.Fatal("header traffic was not reduced", *methods)
+				t.Fatal("unexpected successor or proof-identity traffic", *methods)
 			}
 			for n, raw := range doc.Momentums {
 				var a, b bytes.Buffer
@@ -176,18 +198,18 @@ func TestCandidateBatchContextResumeProofOnlyUint64(t *testing.T) {
 		if selected.Validate() == nil {
 			t.Fatal("legacy complete-range bound changed")
 		}
-		client, methods := contextResumeClient(t, rows, selected, "")
+		client, methods := contextResumeClient(t, rows, selected, "full-width-identity")
 		raw, err := client.FetchCandidateBatchContextBundleAfter(context.Background(), selected, CandidateBatchContextResume{height, selected.TipHash}, true)
 		var doc map[string]json.RawMessage
 		if err != nil || json.Unmarshal(raw, &doc) != nil || string(doc["momentums"]) != "[]" || len(doc) != 4 ||
-			!reflect.DeepEqual(*methods, []string{"ledger.getProof", "ledger.getProof", "ledger.getProof", "embedded.settlement.getBatch"}) {
+			!reflect.DeepEqual(*methods, []string{"ledger.getMomentumsByHeight", "ledger.getProof", "ledger.getProof", "ledger.getProof", "embedded.settlement.getBatch"}) {
 			t.Fatal("proof-only collection overflowed or inferred header authority", err)
 		}
 	}
 }
 
 func TestCandidateBatchContextResumeCompletion(t *testing.T) {
-	for _, name := range []string{"broken-link", "wrong-query", "wrong-tip", "short", "last-error", "oversize", "canceled-before", "canceled-after-proof"} {
+	for _, name := range []string{"broken-link", "wrong-query", "wrong-tip", "short", "wrong-retained-query", "ambiguous-query-hash", "last-error", "oversize", "canceled-before", "canceled-after-proof"} {
 		t.Run(name, func(t *testing.T) {
 			rows, selected := collectionFixture(t)
 			row, err := DecodeCandidateV3Momentum(rows[0])
@@ -204,6 +226,9 @@ func TestCandidateBatchContextResumeCompletion(t *testing.T) {
 				selected.TipHash = chain.Hash{8}
 			case "short":
 				// Keep the requested two-header suffix for the short response.
+			case "wrong-retained-query":
+				selected.HeaderHash = chain.Hash{8}
+				after = CandidateBatchContextResume{selected.TipHeight, selected.TipHash}
 			default:
 				after = CandidateBatchContextResume{selected.TipHeight, selected.TipHash}
 			}
@@ -217,15 +242,21 @@ func TestCandidateBatchContextResumeCompletion(t *testing.T) {
 				original := client.HTTP.Transport
 				client.HTTP.Transport = diagnosticTransport(func(req *http.Request) (*http.Response, error) {
 					response, err := original.RoundTrip(req)
-					cancel()
+					if len(*methods) == 2 {
+						cancel()
+					}
 					return response, err
 				})
 			}
 			if raw, err := client.FetchCandidateBatchContextBundleAfter(ctx, selected, after, false); err == nil || raw != nil {
 				t.Fatal("failed continuation returned partial document")
 			}
-			if name == "canceled-before" && len(*methods) != 0 || name == "canceled-after-proof" && len(*methods) != 1 {
+			if name == "canceled-before" && len(*methods) != 0 || name == "canceled-after-proof" && len(*methods) != 2 {
 				t.Fatal("cancellation made additional requests")
+			}
+			if (name == "wrong-retained-query" || name == "ambiguous-query-hash") &&
+				!reflect.DeepEqual(*methods, []string{"ledger.getMomentumsByHeight"}) {
+				t.Fatal("unbound retained query fetched proofs", *methods)
 			}
 		})
 	}

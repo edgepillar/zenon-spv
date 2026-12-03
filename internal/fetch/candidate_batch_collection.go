@@ -126,10 +126,10 @@ func (c *Client) FetchCandidateBatchContextBundle(ctx context.Context, selected 
 }
 
 // FetchCandidateBatchContextBundleAfter collects only the immediate successors
-// of an explicit local continuation point, followed by the same three witnesses
-// and optional gateway DTO. At the selected tip it requests no headers and emits
-// momentums:[]; no checkpoint file is read or trusted by collection. The original
-// anchor stays selected, and any header identity not fetched remains unverified.
+// of an explicit local continuation point for the provider document. When the
+// proof's height is already in the checkpoint, the collector separately checks
+// the peer's height and hash before requesting witnesses. At the selected tip
+// it still emits momentums:[]; no checkpoint file is read or trusted here.
 func (c *Client) FetchCandidateBatchContextBundleAfter(ctx context.Context, selected CandidateBatchCollectionSelection, after CandidateBatchContextResume, compareGateway bool) ([]byte, error) {
 	return c.fetchCandidateBatchBundle(ctx, selected, compareGateway, true, &after)
 }
@@ -163,6 +163,7 @@ func (c *Client) fetchCandidateBatchBundle(ctx context.Context, selected Candida
 		height, previous = after.Height, after.Hash
 	}
 	count := selected.TipHeight - height
+	budget := &rpcResponseBudget{remaining: MaxCandidateV3RangeBytes}
 	rows := make([]json.RawMessage, 0)
 	if count > 0 {
 		start := height + 1 // count > 0 proves height < tip, including at uint64's limit.
@@ -178,8 +179,15 @@ func (c *Client) fetchCandidateBatchBundle(ctx context.Context, selected Candida
 				}
 				previous = h.HeaderHash
 				return row.wire, nil
-			}, &rpcResponseBudget{remaining: MaxCandidateV3RangeBytes})
+			}, budget)
 		if err != nil {
+			return nil, err
+		}
+	}
+	if selected.Height <= height {
+		// The node's proof RPC selects by height. A saved checkpoint can
+		// describe a different branch from the peer at the same height.
+		if err := c.checkCandidateBatchProofHeader(ctx, selected, budget); err != nil {
 			return nil, err
 		}
 	}
@@ -230,6 +238,33 @@ func (c *Client) fetchCandidateBatchBundle(ctx context.Context, selected Candida
 		return nil, err
 	}
 	return encodeCandidateBatchBundle(rows, witness, witnesses, gateway)
+}
+
+func (c *Client) checkCandidateBatchProofHeader(ctx context.Context, selected CandidateBatchCollectionSelection, budget *rpcResponseBudget) error {
+	_, err := fetchHeightRange(ctx, c, "ledger.getMomentumsByHeight", selected.Height, 1,
+		func(height, size uint64) []any { return []any{height, size} },
+		func(target *json.RawMessage) any { return target },
+		func(row json.RawMessage, _ uint64) (struct{}, error) {
+			var height, chainID, hash json.RawMessage
+			if len(row) > MaxCandidateV3MomentumJSONBytes || !utf8.Valid(row) {
+				return struct{}{}, ErrCandidateV3Momentum
+			}
+			if err := decodeRPCObject(row, map[string]*json.RawMessage{
+				"height": &height, "chainIdentifier": &chainID, "hash": &hash,
+			}); err != nil {
+				return struct{}{}, err
+			}
+			var gotHeight, gotChainID uint64
+			gotHash, err := decodeCandidateRPCHash(hash)
+			if err != nil || json.Unmarshal(height, &gotHeight) != nil || json.Unmarshal(chainID, &gotChainID) != nil {
+				return struct{}{}, ErrCandidateV3Momentum
+			}
+			if gotHeight != selected.Height || gotChainID != selected.ChainID || gotHash != selected.HeaderHash {
+				return struct{}{}, ErrQueryMismatch
+			}
+			return struct{}{}, nil
+		}, budget)
+	return err
 }
 
 func encodeCandidateBatchBundle(rows []json.RawMessage, witness json.RawMessage, witnesses *collectedBatchContextWitnesses, gateway json.RawMessage) ([]byte, error) {

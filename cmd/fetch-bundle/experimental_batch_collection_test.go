@@ -105,7 +105,12 @@ func collectionCLIClient(t *testing.T, rows []json.RawMessage, mode string, meth
 			var result any
 			switch call.Method {
 			case "ledger.getMomentumsByHeight":
-				result = map[string]any{"list": rows, "count": 3}
+				var start, count uint64
+				if len(call.Params) != 2 || json.Unmarshal(call.Params[0], &start) != nil || json.Unmarshal(call.Params[1], &count) != nil ||
+					start < 12 || start > 14 || count == 0 || count > 3 || start-12+count > uint64(len(rows)) {
+					t.Fatal("unexpected selected header range")
+				}
+				result = map[string]any{"list": rows[start-12 : start-12+count], "count": count}
 			case "ledger.getProof":
 				result = map[string]any{"root": strings.Repeat("0", 64), "value": nil, "proof": make([]byte, 99)}
 			default:
