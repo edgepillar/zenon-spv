@@ -68,6 +68,12 @@ must already exist. Protect its provenance and storage, including trust
 in evicted ancestry. Matching the settings pin and revalidating the
 retained window cannot authenticate the file's history.
 
+Use `state.ContextFingerprint()` to read the settings fingerprint from an
+initialized, extended, or reopened state. Compare it with the independently
+selected pin when handing a state to another consumer. This method returns
+`ok == false` for the zero state. Authentication of the checkpoint and its
+evicted history remains the caller's responsibility.
+
 ## Run the example offline
 
 ```bash

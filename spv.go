@@ -246,6 +246,17 @@ func (s VerifiedState) Save(path string) error {
 	return s.state.Save(path)
 }
 
+// ContextFingerprint returns the settings fingerprint of this verified state.
+// The zero state has no fingerprint. Compare the result with an independently
+// selected settings pin when passing the state to a consumer.
+func (s VerifiedState) ContextFingerprint() ([32]byte, bool) {
+	context, err := s.state.VerificationContext()
+	if err != nil || context.Fingerprint == nil {
+		return [32]byte{}, false
+	}
+	return *context.Fingerprint, true
+}
+
 // Tip returns the newest retained height and hash, when present.
 func (s VerifiedState) Tip() (height uint64, hash [32]byte, ok bool) {
 	h, ok := s.state.Tip()

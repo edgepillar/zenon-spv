@@ -208,6 +208,9 @@ func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {
 		t.Fatalf("v2 profile refusal: %+v %v", r, err)
 	}
 	var zero spv.VerifiedState
+	if got, ok := zero.ContextFingerprint(); ok || got != [32]byte{} {
+		t.Fatalf("zero state fingerprint: %x %v", got, ok)
+	}
 	if r, _, err := zero.Extend(nil); err != nil || r.Outcome != spv.OutcomeRefused {
 		t.Fatalf("zero state result: %+v %v", r, err)
 	}
@@ -227,6 +230,13 @@ func checkPublicContextParity(t *testing.T, anchor spv.GenesisTrustRoot, opts sp
 	pin, err := spv.ContextFingerprint(anchor, opts)
 	if err != nil || pin != [32]byte(*context.Fingerprint) {
 		t.Fatalf("public fingerprint %x differs from native fingerprint %x: %v", pin, *context.Fingerprint, err)
+	}
+	state, err := spv.NewVerifiedState(anchor, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := state.ContextFingerprint(); !ok || got != pin {
+		t.Fatalf("initial state fingerprint: %x %v; want %x", got, ok, pin)
 	}
 	return pin
 }
@@ -302,6 +312,12 @@ func TestPublicResumeRequiresContextAndExistingState(t *testing.T) {
 	resumed, err := spv.LoadTrustedState(path, anchor, opts)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got, ok := state.ContextFingerprint(); !ok || got != pin {
+		t.Fatalf("extended state fingerprint: %x %v; want %x", got, ok, pin)
+	}
+	if got, ok := resumed.ContextFingerprint(); !ok || got != pin {
+		t.Fatalf("resumed state fingerprint: %x %v; want %x", got, ok, pin)
 	}
 	result, err := resumed.VerifyCommitment(wire(t, proofs), 0)
 	if err != nil || result.Outcome != spv.OutcomeAccept || !slices.Contains(result.TrustAssumptions, spv.TrustPersistedState) {
