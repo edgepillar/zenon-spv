@@ -29,6 +29,24 @@ type experimentalV3Transport func(*http.Request) (*http.Response, error)
 
 func (f experimentalV3Transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func experimentalV3ProofHeaderReply(t *testing.T, params []json.RawMessage, header chain.Header) *http.Response {
+	t.Helper()
+	var height, count uint64
+	if len(params) != 2 || json.Unmarshal(params[0], &height) != nil || json.Unmarshal(params[1], &count) != nil ||
+		height != header.Height || count != 1 {
+		t.Fatal("unexpected proof header identity request")
+	}
+	wire, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "result": map[string]any{"count": 1, "list": []map[string]any{
+			{"height": header.Height, "chainIdentifier": header.ChainIdentifier, "hash": header.HeaderHash},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(wire))}
+}
+
 func TestExperimentalV3RecordedChain69H3ProofBoundary(t *testing.T) {
 	const chainID, height = 69, 3
 	digest := func(text string) chain.Hash {
@@ -111,9 +129,15 @@ IM0e
 				Method string            `json:"method"`
 				Params []json.RawMessage `json:"params"`
 			}
+			if json.NewDecoder(req.Body).Decode(&call) != nil {
+				t.Fatal("invalid collector request")
+			}
+			if call.Method == "ledger.getMomentumsByHeight" {
+				return experimentalV3ProofHeaderReply(t, call.Params, header.Header), nil
+			}
 			var selectedHeight uint64
 			var key []byte
-			if json.NewDecoder(req.Body).Decode(&call) != nil || call.Method != "ledger.getProof" ||
+			if call.Method != "ledger.getProof" ||
 				calls >= len(witnesses) || len(call.Params) != 2 ||
 				json.Unmarshal(call.Params[0], &selectedHeight) != nil || selectedHeight != height ||
 				json.Unmarshal(call.Params[1], &key) != nil || hex.EncodeToString(key) != witnesses[calls].key {
@@ -483,9 +507,15 @@ AAAAAAAAAAAAAAAAAAAAAEA=
 				Method string            `json:"method"`
 				Params []json.RawMessage `json:"params"`
 			}
+			if json.NewDecoder(req.Body).Decode(&call) != nil {
+				t.Fatal("invalid collector request")
+			}
+			if call.Method == "ledger.getMomentumsByHeight" {
+				return experimentalV3ProofHeaderReply(t, call.Params, target.Header), nil
+			}
 			var gotHeight uint64
 			var gotKey []byte
-			if err := json.NewDecoder(req.Body).Decode(&call); err != nil || call.Method != "ledger.getProof" ||
+			if call.Method != "ledger.getProof" ||
 				calls >= len(keys) || len(call.Params) != 2 ||
 				json.Unmarshal(call.Params[0], &gotHeight) != nil || gotHeight != height ||
 				json.Unmarshal(call.Params[1], &gotKey) != nil || hex.EncodeToString(gotKey) != keys[calls] {
@@ -519,7 +549,7 @@ AAAAAAAAAAAAAAAAAAAAAEA=
 		}
 		if err != nil || *calls != len(members) || json.Unmarshal(raw, &bundle) != nil ||
 			bundle.Momentums == nil || len(bundle.Momentums) != 0 || len(bundle.Witnesses) != len(members) {
-			t.Fatalf("expected exactly three historical witnesses without header reads: %v", err)
+			t.Fatalf("expected three historical witnesses and no emitted headers: %v", err)
 		}
 
 		inputs := make([]proof.CandidateSMTProofInput, len(members))

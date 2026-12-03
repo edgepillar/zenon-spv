@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,13 +26,11 @@ func TestExperimentalContextCollectionResumeCLI(t *testing.T) {
 	var methods []string
 	code := runExperimentalCollectionMode(context.Background(), args, &output, &diagnostics, collectionCLIClient(t, rows, "", &methods), true)
 	var doc map[string]json.RawMessage
-	if code != 0 || diagnostics.Len() != 0 || json.Unmarshal(output.Bytes(), &doc) != nil || string(doc["momentums"]) != "[]" || len(methods) != 3 {
+	if code != 0 || diagnostics.Len() != 0 || json.Unmarshal(output.Bytes(), &doc) != nil || string(doc["momentums"]) != "[]" {
 		t.Fatal("explicit proof-only collection incomplete")
 	}
-	for _, method := range methods {
-		if method != "ledger.getProof" {
-			t.Fatal("proof-only continuation fetched original headers")
-		}
+	if !slices.Equal(methods, []string{"ledger.getMomentumsByHeight", "ledger.getProof", "ledger.getProof", "ledger.getProof"}) {
+		t.Fatal("resumed collection omitted the proof header check or fetched original history")
 	}
 	output.Reset()
 	diagnostics.Reset()

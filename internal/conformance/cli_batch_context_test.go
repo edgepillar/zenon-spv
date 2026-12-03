@@ -241,8 +241,12 @@ func TestCompiledCLIExperimentalBatchContextWorkflow(t *testing.T) {
 	proofCollect := append(append([]string(nil), collect...), "--after-height", "90", "--after-hash", hex.EncodeToString(unit.Request.TipHash[:]))
 	headerReads.Store(0)
 	proofReads.Store(0)
+	selectedStart.Store(89)
+	selectedCount.Store(1)
 	proofCapture := runQueryCLI(t, binaries["fetch-bundle"], proofCollect...)
-	if proofCapture.code != 0 || len(proofCapture.stderr) != 0 || headerReads.Load() != 0 || proofReads.Load() != 3 || len(proofCapture.stdout) >= len(acquired.stdout) {
+	selectedStart.Store(87)
+	selectedCount.Store(4)
+	if proofCapture.code != 0 || len(proofCapture.stderr) != 0 || headerReads.Load() != 1 || proofReads.Load() != 3 || len(proofCapture.stdout) >= len(acquired.stdout) {
 		t.Fatal("shipped collector did not omit the already retained header prefix")
 	}
 	proofOnly := filepath.Join(dir, "proof-only.json")
@@ -368,10 +372,14 @@ func TestCompiledCLIExperimentalBatchContextWorkflow(t *testing.T) {
 			proofReads.Store(0)
 			headerReads.Store(0)
 			failedProof.Store(i)
+			selectedStart.Store(89)
+			selectedCount.Store(1)
 			value := runQueryCLI(t, binaries["fetch-bundle"], proofCollect...)
 			failedProof.Store(0)
-			if value.code != 1 || len(value.stdout) != 0 || headerReads.Load() != 0 || proofReads.Load() != i {
-				t.Fatal("late resumed collection failure emitted partial bundle or fetched headers")
+			selectedStart.Store(87)
+			selectedCount.Store(4)
+			if value.code != 1 || len(value.stdout) != 0 || headerReads.Load() != 1 || proofReads.Load() != i {
+				t.Fatal("late resumed collection failed to bind the proof read or emitted a partial bundle")
 			}
 		})
 	}

@@ -58,6 +58,21 @@ an emulated Nehalem CPU without AVX. The pinned Ubuntu compiler's
 from both compilers. The archived binaries retain their original digests.
 The Linux libc requirement is a separate compatibility limit.
 
+The [3 December maintainer response][zeno-phase-2] describes a future
+`smt-v2` format shared by the node and executor, with a different proof
+encoding and verification procedure. The [current devnet source list][zeno-sources]
+still selects the recorded-format node. Existing proof results apply to their
+pinned format and profile. The maintainer's chain-69 profile starts v3 at H3
+after v1 at H1–H2 and uses the three genesis pillars.
+
+The experimental BatchEntry collector checks the peer's selected height, chain
+and hash before height-keyed proof reads. A resumed query whose proof height
+is already in the checkpoint uses one separate identity lookup and emits
+only successor headers. The owned verifier still selects the trusted
+checkpoint, context and StateRoot. A pruned or pre-activation reply fails the
+collection. A full-core readiness observation remains separate from the
+historical half-core CI measurements and from an authorized devnet trial.
+
 The core-only PR run for the pinned Go example completed in 6 minutes
 24 seconds with 64 reported steps on Linux, macOS and Windows.
 [Core-only PR CI][preview-pr-ci]
@@ -221,3 +236,5 @@ and [readiness history](typed-query-readiness.md).
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
 [current-preview-module]: https://sum.golang.org/lookup/github.com/edgepillar/zenon-spv@v0.0.0-20261203070229-93239fc5df01
 [current-preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47054713825/attempts/1
+[zeno-phase-2]: https://github.com/Zeno-L2/zeno-devnet/issues/1#issuecomment-7375610921
+[zeno-sources]: https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/sources.txt
