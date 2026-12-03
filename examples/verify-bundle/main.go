@@ -67,6 +67,9 @@ func verifyFixture(headerBytes, proofBytes, profileBytes []byte) (spv.Result, er
 	if extension.Outcome != spv.OutcomeAccept {
 		return spv.Result{}, fmt.Errorf("headers: %s %s", extension.Outcome, extension.Reason)
 	}
+	if actual, ok := state.ContextFingerprint(); !ok || actual != expectedContext {
+		return spv.Result{}, errors.New("verified state context differs from the independently selected settings")
+	}
 
 	result, err := state.VerifyCommitment(proofBytes, 0)
 	if err != nil {
