@@ -290,6 +290,31 @@ func queryCLIEnvironment() []string {
 	return env
 }
 
+func queryCLIBuildEnvironment(goos, goarch string) []string {
+	env := append(queryCLIEnvironment(), "GOTOOLCHAIN=local", "GOWORK=off", "GOPROXY=off", "GOSUMDB=off", "GOFLAGS=", "GOENV=off")
+	if goos != "linux" || goarch != "amd64" || os.Getenv(candidateExportEnvironment) == "" {
+		return env
+	}
+
+	// A compiler can default to a newer CPU than the Go target. Pin both
+	// instruction-set targets before building the executables we export.
+	env = slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		switch name {
+		case "GOAMD64", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS":
+			return true
+		}
+		return false
+	})
+	return append(env,
+		"GOAMD64=v1",
+		"CGO_CFLAGS=-O2 -g -march=x86-64",
+		"CGO_CPPFLAGS=",
+		"CGO_CXXFLAGS=-O2 -g -march=x86-64",
+		"CGO_LDFLAGS=-O2 -g",
+	)
+}
+
 // Fixtures that deliberately change an input or policy must select it once;
 // appending another flag would exercise usage refusal instead of the intended
 // missing-input, context-drift or persistence boundary.
@@ -344,7 +369,7 @@ func buildQueryCLIs(t *testing.T, names ...string) map[string]string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(names))*time.Minute)
 	cmd := exec.CommandContext(ctx, goTool, queryCLIBuildArguments(binDir, names)...)
 	cmd.Dir = "../.."
-	cmd.Env = append(queryCLIEnvironment(), "GOTOOLCHAIN=local", "GOWORK=off", "GOPROXY=off", "GOSUMDB=off", "GOFLAGS=", "GOENV=off")
+	cmd.Env = queryCLIBuildEnvironment(runtime.GOOS, runtime.GOARCH)
 	output, err := cmd.CombinedOutput()
 	cancel()
 	if err != nil {

@@ -51,6 +51,13 @@ memory. The 5.37-second run included boot and both cases.
 [Source][linux-replay-source] · [Exact-source CI][linux-replay-ci] ·
 [Historical fixture scope](native-archived-cli-replay.md)
 
+The Linux amd64 preview binaries from `93239fc` exited with SIGILL on
+an emulated Nehalem CPU without AVX. The pinned Ubuntu compiler's
+`x86-64-v3` default affected cgo even though the Go build used
+`GOAMD64=v1`. Exported Linux amd64 candidates now request the baseline
+from both compilers. The archived binaries retain their original digests.
+The Linux libc requirement is a separate compatibility limit.
+
 The core-only PR run for the pinned Go example completed in 6 minutes
 24 seconds with 64 reported steps on Linux, macOS and Windows.
 [Core-only PR CI][preview-pr-ci]
