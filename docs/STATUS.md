@@ -48,7 +48,7 @@ measurement at `f5543e8`.
 | D3 and native D5 / G2 | **CLOSED (Scoped)** | The selected owned read succeeded at H126. Three present rows matched one header root and all 17 stored gateway fields matched. The archived macOS candidate reproduced the result offline. |
 | D4 | **OPEN** | The `e5cefd7` attempt stopped at RPC startup before vault setup and deposit. The first positive vault read requires a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. [Read-only storage consumer](owned-l2-storage-read.md) |
 | N2 / G3 | **OPEN** | The full-identifier reorg and reopen comparison and the first-insertion listener measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Node recovery review](node-recovery-review.md) |
-| N1 and S1 / G4 | **OPEN** | Transport integrity, typed-root comparison and node import require separate evidence. An isolated raw-ledger round trip passed on two retained fixtures. R1 still needs an authorized representative capture. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
+| N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native state-tree prebuild and chain initialization. Recovery from an original node snapshot and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. |
 | D6 / G6 | **OPEN** | Independent review and authenticated distribution remain open for each proposed release scope. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
@@ -72,9 +72,26 @@ as H3 even though both fixtures had the same projected root.
 In a separate interruption control, the reconstruction exited after syncing
 its first 32 H3 records. The destination was still absent. A fresh attempt at
 the same destination reproduced all 99 records and a subsequent attempt
-refused to overwrite the completed image. Reopening the images exercised the
-raw-ledger exporter only. Node startup against a restored image, crash
-durability under power loss, and representative-data qualification remain open.
+refused to overwrite the completed image. This interruption control exercised
+the raw-ledger exporter.
+
+A subsequent rehearsal reconstructed four forward and inverse patch pairs
+from the archived chain-69 opening. The H1 write set matched the configured
+genesis changes hash. The archived H2–H4 headers passed hash and signature
+checks. An independent read-only LevelDB export reproduced the 101 H4 records
+and refused a mismatched frontier and a damaged journal.
+
+The [pinned node revision][archived-prebuild-node] reopened the reconstructed
+H4 image and checked all four physical patch pairs and historical views.
+In three separate processes, offline state-tree prebuild, `Chain.Init` from
+the prebuilt tree, and `Chain.Init` from an empty tree reached the same H4
+momentum identifier. All four rebuilt roots matched the independently
+projected roots, including the commitments in the archived H3 and H4 headers.
+Both `Chain.Init` runs reported the state tree ready, and each process closed
+its managers. The frozen ledger files retained their byte digests.
+
+Original node snapshot import, sequential native rollback and reopen,
+power-loss durability, and representative-data qualification remain open.
 
 Use [`churn.py rollback`](../tools/ledger-inventory/README.md#verify-a-selected-rollback-patch)
 with a lower snapshot manifest and candidate projection to prepare a rollback
@@ -110,5 +127,6 @@ and [readiness history](typed-query-readiness.md).
 [linux-replay-source]: https://github.com/edgepillar/zenon-spv/commit/b2c4cc7db29e72008dbb1d6216fb39c77c11589a
 [linux-replay-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46880436126/attempts/1
 [round-trip-export-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47008767369/attempts/1
+[archived-prebuild-node]: https://github.com/digitalSloth/go-zenon/commit/2835c436b197fece5c76adf4ba8dc1decca2e3ea
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
