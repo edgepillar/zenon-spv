@@ -46,9 +46,9 @@ measurement at `f5543e8`.
 | D0 / G0 | **CLOSED (Scoped)** | One chain-69, domain 1, batch 0 attempt was selected and bound to its runner, contract and component sources. Its one-run authorization was consumed. |
 | D1–D2 / G1 | **CLOSED (Scoped)** | The experiment checked the configured H2 anchor and v3 range H3–H127 under finite closed-ledger producer slots. Intended-network agreement remains open. |
 | D3 and native D5 / G2 | **CLOSED (Scoped)** | The selected owned read succeeded at H126. Three present rows matched one header root and all 17 stored gateway fields matched. The archived macOS candidate reproduced the result offline. |
-| D4 | **OPEN** | The latest attempt stopped at RPC startup before vault setup and deposit. The first positive vault read requires a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. [Read-only storage consumer](owned-l2-storage-read.md) |
+| D4 | **OPEN** | The `e5cefd7` attempt stopped at RPC startup before vault setup and deposit. The first positive vault read requires a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. [Read-only storage consumer](owned-l2-storage-read.md) |
 | N2 / G3 | **OPEN** | The full-identifier reorg and reopen comparison and the first-insertion listener measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Node recovery review](node-recovery-review.md) |
-| N1 and S1 / G4 | **OPEN** | Keep the snapshot transport and typed-root checks separate. R1 still needs an authorized representative capture. [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
+| N1 and S1 / G4 | **OPEN** | Transport integrity, typed-root comparison and node import require separate evidence. An isolated raw-ledger round trip passed on two retained fixtures. R1 still needs an authorized representative capture. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. |
 | D6 / G6 | **OPEN** | Independent review and authenticated distribution remain open for each proposed release scope. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
@@ -57,6 +57,24 @@ measurement at `f5543e8`.
 | --- | --- |
 | Zeno read-only | Hosted trace work is paused during native preview preparation. The positive vault proof remains open. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
 | Native v1/v2 | The native CLI replay matched five preselected v2 testnet targets. A separate retained-only workflow matched one historical mainnet v1 account block under its selected checkpoint. Choose the next target, trust inputs and named consumer independently. [v2 replay](native-archived-cli-replay.md) · [v1 replay](native-archived-cli-replay.md#historical-mainnet-v1-account-block-inclusion) · [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
+
+## Retained snapshot recovery
+
+The [R1 recovery handoff](state-root-r1-intake.md) describes disjoint range
+repair, recount from retained fragments, and comparison with a selected header.
+A separate offline rehearsal rebuilt two fresh LevelDB images from retained
+chain-69 raw ledger streams. The
+[packaged exporter at `87f86e6`][round-trip-export-ci] reopened the closed
+images and reproduced all 99 H3 records and 101 H4 records byte for byte.
+The reconstruction refused a truncated H3 stream and refused H4 data selected
+as H3 even though both fixtures had the same projected root.
+
+In a separate interruption control, the reconstruction exited after syncing
+its first 32 H3 records. The destination was still absent. A fresh attempt at
+the same destination reproduced all 99 records and a subsequent attempt
+refused to overwrite the completed image. Reopening the images exercised the
+raw-ledger exporter only. Node startup against a restored image, crash
+durability under power loss, and representative-data qualification remain open.
 
 ## Retained reference-gas renewal attempts
 
@@ -68,6 +86,7 @@ measurement at `f5543e8`.
 | [46471168172](https://github.com/edgepillar/zenon-spv/actions/runs/46471168172/attempts/1), `55d850c` | `UNKNOWN` at `fixture-deposit` after the deployment receipt check reported `deployment_receipt_identity`. |
 | [46518035321](https://github.com/edgepillar/zenon-spv/actions/runs/46518035321/attempts/1), `c405dc7` | `REFUSED` at `owned_rpc_readiness_deadline`. The RPC frontier was H2 and the pillar frontier was H6 in the post-deadline observations. The owned runtime was observed closed. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
 | [46538285329](https://github.com/edgepillar/zenon-spv/actions/runs/46538285329/attempts/1), `f5543e8` | `REFUSED` at `owned_rpc_readiness_deadline` before vault setup and deposit. The RPC frontier remained H2 and the sampled pillar was at H6. The post-stop RPC inspection reported exit code 137. [Startup and shutdown evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
+| [46761211601](https://github.com/edgepillar/zenon-spv/actions/runs/46761211601/attempts/1), `e5cefd7` | `REFUSED` at `owned_rpc_readiness_deadline`. The last recorded RPC candidate was H2. The transaction fixture commands did not start and the run did not verify a positive vault balance. |
 
 Earlier source cohorts and attempts retain their
 [15 November evidence records](typed-query-evidence-2026-11-15.md)
@@ -80,5 +99,6 @@ and [readiness history](typed-query-readiness.md).
 [preview-pr-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46845191185/attempts/1
 [linux-replay-source]: https://github.com/edgepillar/zenon-spv/commit/b2c4cc7db29e72008dbb1d6216fb39c77c11589a
 [linux-replay-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46880436126/attempts/1
+[round-trip-export-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47008767369/attempts/1
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
