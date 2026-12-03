@@ -197,6 +197,30 @@ with a static reason and no partial counts. The selected adjacent pair and
 digest match remain separate from authenticated parent linkage, complete
 patch provenance, representative measurements and accepted state roots.
 
+### Verify a selected rollback patch
+
+Use `churn.py rollback` to check a captured rollback against two independently
+selected snapshots. Set the plan format to `zenon-r1-ledger-rollback-plan/v1`.
+Select the higher snapshot in `before`, the adjacent lower snapshot in `after`,
+and the ordered rollback body in `patch`. The momentum hashes must differ.
+Stream the plan, rollback body and higher snapshot in that order.
+
+```bash
+set -o pipefail
+cat "$R1_ROLLBACK_PLAN_OBJECT" "$R1_ROLLBACK_PATCH_OBJECT" "$R1_HIGH_SNAPSHOT_OBJECT" |
+  python3 -I -B tools/ledger-inventory/churn.py rollback \
+    --plan-bytes "$R1_ROLLBACK_PLAN_BYTES" --plan-sha256 "$R1_ROLLBACK_PLAN_SHA256"
+```
+
+Exit 0 reports `SELECTED_ROLLBACK_REPLAY_MATCHED` in format
+`zenon-r1-ledger-rollback/v1`. The optional manifest and projection flags select
+the lower snapshot. Their successful checks appear as `after_transport` and
+`candidate_projection`. The forward series command accepts only forward replay
+reports. Verify the original forward patch separately when both directions
+are required. The rollback check establishes the selected raw-ledger digest.
+Node import, authenticated history and state-value acceptance require their
+own evidence.
+
 ### Compare the target candidate root during replay
 
 Supply the independently selected candidate root and profile with the same
