@@ -56,7 +56,23 @@ an emulated Nehalem CPU without AVX. The pinned Ubuntu compiler's
 `x86-64-v3` default affected cgo even though the Go build used
 `GOAMD64=v1`. Exported Linux amd64 candidates now request the baseline
 from both compilers. The archived binaries retain their original digests.
-The Linux libc requirement is a separate compatibility limit.
+
+The Linux amd64 candidate at `6214550` links six of its seven binaries
+to `libc.so.6` through `/lib64/ld-linux-x86-64.so.2`. Their highest required
+glibc symbol version is `GLIBC_2.34`. The `consume-query-report` binary is
+statically linked. In an offline Nehalem guest with Rocky Linux glibc 2.34,
+`zenon-spv` and `fetch-bundle` reported the selected revision. The retained
+v2 segment matched all five selected targets and the wrong-target control
+returned `target_mismatch`. A second offline run used the exact Linux
+binaries from `6bf3f84` on the same CPU and libc. It matched the five targets
+and returned the same refusal for the wrong target.
+[Baseline CI][linux-baseline-ci] · [Follow-up CI][linux-floor-replay-ci]
+
+The seven Intel macOS binaries from the same source declare macOS 12.0 in
+their Mach-O load commands. The Windows binaries are AMD64 PE32+ console
+executables. Go 1.25 requires Windows 10 or Windows Server 2016 as the minimum.
+Independent Windows execution remains open.
+[Go platform requirements][go-platform-requirements]
 
 The [3 December maintainer response][zeno-phase-2] describes a future
 `smt-v2` format shared by the node and executor, with a different proof
@@ -238,3 +254,7 @@ and [readiness history](typed-query-readiness.md).
 [current-preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47054713825/attempts/1
 [zeno-phase-2]: https://github.com/Zeno-L2/zeno-devnet/issues/1#issuecomment-7375610921
 [zeno-sources]: https://github.com/Zeno-L2/zeno-devnet/blob/cf1c9c0e0f0ca3b257bdbd019c5589c2c27f748f/sources.txt
+
+[linux-baseline-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47095560148/attempts/1
+[go-platform-requirements]: https://go.dev/wiki/MinimumRequirements
+[linux-floor-replay-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/47105581063/attempts/1
