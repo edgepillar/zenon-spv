@@ -114,6 +114,25 @@ and frontiers. The primary H2, H3 and H4 hashes were absent from the ledger.
 The native bridge checked the archived signatures and the selected
 producer slots during the switch.
 
+Two process interruption controls used the same node revision and recorded
+branches. Each stopped during the native bridge's rollback to the common H1
+without closing the managers. Read-only inspection before `Chain.Init`
+verified the full height and hash of each on-disk frontier.
+
+| Exit boundary | Ledger | Cache | State tree |
+| --- | --- | --- | --- |
+| After ledger rollback | H1 | Primary H2 | Primary H2 |
+| After cache rollback | H1 | H1 | Primary H2 |
+
+In both controls, a fresh `Chain.Init` reconciled all three stores at H1.
+The native bridge then replayed the two archived alternate momentums.
+Another process reopened at the exact alternate H3 and reproduced 99
+effective ledger records and three patch pairs. The locally derived
+`BatchEntry` key for domain 1, batch 0 yielded the same 259-byte absence
+proof after replay and reopening. An independent reader matched the proof
+bytes to the archived witness and reconstructed the root in the alternate
+H3 header. Both interruption controls ran offline on macOS arm64.
+
 Live-network fork choice, original node snapshot import, power-loss
 durability and representative-data measurement remain open.
 
