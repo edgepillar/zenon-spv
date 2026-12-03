@@ -39,8 +39,27 @@ excluded-state provenance and production import remain separate gates.
 
 After an interrupted transfer, the [selected-range commands](../tools/ledger-transport/README.md#verify-only-the-missing-range)
 derive offsets from the same pinned manifest and verify replacement chunks
-without re-reading the retained ranges. Keep the ordered whole-stream digest
-and inventory recount as the final checks before using the reconstructed input.
+without re-reading the retained ranges. Use [`plan-ranges`](../tools/ledger-transport/README.md#plan-several-missing-ranges)
+for disjoint gaps. Pin the manifest separately and bind it to the completed
+export's frontier, provenance and whole-stream digest. Different provenance can
+accompany identical chunk and stream hashes. The recount checks the provenance
+before opening fragments.
+
+Feed the verified pieces in order to the [retained fragment recount](../tools/ledger-export/README.md#recount-directly-from-retained-fragments).
+It checks the complete transport digest and recounts the stream directly from
+the pieces. Compare its optional projection report with the independently
+selected header using the [experimental snapshot root check](typed-state-roadmap.md#experimental-snapshot-root-comparison).
+A trusted local checkpoint can supply the retained headers under the same
+context and depth requirements.
+
+An offline rehearsal on source `677f327` withheld and restored two 1,024-byte
+ranges from the retained chain-69 H3 reconstruction. The recount matched the
+previous report byte for byte across 99 records and 15 chunks. The [packaged
+macOS verifier](https://github.com/edgepillar/zenon-spv/actions/runs/46998057742)
+from the same source tree matched the H3 root from the pinned H4 checkpoint.
+The recount refused an incomplete plan, exchanged equal-length fragments and a
+manifest with identical chunk digests under different provenance. The original
+fixture outcome remains `UNKNOWN`.
 
 The [bounded effective ledger inventory tool](../tools/ledger-inventory/README.md)
 can inspect a separately selected ordered put stream without keeping a key map
