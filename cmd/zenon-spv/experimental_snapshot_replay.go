@@ -9,6 +9,7 @@ import (
 )
 
 const replayedSnapshotProjectionFormat = "zenon-r1-ledger-churn-transport/v1"
+const rollbackSnapshotProjectionFormat = "zenon-r1-ledger-rollback/v1"
 
 type snapshotReplayComparison struct {
 	Plan       snapshotBytePin `json:"plan"`
@@ -52,7 +53,15 @@ func (e *snapshotReplayEndpoint) UnmarshalJSON(raw []byte) error {
 	return decodeExperimentalCLIObject(momentum, map[string]any{"height": &e.Height, "hash": &e.Hash})
 }
 
-func decodeReplayedSnapshotProjection(raw []byte) (snapshotProjectionSelection, error) {
+func decodeSnapshotPatchProjection(raw []byte, rollback bool) (snapshotProjectionSelection, error) {
+	expectedFormat := replayedSnapshotProjectionFormat
+	expectedStatus := "SELECTED_PATCH_REPLAY_TRANSPORT_AND_PROJECTION_MATCHED"
+	expectedPlan := "zenon-r1-ledger-churn-plan/v1"
+	if rollback {
+		expectedFormat = rollbackSnapshotProjectionFormat
+		expectedStatus = "SELECTED_ROLLBACK_REPLAY_MATCHED"
+		expectedPlan = "zenon-r1-ledger-rollback-plan/v1"
+	}
 	var format, status string
 	var planBytes, limits, transport, projection, scope, beforeTotals, afterTotals experimentalCLIFieldSpan
 	var plan snapshotBytePin
@@ -65,8 +74,7 @@ func decodeReplayedSnapshotProjection(raw []byte) (snapshotProjectionSelection, 
 		"input_bytes": &readBytes, "after_snapshot_bytes_read": &targetRead,
 		"derived_snapshot_bytes_written": &targetWritten, "end_of_stream_observed": &eof,
 		"scope": &scope, "candidate_projection": &projection, "after_transport": &transport,
-	}) != nil || format != replayedSnapshotProjectionFormat ||
-		status != "SELECTED_PATCH_REPLAY_TRANSPORT_AND_PROJECTION_MATCHED" || !eof ||
+	}) != nil || format != expectedFormat || status != expectedStatus || !eof ||
 		targetRead != 0 || targetWritten != 0 || plan.Bytes == 0 || plan.Bytes > 8<<10 ||
 		plan.SHA256.IsZero() || uint64(len(planBytes))+1 != plan.Bytes {
 		return snapshotProjectionSelection{}, errExperimentalCLIInput
@@ -103,8 +111,15 @@ func decodeReplayedSnapshotProjection(raw []byte) (snapshotProjectionSelection, 
 	if decodeExperimentalCLIObject(planBytes, map[string]any{
 		"format": &planFormat, "record_space": &space, "provenance_sha256": &provenance,
 		"before": &before, "after": &after, "patch": &patch,
-	}) != nil || planFormat != "zenon-r1-ledger-churn-plan/v1" || space != "effective-raw-ledger" || provenance.IsZero() ||
-		before.Height == 0 || after.Height == 0 || before.Height != after.Height-1 ||
+	}) != nil {
+		return snapshotProjectionSelection{}, errExperimentalCLIInput
+	}
+	lower, upper := before.Height, after.Height
+	if rollback {
+		lower, upper = upper, lower
+	}
+	if planFormat != expectedPlan || space != "effective-raw-ledger" || provenance.IsZero() ||
+		lower == 0 || upper == 0 || lower != upper-1 ||
 		before.Hash.IsZero() || after.Hash.IsZero() || before.Hash == after.Hash ||
 		!before.fits(maxBytes, maxRecords, 3) || !after.fits(maxBytes, maxRecords, 3) || after.Records == 0 ||
 		!patch.fits(maxPatchBytes, maxPatchRecords, 2) ||
@@ -121,8 +136,13 @@ func decodeReplayedSnapshotProjection(raw []byte) (snapshotProjectionSelection, 
 		checkSnapshotProjectionRoot(projection, after.Records, &selected) != nil {
 		return snapshotProjectionSelection{}, errExperimentalCLIInput
 	}
-	out.Replay = &snapshotReplayComparison{
+	step := &snapshotReplayComparison{
 		Plan: plan, Base: before.Pin, BaseHeight: before.Height, BaseHash: before.Hash, Patch: patch.Pin,
+	}
+	if rollback {
+		out.Rollback = step
+	} else {
+		out.Replay = step
 	}
 	return selected, nil
 }

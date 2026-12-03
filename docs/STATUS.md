@@ -76,6 +76,16 @@ refused to overwrite the completed image. Reopening the images exercised the
 raw-ledger exporter only. Node startup against a restored image, crash
 durability under power loss, and representative-data qualification remain open.
 
+Use [`churn.py rollback`](../tools/ledger-inventory/README.md#verify-a-selected-rollback-patch)
+with a lower snapshot manifest and candidate projection to prepare a rollback
+report. For the [experimental header comparison](typed-state-roadmap.md#experimental-snapshot-root-comparison),
+supply the lower height and hash, the report and its digest, and
+`--expect-rollback-from-hash <upper-hash>`. Independently select both hashes.
+The verifier checks the lower root and the exact direct successor in the
+accepted header window. The lower header must still satisfy configured depth.
+The report records the comparison under `rollback`. Patch provenance, original
+snapshot completeness and state-value acceptance require separate evidence.
+
 ## Retained reference-gas renewal attempts
 
 | Run and source | Terminal outcome and record |

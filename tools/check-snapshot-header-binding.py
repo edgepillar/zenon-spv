@@ -77,13 +77,13 @@ def byte_pin(raw):
     return {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
 
 
-def project_replay(builder, records, before, after, root):
+def project_replay(builder, records, before, after, root, *, rollback=False):
     _, _, _, base = builder.projection_fixture(records, height=before["height"], hash_hex=before["hash"])
     receipt, _, manifest, target = builder.projection_fixture(
         records, height=after["height"], hash_hex=after["hash"])
     _, _, _, patch = builder.projection_fixture((), height=after["height"], hash_hex=after["hash"])
     plan = {
-        "format": "zenon-r1-ledger-churn-plan/v1",
+        "format": "zenon-r1-ledger-rollback-plan/v1" if rollback else "zenon-r1-ledger-churn-plan/v1",
         "record_space": "effective-raw-ledger",
         "provenance_sha256": receipt["selection"]["provenance_sha256"],
         "before": {**byte_pin(base), "records": len(records) + 1, "momentum": before},
@@ -91,12 +91,16 @@ def project_replay(builder, records, before, after, root):
         "patch": {**byte_pin(patch), "records": 1},
     }
     plan_bytes = encoded(plan)
-    raw, report = invoke([sys.executable, "-I", "-B", str(CHURN),
+    command = [sys.executable, "-I", "-B", str(CHURN)]
+    if rollback:
+        command.append("rollback")
+    raw, report = invoke([*command,
         "--plan-bytes", str(len(plan_bytes)), "--plan-sha256", byte_pin(plan_bytes)["sha256"],
         "--after-manifest-bytes", str(len(manifest)), "--after-manifest-sha256", byte_pin(manifest)["sha256"],
         "--projection-profile", builder.PROGRAM.PROJECTION.PROFILE, "--expect-candidate-root", root],
         0, plan_bytes + manifest + patch + base)
-    assert report["status"] == "SELECTED_PATCH_REPLAY_TRANSPORT_AND_PROJECTION_MATCHED"
+    expected = "SELECTED_ROLLBACK_REPLAY_MATCHED" if rollback else "SELECTED_PATCH_REPLAY_TRANSPORT_AND_PROJECTION_MATCHED"
+    assert report["status"] == expected
     assert report["selection"] == plan and report["plan"] == byte_pin(plan_bytes)
     assert report["candidate_projection"]["computed_root"] == root
     assert report["after_snapshot_bytes_read"] == report["derived_snapshot_bytes_written"] == 0
@@ -358,6 +362,51 @@ def check(verifier, revision, candidate_manifest):
         changed.update(format="zenon-r1-ledger-churn-projection/v1",
                        status="SELECTED_PATCH_REPLAY_AND_CANDIDATE_PROJECTION_MATCHED")
         native("replay_without_manifest", projection_flags(encoded(changed)), 70, ("projection", "invalid_report"))
+
+        successor = {"height": header["tip_height"], "hash": header["tip_hash"]}
+        assert successor["height"] == height + 1
+        reverse_raw, reverse = project_replay(builder, records, successor, target, trace["root_hex"], rollback=True)
+        source_pin = ["--expect-rollback-from-hash", successor["hash"]]
+        reverse_matched = native("rollback_matches_selected_header_pair", projection_flags(reverse_raw) + source_pin, 0)
+        assert reverse_matched["header"] == matched["header"]
+        reverse_comparison = reverse_matched["projection_comparison"]
+        assert "replay" not in reverse_comparison
+        assert reverse_comparison == {
+            "report_sha256": byte_pin(reverse_raw)["sha256"],
+            "profile": reverse["candidate_projection"]["profile"], "manifest": reverse["after_transport"]["manifest"],
+            "stream": {key: reverse["selection"]["after"][key] for key in ("bytes", "sha256")},
+            "provenance_sha256": reverse["selection"]["provenance_sha256"],
+            "rollback": {"plan": reverse["plan"], "base_height": successor["height"], "base_hash": successor["hash"],
+                         "base": {key: reverse["selection"]["before"][key] for key in ("bytes", "sha256")},
+                         "patch": {key: reverse["selection"]["patch"][key] for key in ("bytes", "sha256")}},
+        }
+        resumed_rollback = native("rollback_matches_checkpoint_header_pair",
+                                  projection_flags(reverse_raw) + source_pin + checkpoint_args, 0, momentum_input=None)
+        assert resumed_rollback["header"] == reverse_matched["header"]
+        assert resumed_rollback["projection_comparison"] == reverse_comparison
+        restored_checkpoint, exported_rollback = export_state(
+            "rollback_exports_same_header_checkpoint", projection_flags(reverse_raw) + source_pin + checkpoint_args, None)
+        assert restored_checkpoint == checkpoint and exported_rollback["projection_comparison"] == reverse_comparison
+        native("rollback_requires_explicit_source_pin", projection_flags(reverse_raw), 70, ("projection", "invalid_report"))
+        native("rollback_pin_requires_projection", options + source_pin, 64, ("arguments", "usage"))
+        native("rollback_duplicate_source_pin", projection_flags(reverse_raw) + source_pin + source_pin, 64,
+               ("arguments", "usage"))
+        foreign_pin = [source_pin[0], "aa" * 32]
+        native("rollback_wrong_selected_source_pin", projection_flags(reverse_raw) + foreign_pin, 1,
+               ("projection", "rollback_source_mismatch"))
+        foreign_source = {**successor, "hash": foreign_pin[-1]}
+        foreign_raw, _ = project_replay(builder, records, foreign_source, target, trace["root_hex"], rollback=True)
+        native("rollback_matching_pin_but_foreign_retained_header", projection_flags(foreign_raw) + foreign_pin, 1,
+               ("projection", "rollback_source_mismatch"))
+        native("forward_replay_in_rollback_mode", projection_flags(replay_raw) + source_pin, 70,
+               ("projection", "invalid_report"))
+        bad_root = copy.deepcopy(reverse)
+        bad_root["candidate_projection"].update(expected_root="aa" * 32, computed_root="aa" * 32)
+        native("rollback_different_projected_root", projection_flags(encoded(bad_root)) + source_pin, 1,
+               ("projection", "root_mismatch"))
+        bad_transport = {key: value for key, value in reverse.items() if key != "after_transport"}
+        native("rollback_without_transport", projection_flags(encoded(bad_transport)) + source_pin, 70,
+               ("projection", "invalid_report"))
 
         changed_headers = copy.deepcopy(unit["momentums"])
         changed_headers[-2]["stateRoot"] = "aa" * 32

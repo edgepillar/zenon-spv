@@ -30,6 +30,7 @@ type experimentalProjectionComparison struct {
 	ProvenanceSHA256      chain.Hash                `json:"provenance_sha256"`
 	ProducerReceiptSHA256 *chain.Hash               `json:"producer_receipt_sha256,omitempty"`
 	Replay                *snapshotReplayComparison `json:"replay,omitempty"`
+	Rollback              *snapshotReplayComparison `json:"rollback,omitempty"`
 }
 
 type snapshotProjectionSelection struct {
@@ -56,18 +57,24 @@ func (s *snapshotInventorySelection) UnmarshalJSON(raw []byte) error {
 // The selected digest identifies the report
 // bytes, and the independently verified header supplies the comparison root.
 // This decoder does not read or attest to the underlying projection input.
-func decodeSnapshotProjectionReport(raw []byte) (snapshotProjectionSelection, error) {
+func decodeSnapshotProjectionReport(raw []byte, rollback bool) (snapshotProjectionSelection, error) {
+	if len(raw) > maxSnapshotProjectionReportBytes {
+		return snapshotProjectionSelection{}, errExperimentalCLIInput
+	}
+	if rollback {
+		return decodeSnapshotPatchProjection(raw, true)
+	}
 	var kind struct {
 		Format string `json:"format"`
 	}
-	if len(raw) > maxSnapshotProjectionReportBytes || json.Unmarshal(raw, &kind) != nil {
+	if json.Unmarshal(raw, &kind) != nil {
 		return snapshotProjectionSelection{}, errExperimentalCLIInput
 	}
 	switch kind.Format {
 	case completedSnapshotProjectionFormat:
 		return decodeCompletedSnapshotProjection(raw)
 	case replayedSnapshotProjectionFormat:
-		return decodeReplayedSnapshotProjection(raw)
+		return decodeSnapshotPatchProjection(raw, false)
 	default:
 		return snapshotProjectionSelection{}, errExperimentalCLIInput
 	}

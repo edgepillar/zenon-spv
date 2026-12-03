@@ -16,7 +16,7 @@ import (
 
 const experimentalSnapshotRootCommand = "inspect-experimental-snapshot-root"
 const experimentalSnapshotExportCommand = "export-experimental-snapshot-header-state"
-const experimentalSnapshotOptions = " --config <path> --expect-header-context <64-hex> --expect-height <height> --expect-header-hash <64-hex> [--trusted-state <path> --expect-state-sha256 <64-hex>] [--projection-report <path> --expect-projection-sha256 <64-hex>] [<momentums.json>]\n"
+const experimentalSnapshotOptions = " --config <path> --expect-header-context <64-hex> --expect-height <height> --expect-header-hash <64-hex> [--trusted-state <path> --expect-state-sha256 <64-hex>] [--projection-report <path> --expect-projection-sha256 <64-hex> [--expect-rollback-from-hash <64-hex>]] [<momentums.json>]\n"
 
 type experimentalSnapshotConfig struct {
 	Version  uint32
@@ -107,10 +107,12 @@ func runExperimentalSnapshotRoot(command string, args []string, stdout, stderr i
 	projectionPath := fs.String("projection-report", "", "selected completed or replayed S1 projection report")
 	checkpointPath := fs.String("trusted-state", "", "explicit trusted local experimental header checkpoint")
 	contextPin, headerPin, projectionPin, checkpointPin := new(contextPinFlag), new(contextPinFlag), new(contextPinFlag), new(contextPinFlag)
+	rollbackFromPin := new(contextPinFlag)
 	fs.Var(contextPin, "expect-header-context", "independently selected experimental header context fingerprint")
 	fs.Var(headerPin, "expect-header-hash", "independently selected header hash")
 	fs.Var(projectionPin, "expect-projection-sha256", "independently selected projection report SHA-256")
 	fs.Var(checkpointPin, "expect-state-sha256", "independently selected trusted checkpoint SHA-256")
+	fs.Var(rollbackFromPin, "expect-rollback-from-hash", "compare a rollback report from this independently selected successor hash")
 	selections := registerSelectionGuards(fs)
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		usage := "Usage: zenon-spv " + command + experimentalSnapshotOptions
@@ -123,9 +125,11 @@ func runExperimentalSnapshotRoot(command string, args []string, stdout, stderr i
 	expectedHeader, headerErr := parseContextPin(headerPin)
 	expectedProjection, projectionErr := parseExperimentalCLIFilePin(fs, "projection-report", *projectionPath, projectionPin)
 	expectedCheckpoint, checkpointErr := parseExperimentalCLIFilePin(fs, "trusted-state", *checkpointPath, checkpointPin)
+	expectedRollbackFrom, rollbackFromErr := parseContextPin(rollbackFromPin)
 	if heightErr != nil || height == 0 || strconv.FormatUint(height, 10) != *heightText ||
 		contextErr != nil || expectedContext == nil || expectedContext.IsZero() ||
 		headerErr != nil || expectedHeader == nil || expectedHeader.IsZero() ||
+		rollbackFromErr != nil || expectedRollbackFrom != nil && (expectedProjection == nil || expectedRollbackFrom.IsZero()) ||
 		projectionErr != nil || checkpointErr != nil || expectedCheckpoint == nil && fs.NArg() == 0 {
 		return finish(64, "arguments", "usage")
 	}
@@ -201,12 +205,20 @@ func runExperimentalSnapshotRoot(command string, args []string, stdout, stderr i
 		if sha256.Sum256(raw) != [sha256.Size]byte(*expectedProjection) {
 			return finish(1, "projection", "digest_mismatch")
 		}
-		projection, err := decodeSnapshotProjectionReport(raw)
+		projection, err := decodeSnapshotProjectionReport(raw, expectedRollbackFrom != nil)
 		if err != nil {
 			return finish(70, "projection", "invalid_report")
 		}
 		if projection.Height != height || projection.Hash != *expectedHeader {
 			return finish(1, "projection", "frontier_mismatch")
+		}
+		if expectedRollbackFrom != nil {
+			rollback := projection.Comparison.Rollback
+			upper, ok := state.HeaderAtHeight(rollback.BaseHeight)
+			if rollback.BaseHash != *expectedRollbackFrom || !ok ||
+				upper.Header.HeaderHash != *expectedRollbackFrom || upper.Header.PreviousHash != *expectedHeader {
+				return finish(1, "projection", "rollback_source_mismatch")
+			}
 		}
 		if projection.Root != root {
 			return finish(1, "projection", "root_mismatch")
