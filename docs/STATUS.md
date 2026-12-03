@@ -86,8 +86,18 @@ and hash before height-keyed proof reads. A resumed query whose proof height
 is already in the checkpoint uses one separate identity lookup and emits
 only successor headers. The owned verifier still selects the trusted
 checkpoint, context and StateRoot. A pruned or pre-activation reply fails the
-collection. A full-core readiness observation remains separate from the
-historical half-core CI measurements and from an authorized devnet trial.
+collection.
+
+An offline ARM64 guest replayed the same archived chain-69 H2 and H3 inputs
+with the same test binary built from [SPV `4ecd889`][archived-opening-source]
+and the [archived node revision][archived-prebuild-node]. Around 180 seconds
+after the replay released the H2 callback, the half-core run had written
+75,311 period points and the full-core run had written 146,909. The full-core
+run read H3 from the local ledger after 275.33 seconds. Its hash and StateRoot
+matched the capture.
+An independent check reconstructed the 208-byte H3 hash input and verified
+the recorded signature. This measurement covers the archived opening in that
+guest. Hosted readiness and the positive vault read remain open.
 
 The core-only PR run for the pinned Go example completed in 6 minutes
 24 seconds with 64 reported steps on Linux, macOS and Windows.
@@ -248,6 +258,7 @@ and [readiness history](typed-query-readiness.md).
 [archived-prebuild-node]: https://github.com/digitalSloth/go-zenon/commit/2835c436b197fece5c76adf4ba8dc1decca2e3ea
 [archived-rollback-order]: https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/protocol/chain_bridge.go#L26
 [archived-insertchain]: https://github.com/digitalSloth/go-zenon/blob/2835c436b197fece5c76adf4ba8dc1decca2e3ea/protocol/chain_bridge.go#L151
+[archived-opening-source]: https://github.com/edgepillar/zenon-spv/commit/4ecd8894807fc430f7da020c4996bec9efe6ddea
 [insertion-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46534694592/attempts/1
 [preparation-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779436/attempts/1
 [current-preview-module]: https://sum.golang.org/lookup/github.com/edgepillar/zenon-spv@v0.0.0-20261203070229-93239fc5df01
