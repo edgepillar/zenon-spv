@@ -596,6 +596,26 @@ class CompletedExport(unittest.TestCase):
                     self.assertEqual((code, result["reason"]), (2, expected))
                     self.assertEqual([call.args[0] for call in opened.call_args_list], [plan])
 
+    def test_fragment_recount_binds_manifest_provenance_to_producer(self):
+        receipt, args, wire = FIXTURE.fixture()
+        other_provenance = "aa" * 32
+        other_receipt = {**receipt, "selection": {**receipt["selection"], "provenance_sha256": other_provenance}}
+        manifest, options = frame_options(manifest_for(other_receipt, wire))
+        with tempfile.TemporaryDirectory(prefix="snapshot-fragments-") as scratch:
+            midpoint = len(wire) // 2
+            plan = self.fragment_inputs(Path(scratch).resolve(), (wire[:midpoint], wire[midpoint:]))
+            selected = args + options + [PROGRAM.FRAGMENT_PLAN_OPTION, str(plan)]
+            with mock.patch.object(PROGRAM, "open_retained_file", wraps=PROGRAM.open_retained_file) as opened:
+                code, result = self.invoke(receipt, selected, io.BytesIO(manifest))
+                self.assertEqual((code, result["reason"]), (2, "transport_manifest_selection"))
+                self.assertTrue(result["producer_completion_matched"])
+                self.assertEqual([call.args[0] for call in opened.call_args_list], [plan])
+
+            matched = FIXTURE.changed(selected, "--provenance-sha256", other_provenance)
+            code, result = self.invoke(other_receipt, matched, io.BytesIO(manifest), format_name=PROGRAM.TRANSPORT_FORMAT)
+            self.assertEqual(code, 0)
+            self.assertEqual(result["transport_verification"]["selection"]["provenance_sha256"], other_provenance)
+
     def test_missing_wrong_sized_or_unsafe_fragment_plan_is_unknown(self):
         receipt, args, manifest, wire = projection_fixture()
         with tempfile.TemporaryDirectory(prefix="snapshot-fragments-") as scratch:
