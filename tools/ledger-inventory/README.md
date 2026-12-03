@@ -322,6 +322,28 @@ Aggregation reads only report metadata. Parent linkage, replay execution
 receipts, capture consistency and representative workload acceptance retain
 their own evidence requirements.
 
+### Summarize a completed rollback series
+
+Use the same series fields and receipt pins with plan format
+`zenon-r1-ledger-rollback-series-plan/v1`. Select the higher snapshot in
+`before` and the lower snapshot in `after`. List one completed `rollback`
+report per height in descending order. Each intermediate snapshot must
+match in height, hash, stream byte count, record count, and stream digest.
+
+```bash
+set -o pipefail
+cat "$R1_ROLLBACK_SERIES_PLAN_OBJECT" "${R1_ROLLBACK_REPORT_OBJECTS[@]}" |
+  python3 -I -B tools/ledger-inventory/churn.py rollback-series \
+    --plan-bytes "$R1_ROLLBACK_SERIES_PLAN_BYTES" \
+    --plan-sha256 "$R1_ROLLBACK_SERIES_PLAN_SHA256"
+```
+
+Exit 0 reports `SELECTED_ROLLBACK_SERIES_MATCHED` in format
+`zenon-r1-ledger-rollback-series/v1`. The same 64-step and per-report bounds
+apply. This command aggregates pinned completed report metadata. Each step's
+patch replay, node recovery, and authenticated header linkage retain their
+own evidence requirements.
+
 ### Repeated-key allocation observation
 
 A paired in-memory observation compared the replay at

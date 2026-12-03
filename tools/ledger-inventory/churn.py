@@ -21,6 +21,8 @@ PROJECTION_REPORT_FORMAT = "zenon-r1-ledger-churn-projection/v1"
 TRANSPORT_REPORT_FORMAT = "zenon-r1-ledger-churn-transport/v1"
 SERIES_PLAN_FORMAT = "zenon-r1-ledger-churn-series-plan/v1"
 SERIES_REPORT_FORMAT = "zenon-r1-ledger-churn-series/v1"
+ROLLBACK_SERIES_PLAN_FORMAT = "zenon-r1-ledger-rollback-series-plan/v1"
+ROLLBACK_SERIES_REPORT_FORMAT = "zenon-r1-ledger-rollback-series/v1"
 PLAN_BYTES = 8 << 10
 SERIES_PLAN_BYTES = 16 << 10
 MAX_SERIES_STEPS = 64
@@ -405,17 +407,20 @@ def series_families(report, operations):
     return families
 
 
-def inspect_series(stream, plan_bytes, plan_sha256):
+def inspect_series(stream, plan_bytes, plan_sha256, *, rollback=False):
     """Bind ordered completed report frames and sum their per-transition counts."""
+    plan_format = ROLLBACK_SERIES_PLAN_FORMAT if rollback else SERIES_PLAN_FORMAT
+    step_plan_format = ROLLBACK_PLAN_FORMAT if rollback else PLAN_FORMAT
+    step = -1 if rollback else 1
     plan = selected_series_frame(stream, plan_bytes, plan_sha256, SERIES_PLAN_BYTES, "series_plan")
     exact_fields(plan, {"format", "provenance_sha256", "before", "after", "reports"})
-    require(plan["format"] == SERIES_PLAN_FORMAT and digest(plan["provenance_sha256"]), "series_plan")
+    require(plan["format"] == plan_format and digest(plan["provenance_sha256"]), "series_plan")
     before, after = plan["before"], plan["after"]
     for endpoint in (before, after):
         snapshot(endpoint, plan["provenance_sha256"], inventory.HARD_LIMITS)
     receipts = plan["reports"]
     require(type(receipts) is list and 1 <= len(receipts) <= MAX_SERIES_STEPS and
-            after["momentum"]["height"] - before["momentum"]["height"] == len(receipts), "series_range")
+            after["momentum"]["height"] == before["momentum"]["height"] + step * len(receipts), "series_range")
     for receipt in receipts:
         exact_fields(receipt, {"bytes", "sha256", "actual_exit", "output_complete"})
         require(type(receipt["actual_exit"]) is int and receipt["actual_exit"] == 0
@@ -429,6 +434,8 @@ def inspect_series(stream, plan_bytes, plan_sha256):
         TRANSPORT_REPORT_FORMAT: {"SELECTED_PATCH_REPLAY_AND_TRANSPORT_MATCHED",
                                   "SELECTED_PATCH_REPLAY_TRANSPORT_AND_PROJECTION_MATCHED"},
     }
+    if rollback:
+        success = {ROLLBACK_REPORT_FORMAT: {"SELECTED_ROLLBACK_REPLAY_MATCHED"}}
     current = before
     totals = dict.fromkeys(OPERATIONS, 0)
     family_totals = {}
@@ -442,13 +449,13 @@ def inspect_series(stream, plan_bytes, plan_sha256):
                 "series_report_scope")
         selected = report["selection"]
         exact_fields(selected, {"format", "record_space", "provenance_sha256", "before", "after", "patch"})
-        require(selected["format"] == PLAN_FORMAT and selected["record_space"] == "effective-raw-ledger",
+        require(selected["format"] == step_plan_format and selected["record_space"] == "effective-raw-ledger",
                 "series_report_selection")
         following = selected["after"]
         for endpoint in (selected["before"], following):
             snapshot(endpoint, selected["provenance_sha256"], inventory.HARD_LIMITS)
         require(selected["before"] == current
-                and following["momentum"]["height"] == current["momentum"]["height"] + 1
+                and following["momentum"]["height"] == current["momentum"]["height"] + step
                 and following["momentum"]["hash"] != current["momentum"]["hash"], "series_continuity")
         patch = selected["patch"]
         exact_fields(patch, STREAM_FIELDS)
@@ -478,7 +485,8 @@ def inspect_series(stream, plan_bytes, plan_sha256):
         current = following
     require(current == after, "series_end")
     require(not inventory.Reader(stream, 0).raw_read(1), "series_trailing_input")
-    return {"format": SERIES_REPORT_FORMAT, "status": "SELECTED_CHURN_SERIES_MATCHED",
+    return {"format": ROLLBACK_SERIES_REPORT_FORMAT if rollback else SERIES_REPORT_FORMAT,
+            "status": "SELECTED_ROLLBACK_SERIES_MATCHED" if rollback else "SELECTED_CHURN_SERIES_MATCHED",
             "plan": {"bytes": plan_bytes, "sha256": plan_sha256}, "provenance_sha256": plan["provenance_sha256"],
             "before": before, "after": after, "steps": len(receipts), "operations": totals, "families": family_totals,
             "metadata_bytes_read": plan_bytes + sum(row["bytes"] for row in receipts),
@@ -488,12 +496,13 @@ def inspect_series(stream, plan_bytes, plan_sha256):
 
 def main(argv=None, stream=None):
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] == "series":
-        parser = inventory.Parser(description="Read a pinned series plan followed by completed churn reports on stdin.")
+    if argv and argv[0] in ("series", "rollback-series"):
+        parser = inventory.Parser(description="Read a pinned series plan followed by completed reports on stdin.")
         parser.add_argument("--plan-bytes", required=True, type=inventory.decimal)
         parser.add_argument("--plan-sha256", required=True)
         args = parser.parse_args(argv[1:])
-        return inspect_series(sys.stdin.buffer if stream is None else stream, args.plan_bytes, args.plan_sha256)
+        return inspect_series(sys.stdin.buffer if stream is None else stream, args.plan_bytes, args.plan_sha256,
+                              rollback=argv[0] == "rollback-series")
     rollback = bool(argv and argv[0] == "rollback")
     description = "Replay a selected rollback patch into the pinned lower snapshot digest." if rollback else __doc__
     parser = inventory.Parser(description=description)
@@ -521,7 +530,8 @@ def main(argv=None, stream=None):
 if __name__ == "__main__":
     code = 0
     mode = sys.argv[1] if len(sys.argv) > 1 else None
-    failure_format = {"series": SERIES_REPORT_FORMAT, "rollback": ROLLBACK_REPORT_FORMAT}.get(mode, REPORT_FORMAT)
+    failure_format = {"series": SERIES_REPORT_FORMAT, "rollback": ROLLBACK_REPORT_FORMAT,
+                      "rollback-series": ROLLBACK_SERIES_REPORT_FORMAT}.get(mode, REPORT_FORMAT)
     try:
         report = main()
     except inventory.Refused as error:
