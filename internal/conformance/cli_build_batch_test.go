@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// Exact helper body from 6fa8300ac6fa0df638cfa727abfb641ee9630ca1, with
-// only its function name adapted. Keep fresh ordinary builds as the reference.
+// Keep the individual builds from 6fa8300ac6fa0df638cfa727abfb641ee9630ca1
+// as the reference, using the same build environment as the grouped invocation.
 func individualQueryCLIsReference(t *testing.T, names ...string) map[string]string {
 	t.Helper()
 	// Register CLI sources and their internal helpers as test inputs. Some
@@ -64,7 +64,7 @@ func individualQueryCLIsReference(t *testing.T, names ...string) map[string]stri
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		cmd := exec.CommandContext(ctx, goTool, "build", "-trimpath", "-o", path, pkg)
 		cmd.Dir = "../.."
-		cmd.Env = append(queryCLIEnvironment(), "GOTOOLCHAIN=local", "GOWORK=off", "GOPROXY=off", "GOSUMDB=off", "GOFLAGS=", "GOENV=off")
+		cmd.Env = queryCLIBuildEnvironment(runtime.GOOS, runtime.GOARCH)
 		output, err := cmd.CombinedOutput()
 		cancel()
 		if err != nil {
@@ -95,6 +95,61 @@ func individualQueryCLIsReference(t *testing.T, names ...string) map[string]stri
 var queryCLIBatchNames = []string{
 	"zenon-spv", "fetch-bundle", "derive-producer-schedule", "derive-checkpoints",
 	"verify-mainnet-genesis", "consume-query-report", "observe-block",
+}
+
+func TestQueryCLIBuildEnvironment(t *testing.T) {
+	type flag struct{ name, inherited, baseline string }
+	flags := []flag{
+		{"GOAMD64", "v3", "v1"},
+		{"CGO_CFLAGS", "-O3 -march=native", "-O2 -g -march=x86-64"},
+		{"CGO_CPPFLAGS", "-mavx2", ""},
+		{"CGO_CXXFLAGS", "-O3 -march=x86-64-v3", "-O2 -g -march=x86-64"},
+		{"CGO_LDFLAGS", "-march=native", "-O2 -g"},
+	}
+	for _, f := range flags {
+		t.Setenv(f.name, f.inherited)
+	}
+	t.Setenv("CGO_ENABLED", "1")
+	t.Setenv("CC", "cc")
+
+	for _, tc := range []struct {
+		name, goos, goarch string
+		export, baseline   bool
+	}{
+		{"linux-export", "linux", "amd64", true, true},
+		{"linux-local", "linux", "amd64", false, false},
+		{"linux-arm64-export", "linux", "arm64", true, false},
+		{"macos-export", "darwin", "amd64", true, false},
+		{"windows-export", "windows", "amd64", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			export := ""
+			if tc.export {
+				export = "candidate"
+			}
+			t.Setenv(candidateExportEnvironment, export)
+			values := make(map[string][]string)
+			for _, entry := range queryCLIBuildEnvironment(tc.goos, tc.goarch) {
+				name, value, _ := strings.Cut(entry, "=")
+				values[name] = append(values[name], value)
+			}
+			for _, f := range flags {
+				want := f.inherited
+				if tc.baseline {
+					want = f.baseline
+				}
+				if got := values[f.name]; !slices.Equal(got, []string{want}) {
+					t.Errorf("%s = %q, want one value %q", f.name, got, want)
+				}
+			}
+			if !slices.Equal(values["CGO_ENABLED"], []string{"1"}) || !slices.Equal(values["CC"], []string{"cc"}) {
+				t.Fatal("candidate build must retain the selected cgo mode and compiler")
+			}
+			if len(values[candidateExportEnvironment]) != 0 {
+				t.Fatal("the export setting must stay in the parent process")
+			}
+		})
+	}
 }
 
 func TestQueryCLIBuildPlan(t *testing.T) {
