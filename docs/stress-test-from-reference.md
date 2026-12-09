@@ -209,7 +209,7 @@ GOWORK=off go build -o /tmp/zspv/zenon-spv ./cmd/zenon-spv
 GOWORK=off go build -o /tmp/zspv/fetch-bundle ./cmd/fetch-bundle
 
 # Query confirmationDetail for the 100 blocks.
-curl -sk -X POST -H "Content-Type: application/json" \
+curl -s -X POST -H "Content-Type: application/json" \
   --data '{"jsonrpc":"2.0","id":1,"method":"ledger.getAccountBlocksByHeight","params":["z1qrztagl9rukq3ltdflnvg4zrvpfp84mydfejk9",1367,100]}' \
   https://my.hc1node.com:35997 > /tmp/zspv/blocks.json
 

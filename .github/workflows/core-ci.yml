@@ -106,6 +106,8 @@ jobs:
           GOSUMDB: 'off'
         run: |
           go vet . ./cmd/... ./internal/... ./examples/...
+          unformatted=$(gofmt -l spv.go spv_test.go cmd examples internal)
+          if [ -n "$unformatted" ]; then printf 'gofmt -l reports unformatted core files:\n%s\n' "$unformatted"; exit 1; fi
           python -E -s -B tools/gen-node-momentum-vectors/check.py
           python -E -s -B tools/gen-node-momentum-vectors/check-account-amounts.py internal/testdata/conformance/account-amounts.json
           python -E -s -B tools/gen-node-momentum-vectors/check-account-segments.py internal/testdata/conformance/account-segments.json

@@ -11,13 +11,13 @@ func TestDefaultPolicy(t *testing.T) {
 
 func TestPolicyForTier(t *testing.T) {
 	cases := map[string]uint64{
-		"low":     WindowLow,
-		"medium":  WindowMedium,
-		"high":    WindowHigh,
-		"":        WindowLow,
-		"bogus":   WindowLow,
-		"LOW":     WindowLow, // unknown — falls through
-		"Medium":  WindowLow, // case-sensitive
+		"low":    WindowLow,
+		"medium": WindowMedium,
+		"high":   WindowHigh,
+		"":       WindowLow,
+		"bogus":  WindowLow,
+		"LOW":    WindowLow, // unknown — falls through
+		"Medium": WindowLow, // case-sensitive
 	}
 	for input, want := range cases {
 		if got := PolicyForTier(input).W; got != want {

@@ -247,7 +247,7 @@ HEIGHT=1466
 
 # Step 1: ask the network which momentum committed that account block.
 # This RPC metadata only locates a candidate committing momentum.
-COMMITTING=$(curl -sk -X POST -H "Content-Type: application/json" \
+COMMITTING=$(curl -s -X POST -H "Content-Type: application/json" \
   --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ledger.getAccountBlocksByHeight\",\"params\":[\"$ADDR\",$HEIGHT,1]}" \
   https://my.hc1node.com:35997 \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['result']['list'][0]['confirmationDetail']['momentumHeight'])")
