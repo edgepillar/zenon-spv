@@ -102,28 +102,43 @@ These follow [v5 §4][v5-bridge] and gate any checkpoint reader.
    an omitted earlier checkpoint, and protection rests on an honest peer.
    Spending each checkpoint output in the next checkpoint, from a pinned
    first outpoint, would make the sequence linear and SPV-verifiable.
+   Raised upstream as [#12][v5-issue-12].
 2. **Internal key.** Checking `Q = P + t·G` needs `P_internal` for the epoch
    and secp256k1 arithmetic. The specification should state how that key is
    authenticated without the history the checkpoint anchors.
+   Raised upstream as [#13][v5-issue-13].
 3. **Committee binding.** The preimage omits the next epoch's committee
    root. Binding it would let a client authenticate MomentumQC signers from
    the checkpoint and verify one QC per epoch.
+   Raised upstream as [#14][v5-issue-14].
 4. **Size.** The text says 88 bytes; the listed preimage has 95
-   (11 + 4 + 8 + 8 + 32 + 32).
+   (11 + 4 + 8 + 8 + 32 + 32). Raised upstream in [#11][v5-issue-11].
 5. **Script paths.** BIP341 places the script-tree root in the `TapTweak`
    input. A checkpoint hash in that position leaves no script path, so
    vault outputs with connector scripts need a nested commitment.
+   Raised upstream as [#15][v5-issue-15].
 6. **Tree format.** v5 freezes `smt-v1`. The [3 December maintainer
    response](STATUS.md) describes a future `smt-v2` with a different proof
-   encoding.
+   encoding. Raised upstream as [#16][v5-issue-16].
 7. **Dependencies.** Tweak checks need secp256k1 and MomentumQC checks need
    BLS12-381 pairings. v5 finding H05 requires audited libraries. This
    module depends only on `golang.org/x/sys`, so adding either is a separate
    decision.
 
+Upstream [#17][v5-issue-17] covers checkpoint signing. RFC 9591 FROST
+signatures do not verify under BIP-340, and RFC 9591 defines no Taproot
+tweak.
+
 [v5-bridge]: https://github.com/0x3639/zenon-consensus-upgrade/blob/242c63c567ad69dcd7388043a6b904a30e62a3e4/website/docs/bitcoin-l2/trust-minimized-btc-bridge.md
 [v5-commit]: https://github.com/0x3639/zenon-consensus-upgrade/commit/242c63c567ad69dcd7388043a6b904a30e62a3e4
 [v4-commit]: https://github.com/0x3639/zenon-consensus-upgrade/commit/e59730ae0a59ae3c62cc815de264ca5cb67e3ddd
+[v5-issue-11]: https://github.com/0x3639/zenon-consensus-upgrade/issues/11
+[v5-issue-12]: https://github.com/0x3639/zenon-consensus-upgrade/issues/12
+[v5-issue-13]: https://github.com/0x3639/zenon-consensus-upgrade/issues/13
+[v5-issue-14]: https://github.com/0x3639/zenon-consensus-upgrade/issues/14
+[v5-issue-15]: https://github.com/0x3639/zenon-consensus-upgrade/issues/15
+[v5-issue-16]: https://github.com/0x3639/zenon-consensus-upgrade/issues/16
+[v5-issue-17]: https://github.com/0x3639/zenon-consensus-upgrade/issues/17
 [core-v29]: https://github.com/bitcoin/bitcoin/tree/v29.0
 [core-pow]: https://github.com/bitcoin/bitcoin/blob/v29.0/src/test/pow_tests.cpp
 [core-arith]: https://github.com/bitcoin/bitcoin/blob/v29.0/src/test/arith_uint256_tests.cpp
