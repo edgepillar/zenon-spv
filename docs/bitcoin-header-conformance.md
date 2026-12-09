@@ -48,11 +48,23 @@ successors and changes nothing unless every header passes. Its error names
 the first failing header. `CheckNotFuture` applies the two-hour local-clock
 rule separately because it depends on the caller's time.
 
-`VerifyTxInclusion` hashes the non-witness serialization. The coinbase
-branch fixes the tree depth, since every leaf has the same depth. The
-coinbase must spend the null outpoint as its only input. A 64-byte
-transaction or coinbase is refused because its bytes are indistinguishable
-from an inner node (CVE-2017-12842). A right child equal to its left sibling
+`ParseTransaction` decodes one serialization, with or without witness data,
+as Bitcoin Core's `UnserializeTransaction` does. It requires minimal
+CompactSize encodings within `MAX_SIZE`, refuses trailing bytes, unknown
+optional data and an all-empty witness record, and bounds every vector by
+the bytes that remain before allocating it. It then applies
+`CheckTransaction`: inputs and outputs present, non-witness size within the
+weight limit, output values and their total within `MAX_MONEY`, no duplicate
+inputs, a 2–100 byte coinbase script and no null outpoint outside a
+coinbase. Scripts, signatures and spent amounts stay unchecked.
+`TaprootOutputKey` reads only a version 1, 32-byte witness program.
+
+`VerifyTxInclusion` decodes both transactions and hashes their non-witness
+serializations. The coinbase branch fixes the tree depth, since every leaf
+has the same depth, and the first transaction must be a coinbase. A
+transaction or coinbase whose serialization, or non-witness serialization,
+is 64 bytes is refused because its bytes are indistinguishable from an inner
+node (CVE-2017-12842). A right child equal to its left sibling
 is refused, as in Bitcoin Core's `CPartialMerkleTree`. This closes the
 duplicated-subtree positions of CVE-2012-2459, so the index is the
 transaction's actual position. Proofs deeper than 20 levels are refused.
@@ -102,6 +114,14 @@ Esplora APIs, which returned identical bytes. Each hash was recomputed and
 each range links. The H30240 and H32255 times and the H32256 `nBits` equal
 the Bitcoin Core `pow_tests` inputs. The file has 12,992 bytes and SHA-256
 `77445548a7fd502aaa479b427acca9724c427a13394513a3a06775be6e214c19`.
+
+[`mainnet-transactions.json`](../internal/bitcoin/testdata/mainnet-transactions.json)
+holds a transaction with one taproot key-path input and the segwit coinbase
+from H907200, each with its Esplora Merkle proof. They were fetched on
+10 December 2026 from both APIs, which returned identical data. Both proofs
+reach the H907200 Merkle root, and a chain from the H907190 checkpoint
+buries that block six deep. The file has 3,791 bytes and SHA-256
+`f7c57ce55992ba0bdc03bba341420392efea9fc87c20d2659ac580f2bf3986ce`.
 
 The compact and retarget vectors are constants from Bitcoin Core
 [`v29.0`][core-v29].

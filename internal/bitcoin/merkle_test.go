@@ -23,8 +23,8 @@ func TestTxInclusionInBlock100000(t *testing.T) {
 		got, err := VerifyTxInclusion(header.MerkleRoot, TxInclusion{
 			Tx: tx, Index: uint32(i), Branch: branch, Coinbase: txs[0], CoinbaseBranch: coinbaseBranch,
 		})
-		if err != nil || got != ids[i] {
-			t.Errorf("transaction %d: %s, %v", i, got, err)
+		if err != nil || got.TxID() != ids[i] {
+			t.Fatalf("transaction %d: %v", i, err)
 		}
 	}
 }
