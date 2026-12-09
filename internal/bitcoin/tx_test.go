@@ -5,6 +5,7 @@ package bitcoin
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -303,4 +304,50 @@ func TestTxInclusionRefusesStripped64ByteTransaction(t *testing.T) {
 	if !errors.Is(err, ErrAmbiguousTransaction) {
 		t.Errorf("got %v, want ErrAmbiguousTransaction", err)
 	}
+}
+
+// Every accepted serialization must be the canonical encoding of what was
+// decoded, so two byte strings never decode to the same transaction.
+func FuzzParseTransaction(f *testing.F) {
+	var headers mainnetVectors
+	var proven transactionVectors
+	for path, into := range map[string]any{
+		"testdata/mainnet-vectors.json":      &headers,
+		"testdata/mainnet-transactions.json": &proven,
+	} {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			err = json.Unmarshal(data, into)
+		}
+		if err != nil {
+			f.Fatal(err)
+		}
+	}
+	for _, s := range append(headers.Block100000.Txs, proven.Transaction.Raw, proven.Coinbase.Raw) {
+		raw, err := hex.DecodeString(s)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(raw)
+	}
+	f.Add(encode(validSpend(), false))
+	witness := validSpend()
+	witness.Inputs[0].Witness = [][]byte{make([]byte, 64)}
+	f.Add(encode(witness, true))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		tx, err := ParseTransaction(raw)
+		if err != nil {
+			if !errors.Is(err, ErrTransaction) {
+				t.Fatalf("unclassified error: %v", err)
+			}
+			return
+		}
+		if !bytes.Equal(encode(tx, tx.HasWitness()), raw) {
+			t.Fatal("an accepted serialization is not canonical")
+		}
+		stripped, err := ParseTransaction(tx.Stripped())
+		if err != nil || stripped.HasWitness() || stripped.TxID() != tx.TxID() || tx.WTxID() != DoubleSHA256(raw) {
+			t.Fatalf("inconsistent identifiers: %v", err)
+		}
+	})
 }
