@@ -132,6 +132,9 @@ audit history.
   boundary between provider availability and proof authority;
   prevents Sentinel-attested values from ever being labeled
   `STATE_VALUE_INCLUSION`.
+- [`bitcoin-header-conformance.md`](bitcoin-header-conformance.md) — proposed
+  offline Bitcoin header and transaction-binding conformance, its unselected
+  use case and open Momentum-Mahi v5 checkpoint questions.
 
 ## Historical review material
 
