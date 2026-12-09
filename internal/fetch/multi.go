@@ -34,8 +34,8 @@ var ErrInvalidPeerConfiguration = errors.New("invalid multi-peer configuration")
 // Network errors and individual peer hash-mismatches are tolerated
 // up to N-K of them; below that, ErrNotEnoughPeers.
 //
-// The fan-out is concurrent; ctx cancels in-flight requests when one
-// peer's response is enough to decide an early failure.
+// The fan-out is concurrent. Every peer is awaited, bounded by ctx and each
+// client's HTTP timeout, before reconciling; no failure cancels the others.
 type MultiClient struct {
 	Peers  []*Client
 	Quorum int // K; 0 means unanimous, otherwise must be 1..len(Peers).

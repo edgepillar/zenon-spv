@@ -131,12 +131,14 @@ func TestDecodeRPCEnvelopeBorrowsExactResult(t *testing.T) {
 		})
 	}
 
-	// The streaming reference applies the JSON depth limit per member. The
-	// enclosing RPC object must not consume one level of the result's limit.
+	// The enclosing RPC object must not consume one level of the result's
+	// JSON depth limit: each member is validated on its own. Assert that
+	// contract directly. The streaming reference stops modeling it once
+	// encoding/json uses its json/v2-based implementation (enabled by default
+	// in Go 1.27), which counts the enclosing object toward the limit.
 	for _, depth := range []int{10000, 10001} {
 		result := strings.Repeat("[", depth) + "0" + strings.Repeat("]", depth)
 		body := []byte(prefix + result + `,"id":1,"jsonrpc":"2.0"}`)
-		compareRPCObjectWithCopyReference(t, body, "jsonrpc", "id", "result", "error")
 		r, err := decodeRPCResponse(body, 1)
 		if json.Valid([]byte(result)) {
 			if err != nil || string(r.Result) != result {

@@ -62,7 +62,7 @@ func recomputeAlternateHash(m map[string]any) string {
 	prev, _ := decodeHex32(rm.PreviousHash)
 	changes, _ := decodeHex32(rm.ChangesHash)
 	var hb = struct {
-		Version, ChainIdentifier, Height, TimestampUnix uint64
+		Version, ChainIdentifier, Height, TimestampUnix  uint64
 		PreviousHash, DataHash, ContentHash, ChangesHash [32]byte
 	}{rm.Version, rm.ChainIdentifier, rm.Height, rm.Timestamp, prev, dataHash, contentHash, changes}
 	_ = hb
