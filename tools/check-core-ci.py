@@ -19,7 +19,7 @@ CORE = (".", "./cmd/...", "./internal/...", "./examples/...")
 PACKAGES = frozenset(MODULE + suffix for suffix in (
     "", "/cmd/fetch-bundle", "/cmd/zenon-spv", "/examples/verify-bundle",
     "/examples/verify-header-archive",
-    "/internal/buildinfo", "/internal/chain", "/internal/conformance",
+    "/internal/bitcoin", "/internal/buildinfo", "/internal/chain", "/internal/conformance",
     "/internal/fetch", "/internal/proof", "/internal/statelock", "/internal/syncer",
     "/internal/verify",
 ))
