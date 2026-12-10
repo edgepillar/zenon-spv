@@ -193,6 +193,12 @@ qualify the six separate research module caches, dependency provenance or a
 reproducible/authenticated release. The ordinary build, source binding, artifact
 and independent acceptance checks remain necessary.
 
+The native executables are built and tested with the exact Go 1.27.5 release,
+a supported toolchain. A separate [govulncheck workflow](go-vulnerability-scan.md)
+scans the root module for each native target on Go changes, every `main` push
+and weekly. A clean scan covers known advisories in reachable code only; it is
+not a dependency provenance or release review.
+
 ## Start the real consumer pilot
 
 Use the existing [block observer](block-observer.md) and
