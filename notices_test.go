@@ -21,9 +21,10 @@ func TestThirdPartyNoticesCoverRequiredModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Windows checkouts convert this file to CRLF line endings.
 	entries := map[string]bool{}
 	for _, line := range strings.Split(string(notices), "\n") {
-		entries[line] = true
+		entries[strings.TrimSuffix(line, "\r")] = true
 	}
 	required := 0
 	inBlock := false
