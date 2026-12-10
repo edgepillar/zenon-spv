@@ -39,6 +39,14 @@ The replays were offline and retain the recorded producer schedule's
 observational provenance. [Historical testnet selection](native-archived-cli-replay.md#candidate-and-input-selection)
 [Exact-source CI][current-preview-ci]
 
+Both qualification runs built their executables with go1.25.14, the last Go
+1.25 release, and `golang.org/x/sys` v0.43.0. Go 1.25 no longer receives
+security fixes. v0.43.0 contains GO-2026-5024 in a Windows function that
+neither source calls directly. `main` now builds with Go 1.27.5 and
+`golang.org/x/sys` v0.44.0, and [govulncheck](go-vulnerability-scan.md)
+reports no findings there. A preview built from a later revision would carry
+these changes. Choosing that revision and qualifying it remain open.
+
 The follow-up runtime `b2c4cc7` passed full Linux,
 macOS and Windows CI with 40 verified archives and 21 binaries. An offline
 Linux amd64 guest ran the exact `zenon-spv`, `observe-block` and
