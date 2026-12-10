@@ -36,6 +36,8 @@ audit history.
   reports, per-proof guarantees, and separate persistence and error outcomes.
 - [`build-identity.md`](build-identity.md) — privacy-filtered executable source
   metadata and explicit unknown/modified build handling.
+- [`go-vulnerability-scan.md`](go-vulnerability-scan.md) — govulncheck runs for
+  each native target on Go changes, `main` pushes and a weekly schedule.
 - [`candidate-artifacts.md`](candidate-artifacts.md) — exact tested native
   executables, report-bound manifests and independent archive/pin checks.
 - [`candidate-stream.md`](candidate-stream.md) — bounded experimental transport,
