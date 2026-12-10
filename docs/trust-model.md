@@ -192,9 +192,11 @@ an untrusted binary or saved-state file.
 ## Multi-peer agreement vs quorum proof
 
 The `MultiClient` requires k-of-n agreement across peer RPC responses.
-Repeated configured URL values are rejected before querying, so the same
-entry cannot contribute multiple votes. Different strings, aliases, or routes
-may still reach the same service; this local check does not prove independence.
+Repeated configured URLs are rejected before querying, so the same entry
+cannot contribute multiple votes. Spellings that net/http requests identically
+count as repeats: scheme and host case, a default port, an empty path and a
+fragment. Other aliases or routes may still reach the same service; this local
+check does not prove independence.
 This is a peer-disagreement detector, not a consensus proof. Multiple
 peers can serve the same wrong chain (collusion, shared upstream,
 operator-controlled), and the verifier cannot distinguish that from

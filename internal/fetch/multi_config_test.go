@@ -47,6 +47,45 @@ func TestRepeatedPeerURLCannotSupplyQuorum(t *testing.T) {
 	}
 }
 
+func TestEquivalentPeerURLSpellingsCannotSupplyQuorum(t *testing.T) {
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1,
+			"result": map[string]any{"list": []any{emptyContentMomentum(99)}}})
+	}))
+	defer server.Close()
+	alias := "HTTP://" + strings.ToUpper(strings.TrimPrefix(server.URL, "http://")) + "/#peer"
+	multi := NewMultiClient([]string{server.URL, alias})
+	multi.Quorum = 1
+	if got, err := multi.FetchByHeight(context.Background(), 99, 1); !errors.Is(err, ErrInvalidPeerConfiguration) || len(got) != 0 || requests.Load() != 0 {
+		t.Fatalf("a respelled endpoint supplied a second vote: rows=%d requests=%d err=%v", len(got), requests.Load(), err)
+	}
+	for _, pair := range [][2]string{
+		{"https://node.example", "https://Node.Example:443/"},
+		{"http://node.example:80/", "HTTP://NODE.EXAMPLE"},
+		{"https://[2001:DB8::1]:443", "https://[2001:db8::1]/"},
+		{"https://node.example/rpc#a", "https://node.example/rpc#b"},
+	} {
+		if err := NewMultiClient(pair[:]).Validate(); !errors.Is(err, ErrInvalidPeerConfiguration) {
+			t.Errorf("%q and %q: got %v, want ErrInvalidPeerConfiguration", pair[0], pair[1], err)
+		}
+	}
+	for _, pair := range [][2]string{
+		{"https://node.example", "http://node.example"},
+		{"https://node.example", "https://node.example:8443"},
+		{"https://node.example/a", "https://node.example/b"},
+		{"https://node.example/rpc", "https://node.example/rpc/"},
+		{"https://node.example/?a=1", "https://node.example/?a=2"},
+		{"https://one@node.example", "https://two@node.example"},
+		{"not a url", "Not A Url"},
+	} {
+		if err := NewMultiClient(pair[:]).Validate(); err != nil {
+			t.Errorf("%q and %q are distinct endpoints: %v", pair[0], pair[1], err)
+		}
+	}
+}
+
 // These adapters assert that failure never returns partial evidence.
 func failedMultiQueries() map[string]func(*testing.T, *MultiClient) error {
 	return map[string]func(*testing.T, *MultiClient) error{
