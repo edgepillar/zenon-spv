@@ -71,7 +71,8 @@ and returned the same refusal for the wrong target.
 The seven Intel macOS binaries from the same source declare macOS 12.0 in
 their Mach-O load commands. The Windows binaries are AMD64 PE32+ console
 executables. Go 1.25 requires Windows 10 or Windows Server 2016 as the minimum.
-Independent Windows execution remains open.
+CI now builds with Go 1.27, so later macOS binaries require macOS 13 Ventura;
+the Windows minimum is unchanged. Independent Windows execution remains open.
 [Go platform requirements][go-platform-requirements]
 
 The [3 December maintainer response][zeno-phase-2] describes a future
