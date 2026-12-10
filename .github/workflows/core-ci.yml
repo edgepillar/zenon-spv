@@ -48,7 +48,6 @@ jobs:
             /spv.go
             /spv_test.go
             /.github/actions/upload-runtime-evidence/
-            /.github/schemas/golangci.v2.15.0.jsonschema.json
             /.github/workflows/ci.yml
             /.github/workflows/core-ci.yml
             /cmd/
@@ -119,9 +118,6 @@ jobs:
           python -E -s -B tools/gen-node-momentum-vectors/check_bytes_test.py
           python -I -B tools/check-address-checksum-vectors.py
           python -I -B tools/check-verification-context.py
-      - name: Verify pinned lint schema
-        if: runner.os == 'Linux'
-        run: python -I -B -c "import hashlib; from pathlib import Path; assert hashlib.sha256(Path('.github/schemas/golangci.v2.15.0.jsonschema.json').read_bytes()).hexdigest() == '06ad80f5b095514fbfa2a6f093cbfea7910e21610fb24214c7b160dc04df2c92'"
       - name: Lint core packages
         if: runner.os == 'Linux'
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -129,6 +125,7 @@ jobs:
           version: v2.15.0
           verify: false
           args: . ./cmd/... ./internal/... ./examples/...
-      - name: Verify pinned lint configuration
+      - name: Verify lint configuration
         if: runner.os == 'Linux'
-        run: golangci-lint config verify --schema .github/schemas/golangci.v2.15.0.jsonschema.json
+        # v2.12.0 and later validate against the schema embedded in the pinned binary.
+        run: golangci-lint config verify

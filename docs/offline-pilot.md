@@ -172,7 +172,7 @@ For Go edits confined to `tools/offline-pilot`, use the pinned linter against
 that affected package before publishing:
 
 ```sh
-golangci-lint config verify --schema .github/schemas/golangci.v2.15.0.jsonschema.json
+golangci-lint config verify
 golangci-lint run --concurrency=2 --timeout=5m ./tools/offline-pilot
 ```
 
