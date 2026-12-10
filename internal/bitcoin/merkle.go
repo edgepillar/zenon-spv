@@ -3,7 +3,6 @@
 package bitcoin
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 )
@@ -24,9 +23,10 @@ var (
 func TxID(stripped []byte) Hash { return DoubleSHA256(stripped) }
 
 // TxInclusion binds a transaction to a block's Merkle root. Tx and Coinbase
-// are non-witness serializations. Branch and CoinbaseBranch list sibling
-// hashes from the leaf level upward. The coinbase branch fixes the tree
-// depth, since every leaf of a Bitcoin Merkle tree has the same depth.
+// are serializations with or without witness data. Branch and
+// CoinbaseBranch list sibling hashes in internal byte order from the leaf
+// level upward. The coinbase branch fixes the tree depth, since every leaf
+// of a Bitcoin Merkle tree has the same depth.
 type TxInclusion struct {
 	Tx             []byte
 	Index          uint32
@@ -36,61 +36,61 @@ type TxInclusion struct {
 }
 
 // VerifyTxInclusion checks that the transaction occupies position Index
-// under merkleRoot and returns its identifier. It authenticates nothing
-// about the header carrying merkleRoot; verify that header separately.
+// under merkleRoot and returns it decoded. Both transactions must pass
+// ParseTransaction, and the first must be a coinbase. It authenticates
+// nothing about the header carrying merkleRoot; verify that header
+// separately.
 //
-// Refusing 64-byte serializations and binding the depth to the coinbase
-// closes the inner-node ambiguity (CVE-2017-12842). Refusing a right child
-// equal to its left sibling rejects duplicated subtrees (CVE-2012-2459), so
-// a proof cannot claim a position past the block's last transaction.
-func VerifyTxInclusion(merkleRoot Hash, p TxInclusion) (Hash, error) {
+// Refusing 64-byte non-witness serializations and binding the depth to the
+// coinbase closes the inner-node ambiguity (CVE-2017-12842). Refusing a right
+// child equal to its left sibling rejects duplicated subtrees
+// (CVE-2012-2459), so a proof cannot claim a position past the block's last
+// transaction.
+func VerifyTxInclusion(merkleRoot Hash, p TxInclusion) (*Transaction, error) {
 	depth := len(p.CoinbaseBranch)
 	switch {
 	case depth > MaxMerkleDepth:
-		return Hash{}, fmt.Errorf("%w: depth %d exceeds %d", ErrMerkleProof, depth, MaxMerkleDepth)
+		return nil, fmt.Errorf("%w: depth %d exceeds %d", ErrMerkleProof, depth, MaxMerkleDepth)
 	case len(p.Branch) != depth:
-		return Hash{}, fmt.Errorf("%w: branch depth %d differs from coinbase depth %d", ErrMerkleProof, len(p.Branch), depth)
+		return nil, fmt.Errorf("%w: branch depth %d differs from coinbase depth %d", ErrMerkleProof, len(p.Branch), depth)
 	case uint64(p.Index) >= uint64(1)<<depth:
-		return Hash{}, fmt.Errorf("%w: index %d exceeds depth %d", ErrMerkleProof, p.Index, depth)
+		return nil, fmt.Errorf("%w: index %d exceeds depth %d", ErrMerkleProof, p.Index, depth)
 	case len(p.Tx) == 64 || len(p.Coinbase) == 64:
-		return Hash{}, ErrAmbiguousTransaction
-	case !coinbaseShaped(p.Coinbase):
-		return Hash{}, fmt.Errorf("%w: coinbase does not spend the null outpoint", ErrMerkleProof)
+		return nil, ErrAmbiguousTransaction
 	}
-	coinbase := TxID(p.Coinbase)
-	root, err := branchRoot(coinbase, 0, p.CoinbaseBranch)
+	coinbase, err := ParseTransaction(p.Coinbase)
 	if err != nil {
-		return Hash{}, err
+		return nil, fmt.Errorf("%w: coinbase: %w", ErrMerkleProof, err)
+	}
+	if !coinbase.IsCoinbase() {
+		return nil, fmt.Errorf("%w: the first transaction is not a coinbase", ErrMerkleProof)
+	}
+	tx, err := ParseTransaction(p.Tx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrMerkleProof, err)
+	}
+	if len(coinbase.stripped) == 64 || len(tx.stripped) == 64 {
+		return nil, ErrAmbiguousTransaction
+	}
+	coinbaseID := coinbase.TxID()
+	root, err := branchRoot(coinbaseID, 0, p.CoinbaseBranch)
+	if err != nil {
+		return nil, err
 	}
 	if root != merkleRoot {
-		return Hash{}, fmt.Errorf("%w: coinbase branch does not reach the root", ErrMerkleProof)
+		return nil, fmt.Errorf("%w: coinbase branch does not reach the root", ErrMerkleProof)
 	}
-	txid := TxID(p.Tx)
-	if p.Index == 0 && txid != coinbase {
-		return Hash{}, fmt.Errorf("%w: index 0 is the coinbase", ErrMerkleProof)
+	txid := tx.TxID()
+	if p.Index == 0 && txid != coinbaseID {
+		return nil, fmt.Errorf("%w: index 0 is the coinbase", ErrMerkleProof)
 	}
 	if root, err = branchRoot(txid, p.Index, p.Branch); err != nil {
-		return Hash{}, err
+		return nil, err
 	}
 	if root != merkleRoot {
-		return Hash{}, fmt.Errorf("%w: branch does not reach the root", ErrMerkleProof)
+		return nil, fmt.Errorf("%w: branch does not reach the root", ErrMerkleProof)
 	}
-	return txid, nil
-}
-
-// coinbaseShaped checks the non-witness prefix of a coinbase: one input that
-// spends the null outpoint. A witness serialization starts with a zero
-// marker in place of the input count and is refused.
-func coinbaseShaped(raw []byte) bool {
-	if len(raw) < 41 || raw[4] != 1 {
-		return false
-	}
-	for _, b := range raw[5:37] {
-		if b != 0 {
-			return false
-		}
-	}
-	return binary.LittleEndian.Uint32(raw[37:41]) == 0xffffffff
+	return tx, nil
 }
 
 func branchRoot(leaf Hash, index uint32, branch []Hash) (Hash, error) {
