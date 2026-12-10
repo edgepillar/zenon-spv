@@ -36,6 +36,16 @@ class FastSuiteTests(unittest.TestCase):
             env={"PATH": "local-toolchain", "GOWORK": "off", "GOENV": "off", "GOFLAGS": ""},
         )
 
+    def test_json_output_preserves_the_short_suite_selection(self):
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertEqual(FAST.main(json_output=True), 0)
+
+        self.assertEqual(
+            run.call_args.args[0],
+            ["go", "test", "-json", "-short", "-count=1", "-timeout=2m",
+             ".", "./cmd/...", "./internal/...", "./examples/..."],
+        )
+
     def test_preserves_nonzero_exit_and_signal_status(self):
         for result, expected in ((1, 1), (2, 2), (-9, 137)):
             with self.subTest(result=result):
