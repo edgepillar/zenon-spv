@@ -307,9 +307,15 @@ Notes:
   between recorded heights; every height in a coverage range has
   its own entry.
 - **`ScheduleHash` covers the substantive content** (chain ID,
-  coverage list, entry list). Tampering with any entry
-  invalidates the recompute and the verifier rejects the schedule
-  at load time.
+  coverage list, entry list). Changing an entry without updating
+  `schedule_hash` fails the recompute, and the verifier rejects the
+  schedule at load time. The hash is computed from the file's own
+  content, so this detects corruption and partial edits, not
+  substitution: whoever can edit the file can also recompute the
+  hash. To bind the reviewed schedule, pin it outside the file. The
+  verification context includes the validated `ScheduleHash`, so a
+  reviewed `--expect-context` pin refuses a substituted schedule
+  ([`verification-context.md`](verification-context.md)).
 - **Metadata is non-load-bearing.** `GeneratedAt`, `SourcePeers`,
   `SourceHeights` are operator audit trail; they're not part of
   the hash because two operators deriving the same range from
@@ -540,8 +546,8 @@ The implementation branch must include the following tests:
   skip).
 - `ProducerAuthDisabled` preserves Branch-4 tier-1 behavior;
   `VerifyHeaders` wrapper continues to work unchanged.
-- Schedule load rejects tampered entries (mutating any entry
-  invalidates the ScheduleHash recompute).
+- Schedule load rejects tampered entries (mutating any entry without
+  updating `schedule_hash` invalidates the ScheduleHash recompute).
 - Schedule load rejects non-contiguous entries within a declared
   coverage range.
 - Tooling: schedule derivation across 3 mock peers with consistent
