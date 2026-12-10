@@ -64,11 +64,11 @@ make test-fast  # short Go suite across native core packages
 make test       # full test suite
 make bench      # repeated local verification benchmarks
 make vet        # go vet
-make lint       # golangci-lint v2.6.2
+make lint       # golangci-lint v2.15.0
 make cover      # coverage report
 ```
 
-Requires Go 1.25+. Use `GOWORK=off` to build this repository independently of an ambient Go workspace.
+Requires Go 1.25+; CI and the native preview build with Go 1.27. Use `GOWORK=off` to build this repository independently of an ambient Go workspace.
 
 ### Fast local tests
 

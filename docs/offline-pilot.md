@@ -172,11 +172,11 @@ For Go edits confined to `tools/offline-pilot`, use the pinned linter against
 that affected package before publishing:
 
 ```sh
-golangci-lint config verify --schema .github/schemas/golangci.v2.6.2.jsonschema.json
+golangci-lint config verify --schema .github/schemas/golangci.v2.15.0.jsonschema.json
 golangci-lint run --concurrency=2 --timeout=5m ./tools/offline-pilot
 ```
 
-Use golangci-lint 2.6.2, matching CI. Budget and own the temporary `GOCACHE`,
+Use golangci-lint 2.15.0, matching CI. Budget and own the temporary `GOCACHE`,
 `GOLANGCI_LINT_CACHE` and Go build workspace before starting; do not silently
 increase a quota or discard failed output to obtain a pass. A package-scoped
 local lint result does not qualify the whole repository. Broaden local checks
