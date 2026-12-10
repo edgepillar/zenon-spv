@@ -429,8 +429,13 @@ outside the verifier. The research history records the prototype comparisons,
 TminusZ threat-model input and later browser-client possibilities.
 
 Bitcoin and Portal need separately selected use cases, protocol conformance,
-reorg/freshness models and review. Wallets, signing, transactions, custody and
-irreversible asset release are outside this native read-only delivery.
+reorg/freshness models and review. The unused `internal/bitcoin` package now
+supplies offline Bitcoin Core header/retarget conformance, transaction-to-Merkle
+binding and a reorg/freshness model for the
+[proposed Bitcoin track](bitcoin-header-conformance.md). Its use case and
+review, and all Portal work, remain unselected. Wallets, signing, transactions,
+custody and irreversible asset release are outside this native read-only
+delivery.
 
 ## Recorded research history
 
