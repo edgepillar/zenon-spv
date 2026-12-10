@@ -6,8 +6,9 @@ unused by `spv.go`, every command and every acceptance path.
 The [research history](native-research-history.md#reuse-and-later-tracks)
 starts Bitcoin work only with a concrete use case and its own Bitcoin Core
 header/retarget conformance, transaction-to-Merkle binding, and reorg and
-freshness model. This package supplies the two conformance pieces offline.
-The model below is a proposal. The use case remains unselected.
+freshness model. This package supplies the two conformance pieces offline
+and implements the reorg and freshness model below. The use case remains
+unselected.
 
 ## Candidate use case
 
@@ -51,32 +52,45 @@ rule separately because it depends on the caller's time.
 branch fixes the tree depth, since every leaf has the same depth. The
 coinbase must spend the null outpoint as its only input. A 64-byte
 transaction or coinbase is refused because its bytes are indistinguishable
-from an inner node (CVE-2017-12842). A right child equal to its left sibling is refused, as in
-Bitcoin Core's `CPartialMerkleTree`. This closes the duplicated-subtree
-positions of CVE-2012-2459, so the index is the transaction's actual
-position. Proofs deeper than 20 levels are refused.
+from an inner node (CVE-2017-12842). A right child equal to its left sibling
+is refused, as in Bitcoin Core's `CPartialMerkleTree`. This closes the
+duplicated-subtree positions of CVE-2012-2459, so the index is the
+transaction's actual position. Proofs deeper than 20 levels are refused.
 
 Not covered: test networks and their minimum-difficulty or BIP94 rules,
 proposed consensus changes, full block validation, scripts and witness
-commitments, networking, fork choice between peers, Zenon checkpoint
-parsing, and secp256k1 or Taproot verification.
+commitments, networking and peer selection, Zenon checkpoint parsing, and
+secp256k1 or Taproot verification.
 
-## Proposed reorg and freshness model
+## Reorg and freshness model
 
 1. The Bitcoin checkpoint is a trust input with the
-   [same lifecycle](trust-input-lifecycle.md) as the Zenon anchor.
-2. Burial depth counts confirmations under the verified tip.
-3. Branches from the same checkpoint compare `Work`. A tie keeps the first
-   verified branch, like Bitcoin Core's first-seen rule.
+   [same lifecycle](trust-input-lifecycle.md) as the Zenon anchor. No branch
+   replaces it; a branch from below it is refused.
+2. `Connect` verifies a branch from any retained height with the same rules
+   as `Extend`, rebuilding the retarget period and median-time window at the
+   fork. It skips headers that are already active. A failing branch changes
+   nothing and its error indexes the submitted slice.
+3. The branch becomes active only with strictly more work than the active
+   headers it replaces. A tie keeps the first verified branch, like Bitcoin
+   Core's first-seen rule. Work, not length, decides.
 4. A peer can withhold newer headers and present an abandoned branch as
-   buried. A burial claim therefore also requires the tip time within a
-   caller-selected bound of the caller's clock. `CheckNotFuture` bounds the
-   other direction.
+   buried. `Burial` therefore reports depth only when `CheckTipFresh` accepts
+   the tip: no more than a caller-selected, positive age behind the caller's
+   clock and no further ahead than the two-hour limit. Callers with a clock
+   also apply `CheckNotFuture` to each received header.
 5. After a recent checkpoint, every header carries prevailing-difficulty
    work. Lowering difficulty first requires a full 2016-block period of such
    headers, and then at most by four.
-6. The consuming protocol chooses k and its value limits. This package
-   reports depth only.
+6. The consuming protocol chooses k, the age bound and its value limits.
+   This package reports depth only.
+
+Mainnet forks cannot be mined for tests. The fork-choice tests use a
+regtest-like profile inside the package: a 2^255 limit and a four-block
+retarget interval. They mine branches that win by work, tie, lose, cross a
+retarget with faster blocks, and fail one rule. A reorganization at each of
+heights 10–13 must leave the state that verifying the winning branch from
+the checkpoint produces.
 
 ## Fixture provenance
 

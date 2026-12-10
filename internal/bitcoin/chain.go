@@ -8,33 +8,28 @@ import (
 	"math"
 	"math/big"
 	"slices"
-	"time"
 )
 
 const (
 	// medianTimeSpan is Bitcoin Core's CBlockIndex::nMedianTimeSpan.
 	medianTimeSpan = 11
-	// MaxFutureBlockTime is Bitcoin Core's MAX_FUTURE_BLOCK_TIME.
-	MaxFutureBlockTime = 2 * time.Hour
-	// MaxChainLength bounds the headers one Chain retains after its
-	// checkpoint: about twenty years of blocks, or 32 MiB of hashes.
+	// MaxChainLength bounds the headers one Chain retains, counting its
+	// checkpoint: about twenty years of blocks, or 40 MiB of records.
 	MaxChainLength = 1 << 20
 )
 
 var (
 	// ErrCheckpoint reports an internally inconsistent checkpoint.
 	ErrCheckpoint = errors.New("bitcoin: invalid checkpoint")
-	// ErrLinkage reports a header that does not extend the current tip.
-	ErrLinkage = errors.New("bitcoin: header does not extend the tip")
+	// ErrLinkage reports a header that does not link to its predecessor.
+	ErrLinkage = errors.New("bitcoin: header does not link to its predecessor")
 	// ErrDifficulty reports nBits other than the required value.
 	ErrDifficulty = errors.New("bitcoin: unexpected difficulty bits")
 	// ErrTimeTooOld reports a time not above the median time past.
 	ErrTimeTooOld = errors.New("bitcoin: header time is not after the median time past")
-	// ErrTimeTooNew reports a time beyond the caller's local-clock limit.
-	ErrTimeTooNew = errors.New("bitcoin: header time is too far in the future")
 	// ErrVersion reports a version below an active buried deployment's floor.
 	ErrVersion = errors.New("bitcoin: obsolete header version")
-	// ErrChainLength reports an extension beyond MaxChainLength.
+	// ErrChainLength reports a chain beyond MaxChainLength or height 2^32-1.
 	ErrChainLength = errors.New("bitcoin: chain exceeds its retained length")
 )
 
@@ -51,9 +46,9 @@ type Checkpoint struct {
 	PriorTimes []uint32
 }
 
-// ExtendError identifies the first header in a batch that failed. Height is
+// ExtendError identifies the first submitted header that failed. Height is
 // the height that header would occupy, or the tip height for ErrChainLength.
-// The chain is unchanged whenever Extend returns an error.
+// The chain is unchanged whenever Extend or Connect returns an error.
 type ExtendError struct {
 	Index  int
 	Height uint32
@@ -66,17 +61,25 @@ func (e *ExtendError) Error() string {
 
 func (e *ExtendError) Unwrap() error { return e.Err }
 
-// Chain is a header chain verified from a Checkpoint. It is not safe for
-// concurrent use. Work counts only headers after the checkpoint, so it
-// compares branches that share that checkpoint.
+// entry is the retained record of one verified header.
+type entry struct {
+	hash Hash
+	time uint32
+	bits uint32
+}
+
+// Chain is the active header chain verified from a Checkpoint. It is not
+// safe for concurrent use. The checkpoint is final: no branch replaces it.
+// Work counts only headers after the checkpoint, so it compares branches
+// that share that checkpoint.
 type Chain struct {
-	params      *Params
-	base        uint32
-	hashes      []Hash
-	tip         Header
-	periodStart uint32
-	times       []uint32
-	work        *big.Int
+	params     *Params
+	base       uint32
+	basePeriod uint32
+	prior      []uint32
+	entries    []entry
+	tip        Header
+	work       *big.Int
 }
 
 // NewChain checks the checkpoint's internal consistency and proof of work.
@@ -85,12 +88,11 @@ func NewChain(p *Params, cp Checkpoint) (*Chain, error) {
 	if p == nil {
 		return nil, fmt.Errorf("%w: parameters are required", ErrCheckpoint)
 	}
-	interval := p.RetargetInterval()
 	switch {
 	case len(cp.PriorTimes) != int(min(cp.Height, medianTimeSpan-1)):
 		return nil, fmt.Errorf("%w: need %d prior times, got %d", ErrCheckpoint,
 			min(cp.Height, medianTimeSpan-1), len(cp.PriorTimes))
-	case cp.Height%interval == 0 && cp.PeriodStartTime != cp.Header.Time:
+	case cp.Height%p.RetargetInterval() == 0 && cp.PeriodStartTime != cp.Header.Time:
 		return nil, fmt.Errorf("%w: retarget height must start its own period", ErrCheckpoint)
 	case cp.Header.Version < p.MinimumVersion(cp.Height):
 		return nil, fmt.Errorf("%w: %w", ErrCheckpoint, ErrVersion)
@@ -101,44 +103,41 @@ func NewChain(p *Params, cp Checkpoint) (*Chain, error) {
 	if err := p.CheckProofOfWork(hash, cp.Header.Bits); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCheckpoint, err)
 	}
-	times := make([]uint32, 0, medianTimeSpan)
-	times = append(times, cp.PriorTimes...)
-	times = append(times, cp.Header.Time)
 	return &Chain{
-		params:      p,
-		base:        cp.Height,
-		hashes:      []Hash{hash},
-		tip:         cp.Header,
-		periodStart: cp.PeriodStartTime,
-		times:       times,
-		work:        new(big.Int),
+		params:     p,
+		base:       cp.Height,
+		basePeriod: cp.PeriodStartTime,
+		prior:      slices.Clone(cp.PriorTimes),
+		entries:    []entry{{hash: hash, time: cp.Header.Time, bits: cp.Header.Bits}},
+		tip:        cp.Header,
+		work:       new(big.Int),
 	}, nil
 }
 
 func (h Hash) isZero() bool { return h == Hash{} }
 
 // Height returns the tip height.
-func (c *Chain) Height() uint32 { return c.base + uint32(len(c.hashes)-1) }
+func (c *Chain) Height() uint32 { return c.base + uint32(len(c.entries)-1) }
 
 // Tip returns the tip header and its hash.
-func (c *Chain) Tip() (Header, Hash) { return c.tip, c.hashes[len(c.hashes)-1] }
+func (c *Chain) Tip() (Header, Hash) { return c.tip, c.entries[len(c.entries)-1].hash }
 
 // Work returns a copy of the cumulative work of headers after the checkpoint.
 func (c *Chain) Work() *big.Int { return new(big.Int).Set(c.work) }
 
 // MedianTimePast returns the median of the tip and up to ten prior times.
-func (c *Chain) MedianTimePast() uint32 { return medianTimePast(c.times) }
+func (c *Chain) MedianTimePast() uint32 { return medianTimePast(c.stateAt(c.Height()).times) }
 
-// HashAt returns the verified hash at height, if retained.
+// HashAt returns the active chain's hash at height, if retained.
 func (c *Chain) HashAt(height uint32) (Hash, bool) {
 	if height < c.base || height > c.Height() {
 		return Hash{}, false
 	}
-	return c.hashes[height-c.base], true
+	return c.entries[height-c.base].hash, true
 }
 
 // Confirmations returns the tip-relative depth of hash at height: one for
-// the tip itself. It is false when the chain does not contain that hash.
+// the tip itself. It is false when the active chain does not contain it.
 func (c *Chain) Confirmations(height uint32, hash Hash) (uint32, bool) {
 	got, ok := c.HashAt(height)
 	if !ok || got != hash {
@@ -153,72 +152,188 @@ func medianTimePast(times []uint32) uint32 {
 	return sorted[len(sorted)/2]
 }
 
-// Extend verifies headers as consecutive successors of the tip and appends
-// them only if every header passes. It applies the consensus header rules
-// that do not depend on a local clock; see CheckNotFuture for that rule.
-func (c *Chain) Extend(headers []Header) error {
-	interval := c.params.RetargetInterval()
-	tip, tipHash := c.Tip()
-	height := c.Height()
-	periodStart := c.periodStart
-	times := slices.Clone(c.times)
-	work := new(big.Int).Set(c.work)
-	added := make([]Hash, 0, min(len(headers), MaxChainLength-len(c.hashes)))
-	for i, h := range headers {
-		if len(c.hashes)+len(added) >= MaxChainLength || height == math.MaxUint32 {
-			return &ExtendError{Index: i, Height: height, Err: ErrChainLength}
+// state is the context a successor of one retained height is checked in.
+type state struct {
+	height      uint32
+	hash        Hash
+	bits, time  uint32
+	periodStart uint32
+	times       []uint32
+}
+
+// stateAt rebuilds the context after a retained height. A period that
+// starts before the checkpoint is the checkpoint's own period.
+func (c *Chain) stateAt(height uint32) state {
+	e := c.entries[height-c.base]
+	s := state{height: height, hash: e.hash, bits: e.bits, time: e.time, periodStart: c.basePeriod}
+	if start := height - height%c.params.RetargetInterval(); start >= c.base {
+		s.periodStart = c.entries[start-c.base].time
+	}
+	// Counting avoids wrapping when height is 2^32-1.
+	span := min(height, medianTimeSpan-1)
+	for back := span; ; back-- {
+		h := height - back
+		if h >= c.base {
+			s.times = append(s.times, c.entries[h-c.base].time)
+		} else {
+			s.times = append(s.times, c.prior[len(c.prior)-int(c.base-h)])
 		}
-		height++
-		fail := func(err error) error { return &ExtendError{Index: i, Height: height, Err: err} }
-		if h.PrevBlock != tipHash {
-			return fail(ErrLinkage)
+		if back == 0 {
+			break
+		}
+	}
+	return s
+}
+
+// verify checks headers as consecutive successors of s without changing the
+// chain. offset maps a failure back to the caller's slice index.
+func (c *Chain) verify(s state, headers []Header, offset int) ([]entry, *big.Int, error) {
+	interval := c.params.RetargetInterval()
+	retained := int(s.height-c.base) + 1
+	added := make([]entry, 0, min(len(headers), MaxChainLength-retained))
+	work := new(big.Int)
+	for i, h := range headers {
+		if retained+len(added) >= MaxChainLength || s.height == math.MaxUint32 {
+			return nil, nil, &ExtendError{Index: offset + i, Height: s.height, Err: ErrChainLength}
+		}
+		height := s.height + 1
+		fail := func(err error) error { return &ExtendError{Index: offset + i, Height: height, Err: err} }
+		if h.PrevBlock != s.hash {
+			return nil, nil, fail(ErrLinkage)
 		}
 		hash := h.BlockHash()
 		if err := c.params.CheckProofOfWork(hash, h.Bits); err != nil {
-			return fail(err)
+			return nil, nil, fail(err)
 		}
-		expected := tip.Bits
+		expected := s.bits
 		if height%interval == 0 {
-			next, err := c.params.NextWorkRequired(tip.Bits, int64(tip.Time), int64(periodStart))
+			next, err := c.params.NextWorkRequired(s.bits, int64(s.time), int64(s.periodStart))
 			if err != nil {
-				return fail(err)
+				return nil, nil, fail(err)
 			}
 			expected = next
 		}
 		if h.Bits != expected {
-			return fail(fmt.Errorf("%w: got 0x%08x, want 0x%08x", ErrDifficulty, h.Bits, expected))
+			return nil, nil, fail(fmt.Errorf("%w: got 0x%08x, want 0x%08x", ErrDifficulty, h.Bits, expected))
 		}
-		if h.Time <= medianTimePast(times) {
-			return fail(ErrTimeTooOld)
+		if h.Time <= medianTimePast(s.times) {
+			return nil, nil, fail(ErrTimeTooOld)
 		}
 		if h.Version < c.params.MinimumVersion(height) {
-			return fail(fmt.Errorf("%w: 0x%08x", ErrVersion, uint32(h.Version)))
+			return nil, nil, fail(fmt.Errorf("%w: 0x%08x", ErrVersion, uint32(h.Version)))
 		}
 		blockWork, err := c.params.BlockWork(h.Bits)
 		if err != nil {
-			return fail(err)
+			return nil, nil, fail(err)
 		}
 		work.Add(work, blockWork)
 		if height%interval == 0 {
-			periodStart = h.Time
+			s.periodStart = h.Time
 		}
-		if len(times) == medianTimeSpan {
-			times = times[1:]
+		if len(s.times) == medianTimeSpan {
+			s.times = s.times[1:]
 		}
-		times = append(times, h.Time)
-		added = append(added, hash)
-		tip, tipHash = h, hash
+		s.times = append(s.times, h.Time)
+		s.height, s.hash, s.bits, s.time = height, hash, h.Bits, h.Time
+		added = append(added, entry{hash: hash, time: h.Time, bits: h.Bits})
 	}
-	c.hashes = append(c.hashes, added...)
-	c.tip, c.periodStart, c.times, c.work = tip, periodStart, times, work
+	return added, work, nil
+}
+
+// Extend verifies headers as consecutive successors of the tip and appends
+// them only if every header passes. It applies the consensus header rules
+// that do not depend on a local clock; see CheckNotFuture for that rule.
+func (c *Chain) Extend(headers []Header) error {
+	added, work, err := c.verify(c.stateAt(c.Height()), headers, 0)
+	if err != nil {
+		return err
+	}
+	c.adopt(c.Height(), added, work, headers, new(big.Int))
 	return nil
 }
 
-// CheckNotFuture applies Bitcoin Core's local-clock "time-too-new" rule. It
-// depends on the caller's adjusted time, so Extend does not apply it.
-func CheckNotFuture(h Header, now time.Time) error {
-	if int64(h.Time) > now.Unix()+int64(MaxFutureBlockTime/time.Second) {
-		return ErrTimeTooNew
+// ConnectResult relates a verified branch to the active chain.
+type ConnectResult struct {
+	// ForkHeight is the last height the branch shares with the active chain.
+	ForkHeight uint32
+	// Connected counts branch headers that became active after ForkHeight.
+	Connected int
+	// Disconnected counts previously active headers the branch replaced.
+	Disconnected int
+	// Adopted reports that every submitted header is now active. It is
+	// false when a valid branch has no more work than the headers it would
+	// replace; Bitcoin Core then keeps the first-seen chain.
+	Adopted bool
+}
+
+// Connect verifies headers as a branch from any retained height and makes
+// it active only if it has strictly more work than the active headers it
+// replaces. headers[0] must link to a retained hash; headers already active
+// are skipped. A branch that fails a rule returns an error and changes
+// nothing. Callers with a clock apply CheckNotFuture to each header first.
+func (c *Chain) Connect(headers []Header) (ConnectResult, error) {
+	if len(headers) == 0 {
+		return ConnectResult{ForkHeight: c.Height(), Adopted: true}, nil
 	}
-	return nil
+	fork, ok := c.heightOf(headers[0].PrevBlock)
+	if !ok {
+		return ConnectResult{}, fmt.Errorf("%w: parent %s is not retained", ErrLinkage, headers[0].PrevBlock)
+	}
+	skip := 0
+	for skip < len(headers) && fork < c.Height() && headers[skip].BlockHash() == c.entries[fork+1-c.base].hash {
+		fork, skip = fork+1, skip+1
+	}
+	result := ConnectResult{ForkHeight: fork, Adopted: true}
+	branch := headers[skip:]
+	if len(branch) == 0 {
+		return result, nil
+	}
+	added, work, err := c.verify(c.stateAt(fork), branch, skip)
+	if err != nil {
+		return ConnectResult{}, err
+	}
+	replaced, err := c.workAfter(fork)
+	if err != nil {
+		return ConnectResult{}, err
+	}
+	if work.Cmp(replaced) <= 0 {
+		result.Adopted = false
+		return result, nil
+	}
+	result.Connected, result.Disconnected = len(added), int(c.Height()-fork)
+	c.adopt(fork, added, work, branch, replaced)
+	return result, nil
+}
+
+// heightOf finds a retained hash, searching from the tip.
+func (c *Chain) heightOf(hash Hash) (uint32, bool) {
+	for i := len(c.entries) - 1; i >= 0; i-- {
+		if c.entries[i].hash == hash {
+			return c.base + uint32(i), true
+		}
+	}
+	return 0, false
+}
+
+// workAfter sums the work of active headers above height.
+func (c *Chain) workAfter(height uint32) (*big.Int, error) {
+	total := new(big.Int)
+	for _, e := range c.entries[height-c.base+1:] {
+		work, err := c.params.BlockWork(e.bits)
+		if err != nil {
+			return nil, err
+		}
+		total.Add(total, work)
+	}
+	return total, nil
+}
+
+// adopt replaces the active headers above fork with a verified branch.
+func (c *Chain) adopt(fork uint32, added []entry, work *big.Int, branch []Header, replaced *big.Int) {
+	if len(added) == 0 {
+		return
+	}
+	c.entries = append(c.entries[:fork-c.base+1], added...)
+	c.work = new(big.Int).Add(new(big.Int).Sub(c.work, replaced), work)
+	c.tip = branch[len(branch)-1]
 }
