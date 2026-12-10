@@ -32,7 +32,8 @@ configured quorum is smaller than the peer count.
 
 `MultiClient.Validate` and every fetch method reject an empty peer set,
 negative or excessive quorum, nil peer, missing HTTP client, empty URL, or
-repeated configured URL value with `ErrInvalidPeerConfiguration`.
+repeated configured URL, including spellings that net/http requests
+identically, with `ErrInvalidPeerConfiguration`.
 Validation makes no RPC requests and
 does not rewrite the caller's quorum. Watch also checks this configuration
 before loading retained state or reporting startup context. Negative quorum

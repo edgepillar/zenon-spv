@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -53,8 +55,9 @@ func NewMultiClient(urls []string) *MultiClient {
 }
 
 // Validate checks the local peer configuration without making requests or
-// changing the caller's quorum. Repeated configured URL values are invalid;
-// different URL values do not establish independent endpoints or operators.
+// changing the caller's quorum. Configured URLs that net/http requests
+// identically are invalid repeats; see endpointKey. Different endpoints still
+// do not establish independent services or operators.
 func (m *MultiClient) Validate() error {
 	_, err := m.requiredQuorum()
 	return err
@@ -76,13 +79,47 @@ func (m *MultiClient) requiredQuorum() (int, error) {
 		if p == nil || p.HTTP == nil || strings.TrimSpace(p.URL) == "" {
 			return 0, fmt.Errorf("%w: %s requires a client, HTTP client, and nonempty URL", ErrInvalidPeerConfiguration, PeerLabel(i))
 		}
-		url := strings.TrimSpace(p.URL)
-		if earlier, duplicate := seenURLs[url]; duplicate {
+		key := endpointKey(strings.TrimSpace(p.URL))
+		if earlier, duplicate := seenURLs[key]; duplicate {
 			return 0, fmt.Errorf("%w: %s duplicates the configured URL of %s", ErrInvalidPeerConfiguration, PeerLabel(i), PeerLabel(earlier))
 		}
-		seenURLs[url] = i
+		seenURLs[key] = i
 	}
 	return q, nil
+}
+
+// endpointKey folds URL spellings that net/http requests identically:
+// scheme and host case, a default port, an empty path and a fragment.
+// Paths, queries, user information and ports otherwise stay distinct.
+// A value that does not parse as an absolute URL is compared exactly.
+func endpointKey(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Opaque != "" || u.Host == "" {
+		return raw
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	authority := host
+	if port != "" {
+		authority = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		authority = "[" + host + "]"
+	}
+	if u.User != nil {
+		authority = u.User.String() + "@" + authority
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	key := scheme + "://" + authority + path
+	if u.ForceQuery || u.RawQuery != "" {
+		key += "?" + u.RawQuery
+	}
+	return key
 }
 
 // peerResult captures one peer's response to a fan-out query.
