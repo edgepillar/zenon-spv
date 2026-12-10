@@ -11,13 +11,34 @@ The [public Go API and module path](public-go-api.md) shipped in
 [PR #478](https://github.com/edgepillar/zenon-spv/pull/478). The
 `v0.1.0-rc1` Native v1/v2 Read-Only Inclusion Preview is in preparation.
 
-The proposed preview source [`0393229`][preview-source] passed full Linux
-amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
+The proposed preview source is now [`238c339`][preview-source], the merge
+of PR #543. Its [main CI][preview-ci] passed full Linux amd64, macOS amd64
+and Windows amd64 qualification. All 40 run archives matched their GitHub
+SHA-256 digests and ZIP CRCs. The candidate archive checker verified the
+three tested candidates and their 21 executables against that revision and
+the input fingerprint
+`479ee5d9f22db24846ca93d0765237f6507134833fbaf038fca74e2f7f721bee`, which was
+computed independently from a clean checkout. Linux and macOS report no
+skips; Windows reports its five known skipped subtests. All 21 executables
+record go1.27.5 and an unmodified `238c339` checkout. Only the Windows
+`zenon-spv` links `golang.org/x/sys` v0.44.0, and the macOS executables
+declare macOS 13.0. The public Go proxy resolved the commit as
+`v0.0.0-20261210172354-238c339df4cc`. Its `h1:` hash matches the checksum
+database, and all 929 module archive files match the Git source. A separate
+offline macOS ARM64 Go consumer verified the recorded fixture inclusion,
+reopened its checkpoint with the independently selected context pin and
+refused a different pin. Since the separately qualified `afdac3b`, the
+shipped code differs by the peer URL check from PR #534, x/sys v0.44.0 and
+the Go 1.27.5 toolchain. Independent review of those changes, distribution
+review and preview publication remain open.
+
+The earlier proposed source [`0393229`][earlier-preview-source] passed full
+Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
 archives and 21 binaries against that source. The public Go proxy resolved
 the commit as `v0.0.0-20261202085814-03932299701e`, and a separate offline
 macOS ARM64 Go consumer verified fixture inclusion and reopened its
-checkpoint using an independently selected context pin. Independent
-distribution review and preview publication remain open. [Full CI][preview-ci]
+checkpoint using an independently selected context pin.
+[Full CI][earlier-preview-ci]
 
 A later source rehearsal used the public Go pseudo-version
 [`v0.0.0-20261203070229-93239fc5df01`][current-preview-module].
@@ -39,13 +60,12 @@ The replays were offline and retain the recorded producer schedule's
 observational provenance. [Historical testnet selection](native-archived-cli-replay.md#candidate-and-input-selection)
 [Exact-source CI][current-preview-ci]
 
-Both qualification runs built their executables with go1.25.14, the last Go
-1.25 release, and `golang.org/x/sys` v0.43.0. Go 1.25 no longer receives
-security fixes. v0.43.0 contains GO-2026-5024 in a Windows function that
-neither source calls directly. `main` now builds with Go 1.27.5 and
-`golang.org/x/sys` v0.44.0, and [govulncheck](go-vulnerability-scan.md)
-reports no findings there. A preview built from a later revision would carry
-these changes. Choosing that revision and qualifying it remain open.
+The `0393229` and `93239fc` runs built their executables with go1.25.14,
+the last Go 1.25 release, and `golang.org/x/sys` v0.43.0. Go 1.25 no longer
+receives security fixes. v0.43.0 contains GO-2026-5024 in a Windows function
+that neither source calls directly. The newer proposed source `238c339`
+builds with Go 1.27.5 and `golang.org/x/sys` v0.44.0, and
+[govulncheck](go-vulnerability-scan.md) reports no findings for it.
 
 The follow-up runtime `b2c4cc7` passed full Linux,
 macOS and Windows CI with 40 verified archives and 21 binaries. An offline
@@ -258,8 +278,10 @@ and [readiness history](typed-query-readiness.md).
 
 [runtime-source]: https://github.com/edgepillar/zenon-spv/commit/6f9c2595492b08b9669c9c658c3c18338899d7b5
 [runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
-[preview-source]: https://github.com/edgepillar/zenon-spv/commit/03932299701eeee373bbedcc319819ce2779e6fb
-[preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46846328349/attempts/1
+[preview-source]: https://github.com/edgepillar/zenon-spv/commit/238c339df4ccbe3e5724210c83a64f08c7727c93
+[preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/48603645671/attempts/1
+[earlier-preview-source]: https://github.com/edgepillar/zenon-spv/commit/03932299701eeee373bbedcc319819ce2779e6fb
+[earlier-preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46846328349/attempts/1
 [preview-pr-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46845191185/attempts/1
 [linux-replay-source]: https://github.com/edgepillar/zenon-spv/commit/b2c4cc7db29e72008dbb1d6216fb39c77c11589a
 [linux-replay-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46880436126/attempts/1
