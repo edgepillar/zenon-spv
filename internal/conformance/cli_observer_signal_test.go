@@ -121,8 +121,10 @@ func TestCompiledObserverSignalCancellation(t *testing.T) {
 				if cmd.Start() != nil {
 					t.Fatal("cannot start ordinary observer")
 				}
-				joined := make(chan error, 1)
-				go func() { joined <- cmd.Wait() }()
+				// joined closes after waitErr is set; cleanup needs only the exit.
+				var waitErr error
+				joined := make(chan struct{})
+				go func() { waitErr = cmd.Wait(); close(joined) }()
 				settled := false
 				t.Cleanup(func() {
 					// Release a baseline child before joining or removing its
@@ -133,8 +135,7 @@ func TestCompiledObserverSignalCancellation(t *testing.T) {
 					cancel()
 					if !settled {
 						select {
-						// After cancel(), only the exit matters, not its status.
-						case _ = <-joined:
+						case <-joined:
 						case <-time.After(10 * time.Second):
 							t.Error("owned observer did not settle")
 						}
@@ -165,7 +166,8 @@ func TestCompiledObserverSignalCancellation(t *testing.T) {
 					t.Fatal("cannot deliver selected signal to owned observer")
 				}
 				select {
-				case err = <-joined:
+				case <-joined:
+					err = waitErr
 					settled = true
 				case <-ctx.Done():
 					t.Fatal("signalled observer did not settle")
