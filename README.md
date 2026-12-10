@@ -460,12 +460,22 @@ already rule out?":
 
 The Go verifier under `cmd/` and `internal/`, the public Go API in `spv.go`,
 and the programs under `examples/` are covered by the root [MIT license](LICENSE).
+The same license covers the native helper executables built from
+`tools/derive-checkpoints`, `tools/derive-producer-schedule`,
+`tools/verify-mainnet-genesis`, `tools/consume-query-report` and
+`tools/observe-block`. Their files carry no SPDX header and were added while
+the root license covered the whole repository.
 
-Research and qualification tools under `tools/` include `GPL-3.0-only` files.
-Individual SPDX headers identify their licenses. The
+Other research and qualification tools under `tools/` include `GPL-3.0-only`
+files. Individual SPDX headers identify their licenses. The
 [exporter notices](tools/ledger-export/THIRD_PARTY_NOTICES) and
 [transport notices](tools/ledger-transport/THIRD_PARTY_NOTICES) record the
 terms for those packages.
+
+The seven native executables statically link the Go standard library and
+runtime, and the Windows `zenon-spv` executable also links `golang.org/x/sys`.
+Distribute [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES) and `LICENSE` with
+them.
 
 ## See also
 

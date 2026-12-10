@@ -20,8 +20,10 @@ go run ./tools/offline-pilot --race \
 Check the actual exit status. Successful tests with source unchanged export
 seven executables: `zenon-spv`, `fetch-bundle`, `derive-checkpoints`,
 `derive-producer-schedule`, `verify-mainnet-genesis`, `consume-query-report`
-and `observe-block`. Windows filenames end in `.exe`. The driver does not
-perform a separate packaging build. Repeated scenario builds must have the
+and `observe-block`. Windows filenames end in `.exe`. A distribution of
+these executables must include [`LICENSE`](../LICENSE) and
+[`THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES); the export retains the
+executables only. The driver does not perform a separate packaging build. Repeated scenario builds must have the
 same bytes, and an earlier exported executable is never overwritten.
 Each executable must be a nonempty regular file of at most 128 MiB. The driver
 checks the selected path and opened descriptor, requiring the same file
