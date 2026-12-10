@@ -62,17 +62,17 @@ PORTABLE_FILES = TRANSPORT_FILES | EXPORT_FILES | INVENTORY_FILES | PREPARATION_
 # must not add an unrelated three-platform workflow to a portable tool change.
 TRANSPORT_DOCS = frozenset(("docs/state-root-r1-intake.md",))
 PORTABLE_WORKFLOWS = (
-    (".github/workflows/ledger-transport.yml", TRANSPORT_FILES | TRANSPORT_DOCS, 7828,
-     "ed2edac4230468ec912fa18c1eb377b4006b970eeb052670abc1f57eb9803a24"),
-    (".github/workflows/ledger-export.yml", EXPORT_FILES | {SHARED_TRANSPORT}, 8084,
-     "8fab1803332f60cac43a20b8940988b19c38b8dd0359f005f605dcc55dcb98fb"),
-    (".github/workflows/ledger-inventory.yml", INVENTORY_FILES | {SHARED_TRANSPORT}, 6174,
-     "8f4ec443f4cd42c5f31d9e2fe3a662db76fc923a095cb3c5b9c8464431e4fb03"),
-    (".github/workflows/owned-devnet-query.yml", PREPARATION_FILES, 4908,
-     "09d681d7179568a3cb134d528a698b03dadc224762efe23c947d2dc4c035b038"),
+    (".github/workflows/ledger-transport.yml", TRANSPORT_FILES | TRANSPORT_DOCS, 7832,
+     "ead50116d576f1bdbe6487e8d0ffc657046f510e250e2ec9295f0fbec69b8825"),
+    (".github/workflows/ledger-export.yml", EXPORT_FILES | {SHARED_TRANSPORT}, 8092,
+     "9b6d84c62fe46bd8aaf927074ca572708a1d03b39e4b5e935f79ba4d91c23686"),
+    (".github/workflows/ledger-inventory.yml", INVENTORY_FILES | {SHARED_TRANSPORT}, 6178,
+     "a8ef7cafc597e0e032cc97fc59d59099bdfa2fbfc7a6e7989d570fb5f4e70561"),
+    (".github/workflows/owned-devnet-query.yml", PREPARATION_FILES, 4916,
+     "5f0c9e903520ab01d0408ffc71a67f2ebded8bafd771d8b20c678eefc236308c"),
     (".github/workflows/first-insertion-catchup.yml",
-     FIRST_INSERTION_FILES | {"docs/first-insertion-catchup.md"}, 3765,
-     "eb856b43c7f0dc9e374e73f8703a63f6d97a008bd34ba44d43cb382c7ab0cc2a"),
+     FIRST_INSERTION_FILES | {"docs/first-insertion-catchup.md"}, 3773,
+     "5b6ab69b4c90812e4a9b85ffb3d5c28f99e885b837af8ded95ad3e156004e5ad"),
 )
 # Keep every remaining non-document dependency, including all workflows.
 # Refresh only after reviewing dependencies and selecting full runtime CI.

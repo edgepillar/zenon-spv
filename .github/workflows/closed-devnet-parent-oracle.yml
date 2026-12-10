@@ -52,7 +52,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -71,7 +71,7 @@ jobs:
         run: python -I -B tools/gen-state-root-vectors/qualify_closed_parent_oracle_test.py -v
       - name: Prepare exact reference-gas node source and local helpers
         run: python -I -B tools/gen-state-root-vectors/qualify_closed_parent_oracle.py --mode prepare --platform '${{ matrix.platform }}' --workspace "$RUNNER_TEMP/spv-closed-parent-work" --evidence "$RUNNER_TEMP/spv-closed-parent-evidence"
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25.14'
           cache-dependency-path: ${{ runner.temp }}/spv-closed-parent-work/node/go.sum
