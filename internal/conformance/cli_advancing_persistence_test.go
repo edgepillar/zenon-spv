@@ -325,7 +325,7 @@ func (f *advancingPersistenceFixture) check(t *testing.T, args []string, want in
 func (f *advancingPersistenceFixture) finish(t *testing.T, tipIndex int, beforeCalls int64, wantCalls int) {
 	t.Helper()
 	select {
-	case <-f.relay.failures:
+	case _ = <-f.relay.failures:
 		t.Fatal("owned RPC relay failed")
 	default:
 	}

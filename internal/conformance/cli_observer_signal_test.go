@@ -133,7 +133,8 @@ func TestCompiledObserverSignalCancellation(t *testing.T) {
 					cancel()
 					if !settled {
 						select {
-						case <-joined:
+						// After cancel(), only the exit matters, not its status.
+						case _ = <-joined:
 						case <-time.After(10 * time.Second):
 							t.Error("owned observer did not settle")
 						}
