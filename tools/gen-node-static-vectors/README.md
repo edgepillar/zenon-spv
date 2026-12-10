@@ -37,7 +37,7 @@ The recorded node execution used Go 1.25.14 with the local macOS ARM64 CGO
 toolchain. Its build and source evidence are separate from native CI. CI performs
 offline checks of the recorded corpus rather than rebuilding or starting a node.
 
-From the repository root, select an OpenSSL 3 executable explicitly:
+From the repository root, select an OpenSSL 3 or 4 executable explicitly:
 
 ```sh
 python -I -B tools/gen-node-static-vectors/check_test.py -v
@@ -47,7 +47,7 @@ go test ./internal/conformance -run TestNodeStatic -count=1
 
 Replace `COMMIT` with the exact 40-character source revision. This value is a
 caller assertion, not authenticated source provenance. On macOS, use the
-OpenSSL 3 executable rather than the system LibreSSL binary.
+OpenSSL 3 or 4 executable rather than the system LibreSSL binary.
 
 The Python checker first verifies both historical input pins, all 55 selected
 wire records, exact types, and source/scope metadata. It independently

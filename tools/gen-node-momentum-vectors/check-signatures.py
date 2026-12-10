@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check existing node-corpus signatures with verification-only OpenSSL 3.
+"""Check existing node-corpus signatures with verification-only OpenSSL 3 or 4.
 
 Python reconstructs the messages before an independent Ed25519 backend runs.
 No generator, signer, wallet, node, SPV executable or RPC client is invoked.
@@ -316,7 +316,8 @@ class Backend:
             if name in os.environ:
                 self.env[name] = os.environ[name]
         version = self.call(("version",))
-        match = re.match(rb"OpenSSL (3\.[0-9]+\.[0-9]+)\b", version.stdout)
+        # Each run checks its own accept and reject controls; see independent-signatures.md.
+        match = re.match(rb"OpenSSL ([34]\.[0-9]+\.[0-9]+)\b", version.stdout)
         require(version.returncode == 0 and not version.stderr and match is not None, "backend_version")
         self.version = match.group(1).decode("ascii")
 

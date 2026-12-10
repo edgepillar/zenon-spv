@@ -1,12 +1,13 @@
 # Independent node-corpus signature checks
 
 `tools/gen-node-momentum-vectors/check-signatures.py` verifies the existing
-source-pinned corpus signatures with OpenSSL 3's default Ed25519 provider.
-Python independently checks envelope bytes and reconstructs the SHA3-256
-message before verification. The command uses existing fixture signatures;
-it does not generate keys, sign, run a node/SPV executable or contact RPC.
+source-pinned corpus signatures with the default Ed25519 provider of OpenSSL 3
+or 4. Python independently checks envelope bytes and reconstructs the
+SHA3-256 message before verification. The command uses existing fixture
+signatures; it does not generate keys, sign, run a node/SPV executable or
+contact RPC.
 
-From the repository root, with an installed OpenSSL 3 executable:
+From the repository root, with an installed OpenSSL 3 or 4 executable:
 
 ```sh
 python3 -B tools/gen-node-momentum-vectors/check-signatures.py --openssl openssl
@@ -14,12 +15,13 @@ python3 -B tools/gen-node-momentum-vectors/check-signatures_test.py
 ```
 
 `--openssl` accepts an executable path or a command resolved from PATH. The
-backend must identify as OpenSSL 3; there is no automatic fallback or package
-installation. On macOS with a keg-only Homebrew installation, pass
-`--openssl "$(brew --prefix openssl@3)/bin/openssl"`. `--corpus-dir` selects a
-directory containing the same seven corpus schemas. `--source-revision` can
-record a caller-supplied 40-character commit; that claim is not authenticated
-by the command. CI sets it to the actual job checkout revision.
+backend must identify as OpenSSL 3 or 4; there is no automatic fallback or
+package installation. On macOS with a keg-only Homebrew installation, pass
+`--openssl "$(brew --prefix openssl@3)/bin/openssl"` or the `openssl@4`
+equivalent. `--corpus-dir` selects a directory containing the same seven
+corpus schemas. `--source-revision` can record a caller-supplied 40-character
+commit; that claim is not authenticated by the command. CI sets it to the
+actual job checkout revision.
 
 ## What is checked
 
@@ -67,6 +69,16 @@ property query avoid caller configuration. Each child has a 20-second deadline.
 Malformed key/signature widths are refused before backend invocation. An
 arbitrary process failure or key-import diagnostic is not counted as an
 expected signature rejection.
+
+OpenSSL 4 is accepted because every run checks its own controls: each
+original signature must verify and each altered variant must be rejected, or
+the run fails. On macOS ARM64, OpenSSL 4.1.1 and 3.6.5 produced the same exit
+status and stdout in all 763 verification processes of this checker (default
+and `--historical-v1`), the first-v3 checker and the static and account
+checkers. That includes rejecting every `S + L` control. Only the stderr
+text of rejections differed; its hash is recorded but does not decide an
+outcome. CI still selects OpenSSL 3 on every runner, so its evidence records
+a 3.x backend.
 
 ## Reports and limits
 

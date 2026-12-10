@@ -1337,7 +1337,7 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             signature_backend="$(brew --prefix openssl@3)/bin/openssl"
           elif [ "$RUNNER_OS" = Windows ]; then
-            # Git for Windows bundles OpenSSL 4 on newer images; the checkers accept OpenSSL 3.
+            # Git for Windows bundles OpenSSL 4 on newer images; keep OpenSSL 3 like the other runners.
             signature_backend='C:\Program Files\OpenSSL\bin\openssl.exe'
           fi
           python -B tools/gen-node-momentum-vectors/check-signatures.py --openssl "$signature_backend" --source-revision "${{ github.sha }}" > "${{ runner.temp }}/node-signatures.json"
@@ -1354,7 +1354,7 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             signature_backend="$(brew --prefix openssl@3)/bin/openssl"
           elif [ "$RUNNER_OS" = Windows ]; then
-            # Git for Windows bundles OpenSSL 4 on newer images; the checkers accept OpenSSL 3.
+            # Git for Windows bundles OpenSSL 4 on newer images; keep OpenSSL 3 like the other runners.
             signature_backend='C:\Program Files\OpenSSL\bin\openssl.exe'
           fi
           python -I -B tools/gen-node-static-vectors/check.py --openssl "$signature_backend" --source-revision "${{ github.sha }}" > "${{ runner.temp }}/node-static-signatures.json"
@@ -1397,7 +1397,7 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             signature_backend="$(brew --prefix openssl@3)/bin/openssl"
           elif [ "$RUNNER_OS" = Windows ]; then
-            # Git for Windows bundles OpenSSL 4 on newer images; the checkers accept OpenSSL 3.
+            # Git for Windows bundles OpenSSL 4 on newer images; keep OpenSSL 3 like the other runners.
             signature_backend='C:\Program Files\OpenSSL\bin\openssl.exe'
           fi
           python -I -B tools/gen-node-account-vectors/check.py --openssl "$signature_backend" --source-revision "${{ github.sha }}" > "${{ runner.temp }}/node-account-signatures.json"
