@@ -92,7 +92,8 @@ python -I -B tools/gen-node-account-vectors/check.py --openssl openssl
 go test -v -count=1 -run '^TestNodeAccountTransaction' ./internal/conformance
 ```
 
-Use an OpenSSL 3 executable on macOS. Native Linux, macOS Intel and Windows CI
-consume the recorded corpus and export `node-account-signatures.json` alongside
-the preserved signature reports. CI does not rerun the reference node, generate
-signatures, authenticate network context or enable state-value verification.
+Use an OpenSSL 3 or 4 executable on macOS. Native Linux, macOS Intel and
+Windows CI consume the recorded corpus and export `node-account-signatures.json`
+alongside the preserved signature reports. CI does not rerun the reference
+node, generate signatures, authenticate network context or enable state-value
+verification.

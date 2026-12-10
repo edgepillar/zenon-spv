@@ -220,9 +220,15 @@ class SignatureControls(unittest.TestCase):
             self.assertEqual(environment["OPENSSL_CONF"], str(Path(temporary) / "empty.cnf"))
             self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
             self.assertEqual(run.call_args.kwargs["timeout"], 20)
-            with mock.patch.object(CHECKER.subprocess, "run", return_value=process(0, b"LibreSSL 3.3.6\n")):
-                with self.assertRaises(CHECKER.Refused):
-                    CHECKER.Backend(sys.executable, Path(temporary))
+            with mock.patch.object(CHECKER.subprocess, "run", return_value=process(0, b"OpenSSL 4.1.1 1 Dec 2026\n")):
+                self.assertEqual(CHECKER.Backend(sys.executable, Path(temporary)).version, "4.1.1")
+            for banner in (b"LibreSSL 3.3.6\n", b"OpenSSL 1.1.1w 11 Sep 2023\n", b"OpenSSL 5.0.0 1 Jan 2028\n",
+                           b"OpenSSL 34.0.0 1 Jan 2028\n", b"OpenSSL 3.6\n", b"OpenSSL 4.1.1x\n"):
+                with self.subTest(banner=banner):
+                    with mock.patch.object(CHECKER.subprocess, "run", return_value=process(0, banner)):
+                        with self.assertRaises(CHECKER.Refused) as raised:
+                            CHECKER.Backend(sys.executable, Path(temporary))
+                    self.assertEqual(raised.exception.stage, "backend_version")
 
     def test_launch_failure_has_no_invented_backend_returncode(self):
         backend = CHECKER.Backend.__new__(CHECKER.Backend)

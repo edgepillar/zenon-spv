@@ -20,7 +20,7 @@ FIXTURES = {
 }
 BACKEND_INPUTS = {
     "tools/gen-node-momentum-vectors/check-signatures.py":
-        "e4f42f02584bbe7c3e8f39a8bb98f43786bbcf6899b3ecd6b8f6e38ebffbe905",
+        "e2484d315b9f77359c51fef4356968f3b43e7dc9603b6eb1d555e17e024cfe11",
     "tools/gen-node-momentum-vectors/check.py":
         "97ad75294f10aeb877f2e1758eb4361801f458b142e7e4c208bc3e972f562e61",
     "tools/gen-node-momentum-vectors/check_account.py":
