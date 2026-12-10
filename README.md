@@ -68,7 +68,7 @@ make lint       # golangci-lint v2.15.0
 make cover      # coverage report
 ```
 
-Requires Go 1.25+; CI and the native preview build with Go 1.27. Use `GOWORK=off` to build this repository independently of an ambient Go workspace.
+Requires Go 1.25+; CI and the native preview build with Go 1.27.5. Use `GOWORK=off` to build this repository independently of an ambient Go workspace.
 
 ### Fast local tests
 
