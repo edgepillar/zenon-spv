@@ -1,0 +1,59 @@
+# Temporary diagnostic for the Windows "Independent node signatures"
+# refusal (error_stage backend_version) on runner image 20261207.
+# Not for merge: the pull request is closed after the probe runs.
+name: Windows OpenSSL probe (temporary)
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/zz-openssl-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3, 4]
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Probe OpenSSL candidates
+        shell: bash
+        run: |
+          echo "ImageVersion=${ImageVersion:-unset} ImageOS=${ImageOS:-unset}"
+          fsutil fsinfo volumeinfo "${RUNNER_TEMP:0:2}" 2>&1 | grep -i "file system name" || true
+          type -a openssl || true
+          python -B - <<'PY'
+          import hashlib, os, pathlib, shutil, subprocess, tempfile
+          found = shutil.which("openssl")
+          print("python which:", found)
+          seen = set()
+          for candidate in (found, r"C:\Program Files\Git\mingw64\bin\openssl.exe",
+                            r"C:\Program Files\Git\usr\bin\openssl.exe",
+                            r"C:\Program Files\OpenSSL\bin\openssl.exe"):
+              if not candidate or not os.path.exists(candidate):
+                  print("missing:", candidate)
+                  continue
+              path = pathlib.Path(candidate).resolve()
+              if path in seen:
+                  continue
+              seen.add(path)
+              print("==", path, "sha256", hashlib.sha256(path.read_bytes()).hexdigest())
+              for where in ("temp", "c-drive"):
+                  base = os.environ["RUNNER_TEMP"] if where == "temp" else os.environ["USERPROFILE"]
+                  root = pathlib.Path(tempfile.mkdtemp(dir=base))
+                  (root / "empty.cnf").write_bytes(b"")
+                  env = {"PATH": str(path.parent) + os.pathsep + os.defpath, "LC_ALL": "C", "LANG": "C",
+                         "OPENSSL_CONF": str(root / "empty.cnf")}
+                  for name in ("SystemRoot", "WINDIR"):
+                      if name in os.environ:
+                          env[name] = os.environ[name]
+                  for label, selected in (("restricted", env), ("inherited", None)):
+                      result = subprocess.run([str(path), "version"], cwd=root, env=selected,
+                                              stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+                      print("  ", where, label, "rc=%d" % result.returncode,
+                            "stdout=%r" % result.stdout[:200], "stderr=%r" % result.stderr[:600])
+          PY
