@@ -1,0 +1,51 @@
+name: release-attest
+
+# Manual only. A run adds permanent, public entries for the selected release's
+# assets to the Sigstore transparency log. It never runs on pull requests or
+# pushes, and no other workflow receives these permissions.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag whose assets to attest, for example v0.1.0-rc1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    name: Attest release assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download and check the published assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]
+          draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          test "$draft" = false
+          assets="$RUNNER_TEMP/release-assets"
+          mkdir "$assets"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$assets"
+          cd "$assets"
+          sha256sum --check --strict SHA256SUMS
+          # Every asset other than SHA256SUMS must be listed, and only once.
+          listed="$(awk '{print $2}' SHA256SUMS | sort)"
+          present="$(ls -1 | grep -v -x SHA256SUMS | sort)"
+          test "$listed" = "$present"
+          test -z "$(printf '%s\n' "$listed" | uniq -d)"
+          printf 'Attesting %s assets of %s\n' "$(printf '%s\n' "$listed" | wc -l)" "$TAG"
+      - name: Attest the checked assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/release-assets/SHA256SUMS
