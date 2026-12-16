@@ -6,6 +6,8 @@ audit history.
 
 ## Current guidance
 
+- [`SECURITY.md`](SECURITY.md) — supported versions and how to report a
+  vulnerability privately.
 - [`native-roadmap.md`](native-roadmap.md) — adopted product milestones and
   separate consensus/state-root research tracks.
 - [`typed-state-roadmap.md`](typed-state-roadmap.md) — experimental typed
