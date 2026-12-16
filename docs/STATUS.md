@@ -32,6 +32,18 @@ shipped code differs by the peer URL check from PR #534, x/sys v0.44.0 and
 the Go 1.27.5 toolchain. Independent review of those changes, distribution
 review and preview publication remain open.
 
+An [11 December scoped review][rc1-scoped-review] of `238c339` covered the
+`afdac3b` delta and an independent Linux amd64 run. The reviewer had reviewed
+earlier pull requests and wrote none of this code. On Debian 13 with go1.27.5
+from a clean checkout, the `internal/fetch` and `internal/verify` race tests
+passed, and reverting `endpointKey` made the #534 duplicate-peer test fail.
+The offline pilot passed 61 cases with no skipped subtests and reproduced the
+input fingerprint above. The exported Linux candidate verified with its seven
+executables. With those executables and a local mainnet node, a six-header
+bundle was accepted and a five-header bundle was refused because the window
+was not met. This is not a full source audit. Windows and macOS host
+evidence, the full native v1/v2 review and distribution review remain open.
+
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
 archives and 21 binaries against that source. The public Go proxy resolved
@@ -147,7 +159,7 @@ measurement at `f5543e8`.
 | N2 / G3 | **OPEN** | The archived node switched branches, recovered from process interruptions, refused mismatched stored components and rebuilt them from the selected ledger. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. |
-| D6 / G6 | **OPEN** | Independent review and authenticated distribution remain open for each proposed release scope. |
+| D6 / G6 | **OPEN** | A [scoped review][rc1-scoped-review] of the `238c339` delta with a Linux amd64 run is recorded. Full independent review and authenticated distribution remain open for each proposed release scope. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
 
 | Active track | Next action |
@@ -280,6 +292,7 @@ and [readiness history](typed-query-readiness.md).
 [runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
 [preview-source]: https://github.com/edgepillar/zenon-spv/commit/238c339df4ccbe3e5724210c83a64f08c7727c93
 [preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/48603645671/attempts/1
+[rc1-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7613254653
 [earlier-preview-source]: https://github.com/edgepillar/zenon-spv/commit/03932299701eeee373bbedcc319819ce2779e6fb
 [earlier-preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46846328349/attempts/1
 [preview-pr-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46845191185/attempts/1
