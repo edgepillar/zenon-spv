@@ -1,8 +1,8 @@
-# Independent host evidence for the proposed preview
+# Independent host evidence for the v0.1.0-rc1 preview
 
 Item 2 of [issue #527](https://github.com/edgepillar/zenon-spv/issues/527)
 asks for independent target-host evidence, especially on Windows amd64, for
-the proposed preview source
+the [`v0.1.0-rc1`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1) preview source
 [`238c339`](https://github.com/edgepillar/zenon-spv/tree/238c339df4ccbe3e5724210c83a64f08c7727c93).
 This page lists commands to run on your own machine, the results to expect
 and what to share. You build and test from source with your own toolchain;
