@@ -46,6 +46,8 @@ audit history.
   expected results for checking the `v0.1.0-rc1` preview on your own host.
 - [`candidate-artifacts.md`](candidate-artifacts.md) — exact tested native
   executables, report-bound manifests and independent archive/pin checks.
+- [`release-attestations.md`](release-attestations.md) — manual Sigstore
+  attestations for published release assets and how to verify them.
 - [`candidate-stream.md`](candidate-stream.md) — bounded experimental transport,
   exact payload preservation and explicit qualification limits.
 - [`operator-pilot.md`](operator-pilot.md) — explicit trust/state preparation,

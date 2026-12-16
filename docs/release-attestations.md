@@ -1,0 +1,37 @@
+# Release attestations
+
+[`release-attest.yml`](../.github/workflows/release-attest.yml) attests the
+assets of a published GitHub release with
+[`actions/attest`](https://github.com/actions/attest). A maintainer starts it
+by hand with the release tag. For each run it:
+
+- accepts only a version tag and refuses a draft release;
+- downloads every asset and checks it with `sha256sum --check --strict
+  SHA256SUMS`, requiring each asset other than `SHA256SUMS` to be listed
+  exactly once;
+- creates a SLSA build-provenance attestation over the listed names and
+  digests. Sigstore signs it with the workflow's GitHub OIDC identity.
+
+A run adds permanent, public entries to the Sigstore transparency log and the
+repository's attestation store. Only this job receives the `id-token` and
+`attestations` write permissions. Pull requests and pushes never run it.
+
+## Verify a downloaded asset
+
+```sh
+gh attestation verify zenon-spv-v0.1.0-rc1-linux-amd64.tar.gz \
+  --repo edgepillar/zenon-spv \
+  --signer-workflow edgepillar/zenon-spv/.github/workflows/release-attest.yml
+```
+
+## What it shows
+
+A matching attestation shows that a run of this repository's `release-attest`
+workflow saw exactly these bytes as an asset of the named release. Replacing a
+release file without write access to the repository cannot produce one.
+
+It is not provenance for the CI build that compiled the executables. The
+workflow records when the assets were checked, not how they were made. To bind
+an archive to its source and test run, use the CI manifest and
+[the candidate archive checker](candidate-artifacts.md#select-and-check-a-ci-archive).
+It also does not establish an independent review of the release.
