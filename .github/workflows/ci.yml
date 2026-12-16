@@ -35,6 +35,7 @@ jobs:
             /tools/check-ci-change-scope_test.py
             /tools/select-core-ci.py
             /tools/select-core-ci_test.py
+            /tools/check-core-ci.py
             /tools/owned-devnet-query/input_retention.py
             /tools/owned-devnet-query/runner.py
             /tools/owned-devnet-query/model.py
