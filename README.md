@@ -47,7 +47,14 @@ Every ACCEPT carries a machine-readable trust audit + a human-readable caveat. S
 ## Go integration
 
 Import `github.com/edgepillar/zenon-spv` as package `spv` for offline native
-v1/v2 header and account inclusion checks. Run the example from this checkout.
+v1/v2 header and account inclusion checks. The `v0.1.0-rc1` pre-release pins
+the reviewed source:
+
+```bash
+go get github.com/edgepillar/zenon-spv@v0.1.0-rc1
+```
+
+Run the example from this checkout:
 
 ```bash
 go run ./examples/verify-bundle
