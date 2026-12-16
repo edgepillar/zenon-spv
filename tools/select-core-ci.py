@@ -13,8 +13,11 @@ spec = spec_from_file_location("core_scope", ROOT / "tools/check-ci-change-scope
 scope = module_from_spec(spec)
 spec.loader.exec_module(scope)
 
+# Every package check-core-ci.py builds and tests. Only modified .go files in
+# these directories qualify; fixtures and new files keep the full route.
 CORE_DIRECTORIES = frozenset((
-    "cmd/fetch-bundle", "cmd/zenon-spv", "examples/verify-bundle", "internal/buildinfo",
+    "cmd/fetch-bundle", "cmd/zenon-spv", "examples/verify-bundle",
+    "examples/verify-header-archive", "internal/bitcoin", "internal/buildinfo",
     "internal/chain", "internal/conformance", "internal/fetch", "internal/proof",
     "internal/statelock", "internal/syncer", "internal/verify",
 ))
