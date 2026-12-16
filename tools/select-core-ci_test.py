@@ -40,6 +40,18 @@ class CoreRouteTests(unittest.TestCase):
         self.assertEqual(result["route"], "core")
         self.assertEqual(len(result["paths"]), 3)
 
+    def test_every_core_ci_package_directory_is_eligible(self):
+        patches = change(b"internal/bitcoin/tx.go") + change(b"examples/verify-header-archive/main_test.go")
+        result = route.select(route.ROOT, self.prior, self.selection, self.read(patches))
+        self.assertEqual(result["route"], "core")
+        fixture = change(b"internal/bitcoin/testdata/mainnet-vectors.json")
+        self.assertEqual(route.select(route.ROOT, self.prior, self.selection, self.read(fixture))["route"], "existing")
+        core = spec_from_file_location("core_packages", Path(__file__).with_name("check-core-ci.py"))
+        packages = module_from_spec(core)
+        core.loader.exec_module(packages)
+        tested = {name[len(packages.MODULE) + 1:] for name in packages.PACKAGES if name != packages.MODULE}
+        self.assertEqual(set(route.CORE_DIRECTORIES), tested)
+
     def test_mixed_changed_mode_unknown_and_new_files_use_existing_route(self):
         for data in (
             change(b"internal/chain/momentum.go"), change(b"internal/verify/experimental_v3_state.go"),
