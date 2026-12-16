@@ -4,7 +4,9 @@ The selected owned experiment ran on 28 November 2026 at `c64f545`.
 [PR #450](https://github.com/edgepillar/zenon-spv/pull/450) records that result.
 Its Linux consumer and
 parent oracle use the separately qualified source `58e03fa`. The frozen
-native review candidate remains `6ecc231`. [Source and evidence details](typed-query-readiness.md) ·
+native review candidate remains `6ecc231`: the human-review handoff for the
+native v1/v2 core. The proposed preview source below is a later revision, and
+its paragraph lists what changed since `afdac3b`. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
 
 The [public Go API and module path](public-go-api.md) shipped in

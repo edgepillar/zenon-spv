@@ -81,7 +81,8 @@ does not wait for state-root activation. A narrow existing-domain devnet prototy
 does not wait for a complete mainnet inventory, and does not close representative
 production budgets or node recovery/activation gates.
 
-The latest ledger-selected runtime baseline is
+The [native review ledger](review-candidate-changes.md), last cut on
+13 November 2026, selects the runtime baseline
 [`e143ade8507a45a1f125de7bc15b92541036ef85`](https://github.com/edgepillar/zenon-spv/tree/e143ade8507a45a1f125de7bc15b92541036ef85),
 tree `0cfe07a72796b985e4d51483807c7a168d16c2e3`, following the local
 `edgepillar` author/committer merge of
@@ -98,7 +99,8 @@ Linux/macOS record 7,399 PASS events and zero skips; Windows records 7,462 PASS
 and 16 explicit SKIP events. Separate scenario skip ledgers are not added to
 full-suite counts. Documentation-only successors do not advance this runtime
 selection or the fixed human-review candidate. The `5caa58d` record is retained
-verbatim in the historical runtime ledger.
+verbatim in the historical runtime ledger. The current proposed preview
+source and its qualification are in [STATUS](STATUS.md).
 
 The [fixed source-enumeration receipt](source-root-control-reuse.md) lets macOS
 and Windows verify the actual complete-suite root and its six passed children
