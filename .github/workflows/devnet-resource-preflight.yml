@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - name: Resource observation controls
@@ -48,7 +48,7 @@ jobs:
         run: python -I -B tools/devnet-preflight/preflight.py --workspace "${{ runner.temp }}" --minimum-free-bytes 10737418240 --expected-allocation-bytes 8589934592 --report "${{ runner.temp }}/devnet-resource-observation.json"
       - name: Upload bounded read-only observations
         if: ${{ !cancelled() && steps.controls.outcome != 'skipped' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: devnet-resource-${{ matrix.platform }}
           path: |

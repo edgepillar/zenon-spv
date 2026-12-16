@@ -63,16 +63,16 @@ PORTABLE_FILES = TRANSPORT_FILES | EXPORT_FILES | INVENTORY_FILES | PREPARATION_
 TRANSPORT_DOCS = frozenset(("docs/state-root-r1-intake.md",))
 PORTABLE_WORKFLOWS = (
     (".github/workflows/ledger-transport.yml", TRANSPORT_FILES | TRANSPORT_DOCS, 7832,
-     "ead50116d576f1bdbe6487e8d0ffc657046f510e250e2ec9295f0fbec69b8825"),
+     "751bb0d7804823625dbd72caa77a13e368b973e8d8c2836bc057c55c13fc989b"),
     (".github/workflows/ledger-export.yml", EXPORT_FILES | {SHARED_TRANSPORT}, 8092,
-     "9b6d84c62fe46bd8aaf927074ca572708a1d03b39e4b5e935f79ba4d91c23686"),
+     "95d0928f8fb8a1073ab2d641b5ddfce5bd790b3e9fbc026bb4a104db40a4440d"),
     (".github/workflows/ledger-inventory.yml", INVENTORY_FILES | {SHARED_TRANSPORT}, 6178,
-     "a8ef7cafc597e0e032cc97fc59d59099bdfa2fbfc7a6e7989d570fb5f4e70561"),
+     "862632703db6667bfb477cf17f65810866235f03ecb2efb35b01227a6d8c5137"),
     (".github/workflows/owned-devnet-query.yml", PREPARATION_FILES, 4916,
-     "5f0c9e903520ab01d0408ffc71a67f2ebded8bafd771d8b20c678eefc236308c"),
+     "7bc7789157c01abc117cd5ea5b5d859c3cd99332352e05e96ac3ed30b22fb820"),
     (".github/workflows/first-insertion-catchup.yml",
      FIRST_INSERTION_FILES | {"docs/first-insertion-catchup.md"}, 3773,
-     "5b6ab69b4c90812e4a9b85ffb3d5c28f99e885b837af8ded95ad3e156004e5ad"),
+     "c853db0f71a6fdaa19f5858a3e765ff9bc016f3a96ff068186a8f04f14b55711"),
 )
 # Keep every remaining non-document dependency, including all workflows.
 # Refresh only after reviewing dependencies and selecting full runtime CI.
