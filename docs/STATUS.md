@@ -60,6 +60,15 @@ evidence, the full native v1/v2 review and distribution review remain open.
 The [host evidence recipe](independent-host-evidence.md) lists the commands
 and expected results for further independent hosts.
 
+After rc1, `main` changed the code of the seven released programs in one
+place. PR #551 makes `internal/fetch` treat more spellings of one peer URL
+as the same endpoint, such as a trailing root dot, an IPv4-mapped IPv6
+address or a zero-padded port, and six of the programs link that package.
+PR #550 hardened `internal/bitcoin`, which no released program links. A
+later candidate would need its own CI qualification, archive checks and
+review of that delta, as the [release procedure](release-procedure.md)
+describes.
+
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
 archives and 21 binaries against that source. The public Go proxy resolved

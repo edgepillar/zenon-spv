@@ -103,6 +103,24 @@ Hosted macOS arm64 runners did not take a trial job within GitHub's capacity
 limits ([#557](https://github.com/edgepillar/zenon-spv/pull/557)), so native
 macOS qualification stays on the Intel image.
 
+## Documentation links
+
+The separate [`doc-links`](../.github/workflows/doc-links.yml) workflow runs on
+Linux when a Markdown file or the checker changes. It runs
+`tools/check-doc-links.py`, which checks every relative link in tracked
+Markdown files: the target file or directory must exist, and an anchor into a
+Markdown file must name one of its headings or an explicit `<a id>`. Absolute
+URLs and fenced code are not checked. The historical review findings keep
+their original editor-style `file:line` links and are skipped. Run it locally
+before pushing a documentation change:
+
+```sh
+python3 tools/check-doc-links.py
+```
+
+The workflow uses no macOS or Windows runner, so it does not add to the
+[macOS queue](#macos-capacity).
+
 ## Runtime evidence uploads
 
 An individual artifact upload failure leaves subsequent independent checks and
