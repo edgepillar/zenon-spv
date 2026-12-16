@@ -11,11 +11,14 @@ go run ./tools/verify-mainnet-genesis \
   --timeout 60s
 ```
 
-At least two distinct configured endpoint strings are required. Every endpoint
-must return the same complete, locally recomputed height-1 envelope through
-`ledger.getMomentumsByHeight(1, 1)`. One unavailable or malformed endpoint fails
-the cross-check; it cannot be omitted from the reported agreement. The header
-must use mainnet chain ID 1, layout v1, and a zero previous hash.
+At least two configured endpoints are required. Spellings that reach the same
+endpoint, such as a different host case, default port or IP form, are refused
+as duplicates before any request; see the [peer list rules](fetch-bundle.md).
+Every endpoint must return the same complete, locally recomputed height-1
+envelope through `ledger.getMomentumsByHeight(1, 1)`. One unavailable or
+malformed endpoint fails the cross-check; it cannot be omitted from the
+reported agreement. The header must use mainnet chain ID 1, layout v1, and a
+zero previous hash.
 
 An explicit `--expected <64-hex-hash>` replaces the default expected hash and
 is identified as an explicit pin in the report. A `0x` prefix is supported;

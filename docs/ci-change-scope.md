@@ -80,6 +80,29 @@ These are individual hosted observations with unknown cache state. The
 subset. Its cold and warm build-cache measurements are recorded in
 [PR #470](https://github.com/edgepillar/zenon-spv/pull/470).
 
+### macOS capacity
+
+Since `69bf777` (2 December 2026), every push to `main` runs full
+qualification whatever scope the selector chooses, so each `main` commit has
+its own runtime evidence. The documentation row above predates that rule:
+a documentation-only merge now costs a full run.
+
+The account runs at most five macOS jobs at once, and that limit, not
+runner supply, sets the macOS queue. A full run uses two macOS jobs: the
+native platform job, about 26 minutes, and the darwin recorded oracles, about
+12 minutes. The core route uses one macOS job of about 6 minutes, and each
+portable workflow change adds one more. To keep the queue short:
+
+- merge several reviewed pull requests locally and push them together, so
+  only the final `main` head runs;
+- a newer push to a pull request cancels that pull request's older run;
+  pushes to `main` are never cancelled;
+- prefer changes the core route accepts when a change is that narrow.
+
+Hosted macOS arm64 runners did not take a trial job within GitHub's capacity
+limits ([#557](https://github.com/edgepillar/zenon-spv/pull/557)), so native
+macOS qualification stays on the Intel image.
+
 ## Runtime evidence uploads
 
 An individual artifact upload failure leaves subsequent independent checks and
