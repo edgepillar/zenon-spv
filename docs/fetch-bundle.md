@@ -21,7 +21,10 @@ the generated checkpoint, validate the full chain, or establish finality.
   quorum are not silently reduced, and diagnostics name only list positions.
   Comparison removes surrounding whitespace and folds spellings that net/http
   requests identically: scheme and host case, a default port, an empty path
-  and a fragment. Other distinct strings can still reach the same peer.
+  and a fragment. IP addresses take their canonical form, so uncompressed
+  IPv6 and IPv4-mapped IPv6 match the plain address, and a host name's
+  trailing root dot is ignored. Other distinct strings, such as two DNS
+  names for one server, can still reach the same peer.
 
 Endpoint counts do not establish independent operators. Multi-peer agreement
 does not make a checkpoint obtained from those peers an independent trust root.

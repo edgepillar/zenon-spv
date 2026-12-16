@@ -66,6 +66,11 @@ func TestEquivalentPeerURLSpellingsCannotSupplyQuorum(t *testing.T) {
 		{"http://node.example:80/", "HTTP://NODE.EXAMPLE"},
 		{"https://[2001:DB8::1]:443", "https://[2001:db8::1]/"},
 		{"https://node.example/rpc#a", "https://node.example/rpc#b"},
+		{"https://[2001:0db8:0000:0000:0000:0000:0000:0001]", "https://[2001:db8::1]"},
+		{"http://[::ffff:127.0.0.1]:8545/", "http://127.0.0.1:8545"},
+		{"https://[::FFFF:7F00:1]:8545", "https://127.0.0.1:8545"},
+		{"https://node.example./", "https://node.example"},
+		{"https://NODE.EXAMPLE.:443", "https://node.example/"},
 	} {
 		if err := NewMultiClient(pair[:]).Validate(); !errors.Is(err, ErrInvalidPeerConfiguration) {
 			t.Errorf("%q and %q: got %v, want ErrInvalidPeerConfiguration", pair[0], pair[1], err)
@@ -79,6 +84,11 @@ func TestEquivalentPeerURLSpellingsCannotSupplyQuorum(t *testing.T) {
 		{"https://node.example/?a=1", "https://node.example/?a=2"},
 		{"https://one@node.example", "https://two@node.example"},
 		{"not a url", "Not A Url"},
+		{"https://[fe80::1%25en0]", "https://[fe80::1%25en1]"},
+		{"https://[2001:db8::1]", "https://[2001:db8::2]"},
+		{"https://127.0.0.1", "https://[::1]"},
+		{"https://node.example", "https://node.example.com"},
+		{"https://node.example..", "https://node.example"},
 	} {
 		if err := NewMultiClient(pair[:]).Validate(); err != nil {
 			t.Errorf("%q and %q are distinct endpoints: %v", pair[0], pair[1], err)

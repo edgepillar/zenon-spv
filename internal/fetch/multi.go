@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -89,9 +90,12 @@ func (m *MultiClient) requiredQuorum() (int, error) {
 }
 
 // endpointKey folds URL spellings that net/http requests identically:
-// scheme and host case, a default port, an empty path and a fragment.
-// Paths, queries, user information and ports otherwise stay distinct.
-// A value that does not parse as an absolute URL is compared exactly.
+// scheme and host case, a default port, an empty path and a fragment. An IP
+// address takes its canonical form, so zero-padded or uncompressed IPv6 and
+// IPv4-mapped IPv6 match the plain address, and a host name loses one
+// trailing root dot. Paths, queries, user information, ports and IPv6 zones
+// otherwise stay distinct. A value that does not parse as an absolute URL is
+// compared exactly.
 func endpointKey(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Opaque != "" || u.Host == "" {
@@ -99,6 +103,11 @@ func endpointKey(raw string) string {
 	}
 	scheme := strings.ToLower(u.Scheme)
 	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if addr, err := netip.ParseAddr(host); err == nil {
+		host = addr.Unmap().String()
+	} else if len(host) > 1 {
+		host = strings.TrimSuffix(host, ".")
+	}
 	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
 		port = ""
 	}
