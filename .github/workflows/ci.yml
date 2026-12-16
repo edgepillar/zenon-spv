@@ -43,7 +43,7 @@ jobs:
             /tools/owned-devnet-query/sources.py
             /tools/owned-devnet-query/query_checks.py
             /tools/owned-devnet-query/reference-gas-contract.json
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - name: Select paired owned-input retention
@@ -132,19 +132,19 @@ jobs:
                   required = {}
                   if names & (transport | {'docs/state-root-r1-intake.md'}):
                       required['.github/workflows/ledger-transport.yml'] = (
-                          'ead50116d576f1bdbe6487e8d0ffc657046f510e250e2ec9295f0fbec69b8825', 7832)
+                          '751bb0d7804823625dbd72caa77a13e368b973e8d8c2836bc057c55c13fc989b', 7832)
                   if shared in names or names & exporter:
                       required['.github/workflows/ledger-export.yml'] = (
-                          '9b6d84c62fe46bd8aaf927074ca572708a1d03b39e4b5e935f79ba4d91c23686', 8092)
+                          '95d0928f8fb8a1073ab2d641b5ddfce5bd790b3e9fbc026bb4a104db40a4440d', 8092)
                   if shared in names or names & inventory:
                       required['.github/workflows/ledger-inventory.yml'] = (
-                          'a8ef7cafc597e0e032cc97fc59d59099bdfa2fbfc7a6e7989d570fb5f4e70561', 6178)
+                          '862632703db6667bfb477cf17f65810866235f03ecb2efb35b01227a6d8c5137', 6178)
                   if names & preparation:
                       required['.github/workflows/owned-devnet-query.yml'] = (
-                          '5f0c9e903520ab01d0408ffc71a67f2ebded8bafd771d8b20c678eefc236308c', 4916)
+                          '7bc7789157c01abc117cd5ea5b5d859c3cd99332352e05e96ac3ed30b22fb820', 4916)
                   if names & (first_insertion | {'docs/first-insertion-catchup.md'}):
                       required['.github/workflows/first-insertion-catchup.yml'] = (
-                          '5b6ab69b4c90812e4a9b85ffb3d5c28f99e885b837af8ded95ad3e156004e5ad', 3773)
+                          'c853db0f71a6fdaa19f5858a3e765ff9bc016f3a96ff068186a8f04f14b55711', 3773)
                   assert value['required_workflows'] == list(required)
                   assert value['portable_workflows'] == [
                       {'path': path, 'sha256': digest, 'bytes': size, 'base_matches_checkout': True}
@@ -211,7 +211,7 @@ jobs:
           retention-days: 14
       - name: Upload change scope selection
         if: ${{ !cancelled() && steps.scope_controls.outcome != 'skipped' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-change-scope
           path: |
