@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -200,5 +201,22 @@ func TestCheckNotFuture(t *testing.T) {
 	}
 	if err := CheckNotFuture(h, time.Unix(1_000_000-7201, 0)); !errors.Is(err, ErrTimeTooNew) {
 		t.Errorf("beyond two hours: got %v, want ErrTimeTooNew", err)
+	}
+}
+
+// A batch whose first header fails must not reserve memory for all of it.
+func TestExtendRefusesBeforeReservingTheBatch(t *testing.T) {
+	v := loadVectors(t)
+	c := newChain(t, MainNet(), v.checkpoint(t, 907190, 905184))
+	headers := make([]Header, 200_000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := c.Extend(headers)
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrLinkage) {
+		t.Fatalf("got %v, want ErrLinkage", err)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+		t.Errorf("refusing the first header allocated %d bytes", allocated)
 	}
 }

@@ -68,6 +68,37 @@ func TestTxInclusionRefusals(t *testing.T) {
 	}
 }
 
+// Only position 0 of a block holds a coinbase. A second coinbase at a later
+// position of a well-formed tree is refused.
+func TestTxInclusionRefusesCoinbaseAfterIndexZero(t *testing.T) {
+	coinbase := func(tag byte) []byte {
+		return encode(&Transaction{
+			Version: 1,
+			Inputs: []TxIn{{PreviousOutput: OutPoint{Index: 0xffffffff},
+				SignatureScript: []byte{0x01, tag}, Sequence: 0xffffffff}},
+			Outputs: []TxOut{{Value: 50, PkScript: []byte{0x51}}},
+		}, false)
+	}
+	first, spend := coinbase(1), encode(validSpend(), false)
+	for name, tc := range map[string]struct {
+		second []byte
+		want   error
+	}{
+		"spend at index 1":    {spend, nil},
+		"coinbase at index 1": {coinbase(2), ErrMerkleProof},
+	} {
+		ids := []Hash{TxID(first), TxID(tc.second)}
+		root, branch := merkleBranch(ids, 1)
+		_, coinbaseBranch := merkleBranch(ids, 0)
+		_, err := VerifyTxInclusion(root, TxInclusion{
+			Tx: tc.second, Index: 1, Branch: branch, Coinbase: first, CoinbaseBranch: coinbaseBranch,
+		})
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", name, err, tc.want)
+		}
+	}
+}
+
 // An inner node's two children serialize to 64 bytes that hash to the node
 // itself. The coinbase-fixed depth and the 64-byte refusal each reject them.
 func TestTxInclusionRefusesInnerNodeAsTransaction(t *testing.T) {

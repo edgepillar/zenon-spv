@@ -190,7 +190,9 @@ func (c *Chain) stateAt(height uint32) state {
 func (c *Chain) verify(s state, headers []Header, offset int) ([]entry, *big.Int, error) {
 	interval := c.params.RetargetInterval()
 	retained := int(s.height-c.base) + 1
-	added := make([]entry, 0, min(len(headers), MaxChainLength-retained))
+	// Grow with verified headers rather than reserving for the whole batch
+	// before its first header is checked.
+	added := make([]entry, 0, min(len(headers), MaxChainLength-retained, int(interval)))
 	work := new(big.Int)
 	for i, h := range headers {
 		if retained+len(added) >= MaxChainLength || s.height == math.MaxUint32 {
@@ -271,6 +273,11 @@ type ConnectResult struct {
 // replaces. headers[0] must link to a retained hash; headers already active
 // are skipped. A branch that fails a rule returns an error and changes
 // nothing. Callers with a clock apply CheckNotFuture to each header first.
+//
+// A valid branch that is not adopted is not retained either. Its headers
+// cannot be extended by a later call, because they are no longer known as
+// parents. To try such a branch again with more headers, buffer it and
+// resubmit it from its fork point.
 func (c *Chain) Connect(headers []Header) (ConnectResult, error) {
 	if len(headers) == 0 {
 		return ConnectResult{ForkHeight: c.Height(), Adopted: true}, nil

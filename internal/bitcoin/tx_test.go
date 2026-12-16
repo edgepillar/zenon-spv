@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -179,6 +180,60 @@ func TestSegwitTransactionBuriedInVerifiedChain(t *testing.T) {
 	now := time.Unix(int64(v.header(t, 907205).Time), 0)
 	if got, err := c.Burial(tv.Height, header.BlockHash(), now, time.Hour); err != nil || got != 6 {
 		t.Errorf("Burial = %d, %v; want 6", got, err)
+	}
+}
+
+// The header's Merkle root commits to the txid, so VerifyTxInclusion must
+// return exactly the non-witness transaction even from a witness proof.
+func TestTxInclusionReturnsOnlyCommittedData(t *testing.T) {
+	v, tv := loadVectors(t), loadTransactionVectors(t)
+	header := v.header(t, tv.Height)
+	raw := decodeHex(t, tv.Transaction.Raw)
+	if !parse(t, raw).HasWitness() {
+		t.Fatal("the fixture must be a witness serialization")
+	}
+	got, err := VerifyTxInclusion(header.MerkleRoot, TxInclusion{
+		Tx: raw, Index: tv.Transaction.Pos, Branch: tv.Transaction.branch(t),
+		Coinbase: decodeHex(t, tv.Coinbase.Raw), CoinbaseBranch: tv.Coinbase.branch(t),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := parse(t, parse(t, raw).Stripped())
+	if got.HasWitness() || got.WTxID() != got.TxID() || !reflect.DeepEqual(got, want) {
+		t.Fatal("the returned transaction carries data the Merkle root does not commit to")
+	}
+	for i, in := range got.Inputs {
+		if len(in.Witness) != 0 {
+			t.Errorf("input %d keeps %d witness items", i, len(in.Witness))
+		}
+	}
+}
+
+// Weight counts the non-witness size four times. A transaction at the
+// block weight limit parses; one unit more cannot be in any block.
+func TestParseTransactionWeightLimit(t *testing.T) {
+	tx := validSpend()
+	tx.Outputs[0].PkScript = make([]byte, 400_000)
+	stripped := len(encode(tx, false))
+	// The witness adds a 2-byte marker, a 1-byte item count and a 5-byte
+	// CompactSize length before the item itself.
+	tx.Inputs[0].Witness = [][]byte{make([]byte, MaxTransactionSize-4*stripped-8)}
+	for _, extra := range []int{0, 1} {
+		item := make([]byte, len(tx.Inputs[0].Witness[0])+extra)
+		tx.Inputs[0].Witness[0] = item
+		raw := encode(tx, true)
+		weight := 3*len(encode(tx, false)) + len(raw)
+		if weight != MaxTransactionSize+extra || len(raw) > MaxTransactionSize {
+			t.Fatalf("fixture weight %d, size %d", weight, len(raw))
+		}
+		_, err := ParseTransaction(raw)
+		if extra == 0 && err != nil {
+			t.Errorf("weight %d: %v", weight, err)
+		}
+		if extra == 1 && !errors.Is(err, ErrTransaction) {
+			t.Errorf("weight %d: got %v, want ErrTransaction", weight, err)
+		}
 	}
 }
 
