@@ -8,6 +8,8 @@ audit history.
 
 - [`SECURITY.md`](SECURITY.md) — supported versions and how to report a
   vulnerability privately.
+- [`release-procedure.md`](release-procedure.md) — the steps that produced
+  `v0.1.0-rc1`, for later release candidates.
 - [`native-roadmap.md`](native-roadmap.md) — adopted product milestones and
   separate consensus/state-root research tracks.
 - [`typed-state-roadmap.md`](typed-state-roadmap.md) — experimental typed
