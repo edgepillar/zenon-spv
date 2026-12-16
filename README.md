@@ -5,9 +5,11 @@ A resource-bounded SPV (Simplified Payment Verifier) for the Zenon Network of Mo
 This module is the implementation. The [verification contract](docs/verification-contract.md) defines current guarantees; the sibling [`zenon-spv-vault`](https://github.com/0x3639/zenon-spv-vault) provides design history and upstream context. See the [development roadmap](docs/native-roadmap.md) for the staged product and research tracks.
 
 The native verifier checks offline v1/v2 header and account-block inclusion.
-Its `v0.1.0-rc1` read-only inclusion preview is in preparation; see
-[status](docs/STATUS.md). Zeno, state-root and node research is collected
-under [Research and experimental tracks](#research-and-experimental-tracks).
+Its `v0.1.0-rc1` read-only inclusion preview is a
+[GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1)
+with Linux, macOS and Windows amd64 executables; see [status](docs/STATUS.md).
+Zeno, state-root and node research is collected under
+[Research and experimental tracks](#research-and-experimental-tracks).
 
 ## Status
 
