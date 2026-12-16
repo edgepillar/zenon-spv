@@ -48,6 +48,8 @@ jobs:
         run: python tools/check-candidate-archive_test.py -v
       - name: Candidate stream transport controls
         run: python -I -B tools/candidate_stream_test.py -v
+      - name: Release packaging controls
+        run: python -I -B tools/package-release_test.py -v
       - name: Source-bound candidate stream controls
         run: python -I -B tools/check-source-candidate-stream_test.py -v
       - name: Direct candidate validation controls
@@ -859,6 +861,8 @@ jobs:
         run: python tools/check-candidate-archive_test.py -v
       - name: Candidate stream transport controls
         run: python -I -B tools/candidate_stream_test.py -v
+      - name: Release packaging controls
+        run: python -I -B tools/package-release_test.py -v
       - name: Source-bound candidate stream controls
         run: python -I -B tools/check-source-candidate-stream_test.py -v
       - name: Direct candidate validation controls
