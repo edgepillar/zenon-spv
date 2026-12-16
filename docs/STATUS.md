@@ -19,9 +19,11 @@ them. The files are not signed. The Go module resolves `@v0.1.0-rc1` to the
 same commit. Later candidates follow the [release procedure](release-procedure.md):
 [`tools/package-release.py`](candidate-artifacts.md#package-a-release)
 rebuilt the rc1 assets byte for byte, a manual
-[attestation workflow](release-attestations.md) can sign published assets, and
-full CI also builds a `darwin/arm64` candidate on Apple Silicon. Vulnerability
-reports follow the [security policy](SECURITY.md).
+[attestation workflow](release-attestations.md) can sign published assets.
+Vulnerability reports follow the [security policy](SECURITY.md). CI builds
+macOS executables on the Intel image only. Hosted Apple Silicon runners did
+not take a trial job within GitHub's capacity limits, and the `darwin/amd64`
+executables run on Apple Silicon under Rosetta 2.
 
 The preview source is [`238c339`][preview-source], the merge
 of PR #543. Its [main CI][preview-ci] passed full Linux amd64, macOS amd64
