@@ -612,6 +612,15 @@ jobs:
           python -I -B tools/check-query-consumer.py --consumer "$consumer_binary" --source-revision "${{ github.sha }}"
       - name: Vet
         run: go vet ./...
+      - name: Root module gofmt
+        shell: bash
+        # Every tracked Go file outside the separate tools/*/go.mod modules.
+        run: |
+          files="$RUNNER_TEMP/root-go-files.txt"
+          python -I -B -c 'import subprocess; ls = lambda p: [f for f in subprocess.run(["git", "ls-files", "-z", "--", p], capture_output=True, check=True).stdout.decode().split("\0") if f]; nested = tuple(m[:-len("go.mod")] for m in ls("*go.mod") if "/" in m); print("\n".join(f for f in ls("*.go") if not f.startswith(nested)))' > "$files"
+          test -s "$files"
+          unformatted=$(tr '\n' '\0' < "$files" | xargs -0 gofmt -l)
+          if [ -n "$unformatted" ]; then printf 'gofmt -l reports unformatted root-module files:\n%s\n' "$unformatted"; exit 1; fi
       - name: Test
         id: root_suite
         # Execute every root-module package once. Project the unchanged selected
