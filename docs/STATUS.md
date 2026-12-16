@@ -43,6 +43,8 @@ executables. With those executables and a local mainnet node, a six-header
 bundle was accepted and a five-header bundle was refused because the window
 was not met. This is not a full source audit. Windows and macOS host
 evidence, the full native v1/v2 review and distribution review remain open.
+The [host evidence recipe](independent-host-evidence.md) lists the commands
+and expected results for further independent hosts.
 
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
