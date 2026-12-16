@@ -90,9 +90,10 @@ key. The workflow packages those same files into one canonical
 nine-member ZIPs remain readable and keep their original evidence identities.
 Do not infer a successful full pipeline merely from an upload step.
 
-The current hosted macOS job uses the Intel image and produces `darwin/amd64`
-binaries. Match the artifact manifest to the intended OS and architecture;
-these results do not establish hosted macOS ARM coverage for this successor.
+Hosted macOS runs on the Intel image (`macos-15-intel`, `darwin/amd64`) and
+on Apple Silicon (`macos-15`, `darwin/arm64`); each uploads its own
+`tested-candidate-*` artifact. Match the artifact manifest to the intended OS
+and architecture.
 
 Before that upload, native CI also checks the actual exported directory with
 `tools/check-exported-candidate.py`. It independently reads the current
