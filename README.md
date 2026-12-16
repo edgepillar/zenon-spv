@@ -404,6 +404,7 @@ against the current-node identity proposal. It adds no runtime acceptance.
 ## Layout
 
 ```
+spv.go                      # Public Go API (package spv); see docs/public-go-api.md
 cmd/
   zenon-spv/                # CLI: verify-headers, verify-commitment, verify-segment,
                             #      verify-state-value, watch
@@ -416,7 +417,15 @@ internal/
                             #              ADR 0001 for the future protobuf3 form)
   fetch/                    # JSON-RPC client + MultiClient (k-of-n agreement)
   syncer/                   # Stateful watch loop, persist-before-advance invariant
+  statelock/                # Exclusive writer lock for a trusted state path
+  buildinfo/                # Privacy-filtered build identity for `version`
+  conformance/              # Compiled-CLI and recorded-corpus conformance tests
+  bitcoin/                  # Experimental offline Bitcoin header and tx binding;
+                            #   not linked into any executable
   testdata/                 # Deterministic fixtures (headers_valid.json, etc.)
+examples/
+  verify-bundle/            # Offline fixture inclusion through the public Go API
+  verify-header-archive/    # Batched header-archive replay with a saved checkpoint
 tools/
   derive-checkpoints/       # Generate checkpoint commitment evidence
   derive-producer-schedule/ # Derive a per-momentum producer schedule from peer quorum
