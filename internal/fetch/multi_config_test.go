@@ -66,6 +66,13 @@ func TestEquivalentPeerURLSpellingsCannotSupplyQuorum(t *testing.T) {
 		{"http://node.example:80/", "HTTP://NODE.EXAMPLE"},
 		{"https://[2001:DB8::1]:443", "https://[2001:db8::1]/"},
 		{"https://node.example/rpc#a", "https://node.example/rpc#b"},
+		{"https://[2001:0db8:0000:0000:0000:0000:0000:0001]", "https://[2001:db8::1]"},
+		{"http://[::ffff:127.0.0.1]:8545/", "http://127.0.0.1:8545"},
+		{"https://[::FFFF:7F00:1]:8545", "https://127.0.0.1:8545"},
+		{"https://node.example./", "https://node.example"},
+		{"https://NODE.EXAMPLE.:443", "https://node.example/"},
+		{"http://node.example:080", "http://node.example"},
+		{"https://node.example:08443", "https://node.example:8443"},
 	} {
 		if err := NewMultiClient(pair[:]).Validate(); !errors.Is(err, ErrInvalidPeerConfiguration) {
 			t.Errorf("%q and %q: got %v, want ErrInvalidPeerConfiguration", pair[0], pair[1], err)
@@ -79,6 +86,11 @@ func TestEquivalentPeerURLSpellingsCannotSupplyQuorum(t *testing.T) {
 		{"https://node.example/?a=1", "https://node.example/?a=2"},
 		{"https://one@node.example", "https://two@node.example"},
 		{"not a url", "Not A Url"},
+		{"https://[fe80::1%25en0]", "https://[fe80::1%25en1]"},
+		{"https://[2001:db8::1]", "https://[2001:db8::2]"},
+		{"https://127.0.0.1", "https://[::1]"},
+		{"https://node.example", "https://node.example.com"},
+		{"https://node.example..", "https://node.example"},
 	} {
 		if err := NewMultiClient(pair[:]).Validate(); err != nil {
 			t.Errorf("%q and %q are distinct endpoints: %v", pair[0], pair[1], err)
@@ -264,4 +276,20 @@ func TestMultiZeroQuorumAgreementAndDisagreement(t *testing.T) {
 			t.Fatalf("quorum %d masked disagreement: %v", q, err)
 		}
 	}
+}
+
+// The key of a key is itself, so two spellings never fold to different keys
+// depending on how often they were normalized.
+func FuzzEndpointKeyIsStable(f *testing.F) {
+	for _, seed := range []string{"https://node.example", "http://[::ffff:127.0.0.1]:8545/",
+		"https://user@Node.Example.:443/a?b#c", "https://[fe80::1%25en0]/", "not a url", "A0000://000000000..",
+		"http://d::ffff:127.0.0.1.:00000", "A://%25800",
+		"//://0"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		if key := endpointKey(raw); endpointKey(key) != key {
+			t.Fatalf("endpointKey(%q) = %q is not stable", raw, key)
+		}
+	})
 }

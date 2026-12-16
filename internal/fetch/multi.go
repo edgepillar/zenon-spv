@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -89,16 +91,30 @@ func (m *MultiClient) requiredQuorum() (int, error) {
 }
 
 // endpointKey folds URL spellings that net/http requests identically:
-// scheme and host case, a default port, an empty path and a fragment.
-// Paths, queries, user information and ports otherwise stay distinct.
-// A value that does not parse as an absolute URL is compared exactly.
+// scheme and host case, port number spelling, a default port, an empty path
+// and a fragment. An IP address takes its canonical form, so zero-padded or
+// uncompressed IPv6 and IPv4-mapped IPv6 match the plain address, and a host
+// loses a single trailing root dot. Folding errs toward treating two spellings
+// as one peer, which refuses the configuration. Paths, queries, user information, ports and IPv6 zones
+// otherwise stay distinct. A value that does not parse as an absolute URL is
+// compared exactly.
 func endpointKey(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.Opaque != "" || u.Host == "" {
+	if err != nil || !u.IsAbs() || u.Opaque != "" || u.Hostname() == "" {
 		return raw
 	}
 	scheme := strings.ToLower(u.Scheme)
 	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if len(host) > 1 && strings.HasSuffix(host, ".") && !strings.HasSuffix(host, "..") {
+		// One trailing root dot names the same host; an empty label does not.
+		host = strings.TrimSuffix(host, ".")
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		host = addr.Unmap().String()
+	}
+	if number, err := strconv.ParseUint(port, 10, 16); err == nil {
+		port = strconv.FormatUint(number, 10)
+	}
 	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
 		port = ""
 	}
@@ -108,18 +124,13 @@ func endpointKey(raw string) string {
 	} else if strings.Contains(host, ":") {
 		authority = "[" + host + "]"
 	}
-	if u.User != nil {
-		authority = u.User.String() + "@" + authority
+	// url.URL escapes each part consistently, so a key parses back to itself.
+	key := url.URL{Scheme: scheme, User: u.User, Host: authority, Path: u.Path, RawPath: u.RawPath,
+		RawQuery: u.RawQuery, ForceQuery: u.ForceQuery}
+	if key.Path == "" {
+		key.Path, key.RawPath = "/", ""
 	}
-	path := u.EscapedPath()
-	if path == "" {
-		path = "/"
-	}
-	key := scheme + "://" + authority + path
-	if u.ForceQuery || u.RawQuery != "" {
-		key += "?" + u.RawQuery
-	}
-	return key
+	return key.String()
 }
 
 // peerResult captures one peer's response to a fan-out query.
