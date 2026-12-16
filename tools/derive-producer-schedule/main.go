@@ -238,8 +238,10 @@ func deriveSchedule(
 	return schedule, nil
 }
 
-// Validate before RPC or allocation. Distinct URL strings are necessary but
-// cannot establish independent operators; aliases may reach the same node.
+// Validate before RPC or allocation, including the per-peer frontier requests
+// that precede MultiClient fetches. Spellings that net/http requests
+// identically are refused as one endpoint. Distinct endpoints still cannot
+// establish independent operators; aliases may reach the same node.
 func validateDerivationInputs(multi *fetch.MultiClient, from, through uint64) ([]string, error) {
 	if from < 2 || through < from {
 		return nil, errors.New("schedule range must start after genesis and end at or above its start")
@@ -268,6 +270,9 @@ func validateDerivationInputs(multi *fetch.MultiClient, from, through uint64) ([
 		}
 		seen[strings.TrimSpace(p.URL)] = true
 		urls = append(urls, p.URL)
+	}
+	if err := multi.Validate(); err != nil {
+		return nil, err
 	}
 	return urls, nil
 }

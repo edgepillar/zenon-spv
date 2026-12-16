@@ -107,6 +107,14 @@ func TestDeriveSchedulePreflightBeforeRPC(t *testing.T) {
 		{"huge range", 2, math.MaxUint64, nil, "resource limit"},
 		{"single peer", 2, 6, func(m *fetch.MultiClient) { m.Peers = m.Peers[:1] }, "two distinct peers"},
 		{"duplicate peer", 2, 6, func(m *fetch.MultiClient) { m.Peers[1] = m.Peers[0] }, "duplicate peer"},
+		// Spellings that net/http requests identically are the same endpoint,
+		// so they must be refused before the per-peer frontier requests.
+		{"equivalent scheme case", 2, 6, func(m *fetch.MultiClient) {
+			m.Peers[1].URL = strings.Replace(m.Peers[0].URL, "http://", "HTTP://", 1)
+		}, "duplicates the configured URL"},
+		{"equivalent mapped address", 2, 6, func(m *fetch.MultiClient) {
+			m.Peers[1].URL = strings.Replace(m.Peers[0].URL, "127.0.0.1", "[::ffff:127.0.0.1]", 1)
+		}, "duplicates the configured URL"},
 		{"nil peer", 2, 6, func(m *fetch.MultiClient) { m.Peers[1] = nil }, "endpoint is empty"},
 		{"empty peer", 2, 6, func(m *fetch.MultiClient) { m.Peers[1].URL = " " }, "endpoint is empty"},
 		{"quorum one", 2, 6, func(m *fetch.MultiClient) { m.Quorum = 1 }, "quorum"},
