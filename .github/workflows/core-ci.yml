@@ -47,6 +47,8 @@ jobs:
             /go.sum
             /spv.go
             /spv_test.go
+            /notices_test.go
+            /THIRD_PARTY_NOTICES
             /.github/actions/upload-runtime-evidence/
             /.github/workflows/ci.yml
             /.github/workflows/core-ci.yml
@@ -105,7 +107,7 @@ jobs:
           GOSUMDB: 'off'
         run: |
           go vet . ./cmd/... ./internal/... ./examples/...
-          unformatted=$(gofmt -l spv.go spv_test.go cmd examples internal)
+          unformatted=$(gofmt -l spv.go spv_test.go notices_test.go cmd examples internal)
           if [ -n "$unformatted" ]; then printf 'gofmt -l reports unformatted core files:\n%s\n' "$unformatted"; exit 1; fi
           python -E -s -B tools/gen-node-momentum-vectors/check.py
           python -E -s -B tools/gen-node-momentum-vectors/check-account-amounts.py internal/testdata/conformance/account-amounts.json
