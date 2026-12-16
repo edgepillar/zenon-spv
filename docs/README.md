@@ -6,10 +6,14 @@ audit history.
 
 ## Current guidance
 
+- [`SECURITY.md`](SECURITY.md) — supported versions and how to report a
+  vulnerability privately.
 - [`native-roadmap.md`](native-roadmap.md) — adopted product milestones and
   separate consensus/state-root research tracks.
 - [`typed-state-roadmap.md`](typed-state-roadmap.md) — experimental typed
   queries, snapshot preparation and production gates.
+- [`research-tracks.md`](research-tracks.md) — Zeno, state-root, ledger and
+  node experiments separate from the native preview.
 - [`STATUS.md`](STATUS.md) — scoped native and Zeno delivery results and open gates.
 - [`typed-query-readiness.md`](typed-query-readiness.md) — acceptance
   scope, selected sources and recorded attempts.
@@ -38,6 +42,8 @@ audit history.
   metadata and explicit unknown/modified build handling.
 - [`go-vulnerability-scan.md`](go-vulnerability-scan.md) — govulncheck runs for
   each native target on Go changes, `main` pushes and a weekly schedule.
+- [`independent-host-evidence.md`](independent-host-evidence.md) — commands and
+  expected results for checking the `v0.1.0-rc1` preview on your own host.
 - [`candidate-artifacts.md`](candidate-artifacts.md) — exact tested native
   executables, report-bound manifests and independent archive/pin checks.
 - [`candidate-stream.md`](candidate-stream.md) — bounded experimental transport,

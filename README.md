@@ -5,9 +5,11 @@ A resource-bounded SPV (Simplified Payment Verifier) for the Zenon Network of Mo
 This module is the implementation. The [verification contract](docs/verification-contract.md) defines current guarantees; the sibling [`zenon-spv-vault`](https://github.com/0x3639/zenon-spv-vault) provides design history and upstream context. See the [development roadmap](docs/native-roadmap.md) for the staged product and research tracks.
 
 The native verifier checks offline v1/v2 header and account-block inclusion.
-Its `v0.1.0-rc1` read-only inclusion preview is in preparation; see
-[status](docs/STATUS.md). Zeno, state-root and node research is collected
-under [Research and experimental tracks](#research-and-experimental-tracks).
+Its `v0.1.0-rc1` read-only inclusion preview is a
+[GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1)
+with Linux, macOS and Windows amd64 executables; see [status](docs/STATUS.md).
+Zeno, state-root and node research is collected under
+[Research and experimental tracks](#research-and-experimental-tracks).
 
 ## Status
 
@@ -45,7 +47,14 @@ Every ACCEPT carries a machine-readable trust audit + a human-readable caveat. S
 ## Go integration
 
 Import `github.com/edgepillar/zenon-spv` as package `spv` for offline native
-v1/v2 header and account inclusion checks. Run the example from this checkout.
+v1/v2 header and account inclusion checks. The `v0.1.0-rc1` pre-release pins
+the reviewed source:
+
+```bash
+go get github.com/edgepillar/zenon-spv@v0.1.0-rc1
+```
+
+Run the example from this checkout:
 
 ```bash
 go run ./examples/verify-bundle
@@ -317,93 +326,16 @@ Integrators must check the guarantees they require in `proven:` and the external
 
 ## Research and experimental tracks
 
-These tracks are separate from the native v1/v2 read-only inclusion
-preview described above. They do not change its guarantees, and
-production `STATE_VALUE_INCLUSION` remains refused.
-
-The [typed-state delivery plan](docs/typed-state-roadmap.md) tracks the first
-Zeno BatchEntry consumer. Its [query contract draft](docs/batch-entry-query-contract.md)
-and [original-node conformance report](docs/selected-original-node-conformance.md)
-record preparation and remaining gates; production `STATE_VALUE_INCLUSION`
-remains refused.
-
-The [experimental offline BatchEntry CLI](docs/experimental-batch-entry-cli.md)
-can inspect explicit local configuration and query a provider document. The
-[bounded collector](docs/experimental-batch-entry-collection.md) prepares that
-untrusted input; trust settings, the local request and both expected context pins
-require independent selection. A matching positive witness and completed
-consumer run on the selected network remain open acceptance gates.
-
-The separate [three-witness query and CLI](docs/experimental-batch-context-query.md)
-binds BatchEntry, domainRecord and domainConfig to one owned H/hash/root and
-explicit context. Pinned read-only checkpoint reuse avoids replaying an evicted
-anchor prefix while rechecking the retained headers and preserving local-file
-trust assumptions. Paired collector continuation selectors retain the original
-anchor and omit already held headers from transport. Its synthetic offline
-consumer does not close those network acceptance gates or establish
-submission-time configuration.
-
-The explicit [checkpoint export](docs/experimental-checkpoint-export.md) command
-can create the initial local artifact after that same query matches. It streams
-checkpoint bytes and a separate completion/consumer report while preserving
-the existing independently pinned trusted import and read-only query paths.
-
-The separate [native cache forward-replay experiment](docs/cache-forward-replay.md)
-records a full-identifier preflight fix and real-manager recovery controls on
-one selected node source. It leaves the verifier's guarantees and state-value
-refusal unchanged.
-
-The separate [patch-snapshot lifetime experiment](docs/patch-snapshot-lifetime.md)
-checks explicit release in two short-lived patch readers, unchanged recovery
-behavior and recorded DB regressions. It makes no permanent-leak or production
-resource-budget claim.
-
-The [ledger rollback-target experiment](docs/momentum-rollback-target.md) records
-four missing-target API panics in its parent and explicit errors in its candidate,
-with valid rollback and manager reopen preserved. It leaves state-value acceptance
-refused and does not start the network or full node.
-
-The [public startup-record experiment](docs/public-chain-startup-records.md)
-checks stored genesis/frontier records before downstream initialization. Its
-real-manager comparison records four parent API panics and five inconsistent
-successful starts, followed by candidate refusals and preserved healthy reopen.
-The fixture, source and execution limits remain explicit.
-
-The separate [candidate state-root research](tools/gen-state-root-vectors/README.md#separate-retention-and-resource-observations)
-now checks retained compressed NodeTree records and canonical proofs under four
-finite archive/pruned policies, with physical closed-file lengths, child peak
-RSS and elapsed API samples recorded separately. Synthetic local samples leave
-production resource budgets, hash-bound retained-version provenance and state
-proof acceptance unqualified.
-
-The separate [complete fixture seed and retained tail comparison](tools/gen-state-root-vectors/README.md#scale-churn-and-complete-fixture-seed-with-retained-tail) adds finite scale/churn experiments with the unchanged NodeTree bulk API. Independent roots, proofs and retained graph records must match sequential pruning; separately preserved local resource samples do not qualify snapshot import, authenticated history or production budgets.
-
-The [bounded churn series workflow](tools/ledger-inventory/README.md#summarize-a-completed-series)
-combines protected reports for up to 64 consecutive raw-ledger transitions
-without reading ledger payloads.
-
-The separate [bulk guard and shared-root checks](tools/gen-state-root-vectors/README.md#bulk-ordering-staged-retry-and-shared-roots) exercise staged retry, empty commits, serial zero/delete accumulation and retained references. Deliberately incomplete bulk inputs produce coherent proofs that fail against independently selected complete fixture roots; this does not authenticate snapshots or enable production state proofs.
-
-The separate [retained empty-root and last-node checks](tools/gen-state-root-vectors/README.md#retained-empty-roots-and-last-node-reclamation) distinguish committed empty versions and canonical absence from missing/pruned history. Independent roots, proofs and compressed records bind last-leaf reclamation and reinsertion through clean reopen/compaction; network trust and production state-proof gates remain open.
-
-The isolated [maximum-height counterexample](tools/gen-state-root-vectors/README.md#low-level-uint64-height-boundary-counterexample)
-also binds the candidate's observed regular Commit wrap to origin and subsequent
-base loss. Three finite cases remain refused, including an empty-root match.
-This low-level synthetic boundary establishes no production reachability or fix;
-strictly increasing profile-bounded heights remain a separate caller requirement.
-
-The separate [serial staging and injected replay checks](tools/gen-state-root-vectors/README.md#serial-staging-and-injected-replay-boundaries)
-bind failed replacement replay, partial accumulation, stage loss on clean reopen
-and complete retries to independent roots/proofs. Default batch replay returns
-nil; custom interface errors are explicit research inputs. All consumers refuse.
-
-The separate [terminal state-tree Stop proposal](docs/state-tree-terminal-stop.md)
-records stopped-instance reopening and controlled concurrent build admission
-against the current-node identity proposal. It adds no runtime acceptance.
+Zeno BatchEntry queries, state-root research, ledger tooling and node
+experiments are separate from the native v1/v2 read-only inclusion preview.
+They do not change its guarantees, and production `STATE_VALUE_INCLUSION`
+remains refused. [Research and experimental tracks](docs/research-tracks.md)
+lists each track and its open gates.
 
 ## Layout
 
 ```
+spv.go                      # Public Go API (package spv); see docs/public-go-api.md
 cmd/
   zenon-spv/                # CLI: verify-headers, verify-commitment, verify-segment,
                             #      verify-state-value, watch
@@ -416,7 +348,15 @@ internal/
                             #              ADR 0001 for the future protobuf3 form)
   fetch/                    # JSON-RPC client + MultiClient (k-of-n agreement)
   syncer/                   # Stateful watch loop, persist-before-advance invariant
+  statelock/                # Exclusive writer lock for a trusted state path
+  buildinfo/                # Privacy-filtered build identity for `version`
+  conformance/              # Compiled-CLI and recorded-corpus conformance tests
+  bitcoin/                  # Experimental offline Bitcoin header and tx binding;
+                            #   not linked into any executable
   testdata/                 # Deterministic fixtures (headers_valid.json, etc.)
+examples/
+  verify-bundle/            # Offline fixture inclusion through the public Go API
+  verify-header-archive/    # Batched header-archive replay with a saved checkpoint
 tools/
   derive-checkpoints/       # Generate checkpoint commitment evidence
   derive-producer-schedule/ # Derive a per-momentum producer schedule from peer quorum

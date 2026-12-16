@@ -59,8 +59,10 @@ func (o TxOut) TaprootOutputKey() ([32]byte, bool) {
 }
 
 // Transaction is a decoded, context-free checked transaction. Decoding
-// authenticates nothing: bind it to a verified header with VerifyTxInclusion.
-// Scripts, signatures, amounts spent and other contextual rules are unchecked.
+// authenticates nothing. VerifyTxInclusion binds the non-witness transaction
+// to a verified header and returns it without witness data, which the
+// header's Merkle root does not commit to. Scripts, signatures, amounts spent
+// and other contextual rules are unchecked.
 type Transaction struct {
 	Version  int32
 	Inputs   []TxIn
@@ -72,8 +74,9 @@ type Transaction struct {
 
 // ParseTransaction decodes exactly one serialization, with or without
 // witness data, as Bitcoin Core's UnserializeTransaction does, and applies
-// CheckTransaction. CompactSize values must be minimally encoded. Decoded
-// slices are copies; raw may be reused afterwards.
+// CheckTransaction. CompactSize values must be minimally encoded. It also
+// refuses a transaction heavier than the block weight limit, which no block
+// can hold. Decoded slices are copies; raw may be reused afterwards.
 func ParseTransaction(raw []byte) (*Transaction, error) {
 	if len(raw) > MaxTransactionSize {
 		return nil, fmt.Errorf("%w: %d bytes exceed %d", ErrTransaction, len(raw), MaxTransactionSize)
@@ -147,6 +150,8 @@ func (tx *Transaction) check() error {
 		return fmt.Errorf("%w: no outputs", ErrTransaction)
 	case len(tx.stripped) > maxStrippedSize:
 		return fmt.Errorf("%w: non-witness size %d exceeds %d", ErrTransaction, len(tx.stripped), maxStrippedSize)
+	case tx.weight() > MaxTransactionSize:
+		return fmt.Errorf("%w: weight %d exceeds the block weight limit %d", ErrTransaction, tx.weight(), MaxTransactionSize)
 	}
 	var total int64
 	for i, out := range tx.Outputs {
@@ -176,6 +181,20 @@ func (tx *Transaction) check() error {
 		}
 	}
 	return nil
+}
+
+// weight is the BIP141 weight: the non-witness size counts four times and
+// witness bytes once.
+func (tx *Transaction) weight() int { return 3*len(tx.stripped) + len(tx.raw) }
+
+// withoutWitness drops witness data from a transaction this package just
+// decoded, leaving what its txid commits to.
+func (tx *Transaction) withoutWitness() *Transaction {
+	for i := range tx.Inputs {
+		tx.Inputs[i].Witness = nil
+	}
+	tx.raw = tx.stripped
+	return tx
 }
 
 // IsCoinbase reports one input spending the null outpoint.

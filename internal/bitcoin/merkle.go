@@ -37,9 +37,16 @@ type TxInclusion struct {
 
 // VerifyTxInclusion checks that the transaction occupies position Index
 // under merkleRoot and returns it decoded. Both transactions must pass
-// ParseTransaction, and the first must be a coinbase. It authenticates
-// nothing about the header carrying merkleRoot; verify that header
-// separately.
+// ParseTransaction, the first must be a coinbase, and no other position may
+// hold one. It authenticates nothing about the header carrying merkleRoot;
+// verify that header separately.
+//
+// merkleRoot commits to txids, which exclude witness data, so only the
+// non-witness transaction is authenticated. The returned transaction carries
+// no witness: every input's Witness is empty, HasWitness reports false and
+// WTxID equals TxID. A proof may still supply a witness serialization.
+// Witness data is bound only by the coinbase's BIP141 commitment, which this
+// function does not check.
 //
 // Refusing 64-byte non-witness serializations and binding the depth to the
 // coinbase closes the inner-node ambiguity (CVE-2017-12842). Refusing a right
@@ -69,6 +76,9 @@ func VerifyTxInclusion(merkleRoot Hash, p TxInclusion) (*Transaction, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMerkleProof, err)
 	}
+	if p.Index != 0 && tx.IsCoinbase() {
+		return nil, fmt.Errorf("%w: a coinbase can only occupy index 0", ErrMerkleProof)
+	}
 	if len(coinbase.stripped) == 64 || len(tx.stripped) == 64 {
 		return nil, ErrAmbiguousTransaction
 	}
@@ -90,7 +100,7 @@ func VerifyTxInclusion(merkleRoot Hash, p TxInclusion) (*Transaction, error) {
 	if root != merkleRoot {
 		return nil, fmt.Errorf("%w: branch does not reach the root", ErrMerkleProof)
 	}
-	return tx, nil
+	return tx.withoutWitness(), nil
 }
 
 func branchRoot(leaf Hash, index uint32, branch []Hash) (Hash, error) {

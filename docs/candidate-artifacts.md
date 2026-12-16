@@ -63,6 +63,36 @@ They do not authenticate filesystem ownership, Windows ACLs, continuous source
 history or a concurrently modified executable. No binary is installed or run
 as part of packaging after the tests complete.
 
+## Package a release
+
+`tools/package-release.py` turns checked CI candidate ZIPs into release
+assets. For each `--candidate OS ARCHITECTURE SHA256 ZIP` it reads the ZIP
+once and requires the selected SHA-256. It then runs the candidate archive
+checker on those exact bytes, requiring the skip ledger, and checks every
+executable against the manifest. Select the digests from the CI run's
+artifact metadata, as for a manual check.
+
+```bash
+python3 -I -B tools/package-release.py --version v0.1.0-rc1 \
+  --revision "$SOURCE_REVISION" --inputs "$INPUTS_SHA256" \
+  --source-date-epoch "$(git show -s --format=%ct "$SOURCE_REVISION")" \
+  --license LICENSE --notices THIRD_PARTY_NOTICES --output "$NEW_DIRECTORY" \
+  --candidate linux amd64 "$LINUX_ZIP_SHA256" tested-candidate-linux.zip \
+  --candidate darwin amd64 "$MACOS_ZIP_SHA256" tested-candidate-macos-15-intel.zip \
+  --candidate windows amd64 "$WINDOWS_ZIP_SHA256" tested-candidate-windows-latest.zip
+```
+
+For each platform it writes `zenon-spv-VERSION-OS-ARCH.tar.gz`, or `.zip` for
+Windows. Each archive holds the executables byte for byte, `LICENSE`,
+`THIRD_PARTY_NOTICES` and the CI `manifest.json` under one directory. It also
+copies the candidate ZIPs unchanged and writes `SHA256SUMS`. The output
+directory must not exist. A refusal leaves nothing behind, and stdout reports
+only names, digests and sizes. Entries are sorted, timestamps come from
+`--source-date-epoch` and owner fields are empty, so the same inputs repackage
+identically with the same Python and zlib. The published `v0.1.0-rc1` assets
+were rebuilt byte for byte this way. The tool does not sign anything, and
+`SHA256SUMS` does not authenticate the files it lists.
+
 ## Manifest schema 1
 
 The fixed mode is `offline_synthetic_candidate`. The manifest records native

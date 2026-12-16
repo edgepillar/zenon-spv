@@ -4,14 +4,21 @@ The selected owned experiment ran on 28 November 2026 at `c64f545`.
 [PR #450](https://github.com/edgepillar/zenon-spv/pull/450) records that result.
 Its Linux consumer and
 parent oracle use the separately qualified source `58e03fa`. The frozen
-native review candidate remains `6ecc231`. [Source and evidence details](typed-query-readiness.md) ·
+native review candidate remains `6ecc231`: the human-review handoff for the
+native v1/v2 core. The `v0.1.0-rc1` preview source below is a later revision, and
+its paragraph lists what changed since `afdac3b`. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
 
 The [public Go API and module path](public-go-api.md) shipped in
 [PR #478](https://github.com/edgepillar/zenon-spv/pull/478). The
-`v0.1.0-rc1` Native v1/v2 Read-Only Inclusion Preview is in preparation.
+`v0.1.0-rc1` Native v1/v2 Read-Only Inclusion Preview was published as a
+[GitHub pre-release][rc1-release] on 16 December 2026 from the tag at
+`238c339`. Its archives hold the CI-tested executables byte for byte, with
+`LICENSE`, `THIRD_PARTY_NOTICES` and the CI manifest, and `SHA256SUMS` lists
+them. The files are not signed. The Go module resolves `@v0.1.0-rc1` to the
+same commit.
 
-The proposed preview source is now [`238c339`][preview-source], the merge
+The preview source is [`238c339`][preview-source], the merge
 of PR #543. Its [main CI][preview-ci] passed full Linux amd64, macOS amd64
 and Windows amd64 qualification. All 40 run archives matched their GitHub
 SHA-256 digests and ZIP CRCs. The candidate archive checker verified the
@@ -29,8 +36,8 @@ offline macOS ARM64 Go consumer verified the recorded fixture inclusion,
 reopened its checkpoint with the independently selected context pin and
 refused a different pin. Since the separately qualified `afdac3b`, the
 shipped code differs by the peer URL check from PR #534, x/sys v0.44.0 and
-the Go 1.27.5 toolchain. Independent review of those changes, distribution
-review and preview publication remain open.
+the Go 1.27.5 toolchain. Independent review of those changes and the
+distribution review remain open.
 
 An [11 December scoped review][rc1-scoped-review] of `238c339` covered the
 `afdac3b` delta and an independent Linux amd64 run. The reviewer had reviewed
@@ -43,6 +50,8 @@ executables. With those executables and a local mainnet node, a six-header
 bundle was accepted and a five-header bundle was refused because the window
 was not met. This is not a full source audit. Windows and macOS host
 evidence, the full native v1/v2 review and distribution review remain open.
+The [host evidence recipe](independent-host-evidence.md) lists the commands
+and expected results for further independent hosts.
 
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
@@ -75,7 +84,7 @@ observational provenance. [Historical testnet selection](native-archived-cli-rep
 The `0393229` and `93239fc` runs built their executables with go1.25.14,
 the last Go 1.25 release, and `golang.org/x/sys` v0.43.0. Go 1.25 no longer
 receives security fixes. v0.43.0 contains GO-2026-5024 in a Windows function
-that neither source calls directly. The newer proposed source `238c339`
+that neither source calls directly. The released source `238c339`
 builds with Go 1.27.5 and `golang.org/x/sys` v0.44.0, and
 [govulncheck](go-vulnerability-scan.md) reports no findings for it.
 
@@ -290,6 +299,7 @@ and [readiness history](typed-query-readiness.md).
 
 [runtime-source]: https://github.com/edgepillar/zenon-spv/commit/6f9c2595492b08b9669c9c658c3c18338899d7b5
 [runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
+[rc1-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1
 [preview-source]: https://github.com/edgepillar/zenon-spv/commit/238c339df4ccbe3e5724210c83a64f08c7727c93
 [preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/48603645671/attempts/1
 [rc1-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7613254653

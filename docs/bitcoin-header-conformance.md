@@ -56,18 +56,25 @@ the bytes that remain before allocating it. It then applies
 `CheckTransaction`: inputs and outputs present, non-witness size within the
 weight limit, output values and their total within `MAX_MONEY`, no duplicate
 inputs, a 2–100 byte coinbase script and no null outpoint outside a
-coinbase. Scripts, signatures and spent amounts stay unchecked.
+coinbase. It also refuses a weight above the 4,000,000-unit block limit,
+which no block can hold. Scripts, signatures and spent amounts stay
+unchecked.
 `TaprootOutputKey` reads only a version 1, 32-byte witness program.
 
 `VerifyTxInclusion` decodes both transactions and hashes their non-witness
 serializations. The coinbase branch fixes the tree depth, since every leaf
-has the same depth, and the first transaction must be a coinbase. A
+has the same depth. The first transaction must be a coinbase, and no later
+position may hold one. A
 transaction or coinbase whose serialization, or non-witness serialization,
 is 64 bytes is refused because its bytes are indistinguishable from an inner
 node (CVE-2017-12842). A right child equal to its left sibling
 is refused, as in Bitcoin Core's `CPartialMerkleTree`. This closes the
 duplicated-subtree positions of CVE-2012-2459, so the index is the
 transaction's actual position. Proofs deeper than 20 levels are refused.
+The Merkle root commits to txids, which exclude witness data. The returned
+transaction therefore carries no witness, even when the proof supplies a
+witness serialization. Witness data is bound only by the coinbase's BIP141
+commitment, which is not checked.
 
 Not covered: test networks and their minimum-difficulty or BIP94 rules,
 proposed consensus changes, full block validation, scripts and witness
@@ -82,7 +89,10 @@ secp256k1 or Taproot verification.
 2. `Connect` verifies a branch from any retained height with the same rules
    as `Extend`, rebuilding the retarget period and median-time window at the
    fork. It skips headers that are already active. A failing branch changes
-   nothing and its error indexes the submitted slice.
+   nothing and its error indexes the submitted slice. A valid branch that
+   is not adopted is not retained, so a later call cannot extend it. The
+   caller buffers such a branch and resubmits it from its fork point with
+   the new headers.
 3. The branch becomes active only with strictly more work than the active
    headers it replaces. A tie keeps the first verified branch, like Bitcoin
    Core's first-seen rule. Work, not length, decides.
