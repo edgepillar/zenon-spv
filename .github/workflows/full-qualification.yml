@@ -44,6 +44,8 @@ jobs:
           path: ${{ runner.temp }}/ci-change-scope-controls.json
           if-no-files-found: error
           retention-days: 14
+      - name: Portable workflow pin refresh controls
+        run: python -I -B tools/refresh-portable-workflow-pins_test.py -v
       - name: Candidate archive checks
         run: python tools/check-candidate-archive_test.py -v
       - name: Candidate stream transport controls

@@ -132,6 +132,12 @@ names, checkout, tree, workflow attempt and exact dependency bytes. The core
 exporter and inventory replay share the projector, and the native header
 binding controls consume its reports. Installing or editing the inventory
 workflow also requires full CI.
+
+The selector pins each of these five workflows by size and SHA-256 in
+`PORTABLE_WORKFLOWS`, and `ci.yml` repeats the pins. After reviewing an edit
+to one of them, run `python3 -I -B tools/refresh-portable-workflow-pins.py` to
+update both copies from the LF bytes Git stores; `--check` reports stale pins
+without writing. The tool changes no other text.
 `docs/state-root-r1-intake.md` adds `ledger-transport.yml` when part of a portable
 diff. `docs/first-insertion-catchup.md` adds `first-insertion-catchup.yml` in the
 same way. The general `docs/native-roadmap.md` is an evidence metadata input, not a
