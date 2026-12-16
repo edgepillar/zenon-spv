@@ -206,7 +206,10 @@ def qualify(report, env, scratch):
     if any(go[x] != goos for x in ("GOHOSTOS", "GOOS")) or any(
             go[x] != "amd64" for x in ("GOHOSTARCH", "GOARCH")):
         raise Refused("non_native_go_platform")
-    inventory = command(env, records, "package_inventory", ["go", "list", *CORE]).decode("ascii").splitlines()
+    # Cold hosted Windows runners have needed more than the 15-second default
+    # to list the core packages; allow the build step's 120 seconds.
+    inventory = command(env, records, "package_inventory", ["go", "list", *CORE],
+                        timeout=120).decode("ascii").splitlines()
     if len(inventory) != len(PACKAGES) or set(inventory) != PACKAGES:
         raise Refused("core_package_inventory_changed")
     report.update(source_revision=revision, source_tree=tree, base_revision=parents[0],
