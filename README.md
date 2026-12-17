@@ -93,6 +93,8 @@ ambient Go workspace and flag configuration to keep test discovery consistent.
 Compiled CLI conformance tests that build fresh process binaries defer to
 the full Go suite. Run `make test` for that suite and use the hosted workflows
 for source-bound platform, race, resource and recorded-oracle qualification.
+Fuzz targets run weekly in CI; [fuzzing](docs/fuzzing.md) explains how to run
+them locally and reproduce a failing input.
 
 ## Quickstart
 
