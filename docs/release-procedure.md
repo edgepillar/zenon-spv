@@ -12,6 +12,15 @@ including the native macOS and Windows jobs. Record the commit, the run ID and
 the `go-vulnerability-scan` result for that commit. List the changes to
 shipped code since the previously reviewed source.
 
+Dependency versions are part of that shipped code. The only module
+dependency, `golang.org/x/sys`, is linked into the Windows `zenon-spv`
+executable alone. rc1 uses v0.44.0, and govulncheck reports nothing for it.
+Update it only for a reported vulnerability or a fix the code needs, and
+review the update as part of the release delta. In December 2026 the newest
+release that keeps the module's `go 1.25.0` floor was v0.47.0. Releases from
+v0.48.0 declare `go 1.26.0`. Moving to them would raise the floor for every
+module consumer, so that is a separate decision for a release.
+
 ## 2. Check the candidates
 
 Before the run's artifacts expire after 14 days, download each
