@@ -18,8 +18,13 @@ repository's attestation store. Only this job receives the `id-token` and
 
 ## Verify a downloaded asset
 
+No release has been attested yet. `v0.1.0-rc1` was published before this
+workflow existed and its assets are [not signed](STATUS.md), so the command
+below fails for them until a maintainer runs the workflow for that tag. For an
+attested release, name one of its assets:
+
 ```sh
-gh attestation verify zenon-spv-v0.1.0-rc1-linux-amd64.tar.gz \
+gh attestation verify <asset-file> \
   --repo edgepillar/zenon-spv \
   --signer-workflow edgepillar/zenon-spv/.github/workflows/release-attest.yml
 ```

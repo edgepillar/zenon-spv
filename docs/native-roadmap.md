@@ -1,5 +1,10 @@
 # Native verifier roadmap
 
+> **Current release:** `v0.1.0-rc1`, published 16 December 2026 from `238c339`.
+> [STATUS](STATUS.md) records its evidence, open gates and the changes on `main`
+> since then. The review candidate and ledger below are the November review
+> records that preceded it.
+
 The active plan has two independent consumer tracks: qualify the existing v1/v2
 inclusion application, and deliver one header-bound Zeno devnet `BatchEntry`
 query. The [typed-state delivery plan](typed-state-roadmap.md), selected on

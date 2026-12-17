@@ -1,7 +1,8 @@
 # Fuzzing
 
 The root module has Go fuzz targets for its parsers, decoders and URL
-handling. The ordinary test suite runs each target's seed inputs as unit
+handling, and for the public `spv` API, whose bundle methods take raw
+consumer bytes. The ordinary test suite runs each target's seed inputs as unit
 tests. Generating new inputs happens only in the
 [`fuzz`](../.github/workflows/fuzz.yml) workflow or when you run a target
 yourself.

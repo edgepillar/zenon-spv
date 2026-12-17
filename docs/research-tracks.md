@@ -1,7 +1,8 @@
 # Research and experimental tracks
 
 These tracks are separate from the native v1/v2 read-only inclusion
-preview described above. They do not change its guarantees, and
+preview described in the [README](../README.md) and [status](STATUS.md).
+They do not change its guarantees, and
 production `STATE_VALUE_INCLUSION` remains refused.
 
 The [typed-state delivery plan](typed-state-roadmap.md) tracks the first

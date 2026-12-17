@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 SKIP = re.compile(r"docs/adversarial-review-findings-[a-z]+\.md\Z")
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 INLINE = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 REFERENCE = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
 HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -25,14 +25,22 @@ SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
 def prose_lines(text):
-    """Yield (line number, line) outside fenced code blocks."""
-    fenced = False
+    """Yield (line number, line) outside fenced code blocks.
+
+    A fence closes only on the same character repeated at least as often and
+    with nothing after it, so a ```` block can show ``` examples.
+    """
+    fence = None
     for number, line in enumerate(text.splitlines(), 1):
-        if FENCE.match(line):
-            fenced = not fenced
-            continue
-        if not fenced:
+        match = FENCE.match(line)
+        if fence is None:
+            # A backtick fence's info string cannot contain backticks.
+            if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+                fence = match.group(1)
+                continue
             yield number, line
+        elif match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
+            fence = None
 
 
 def slug(heading):
@@ -43,6 +51,7 @@ def slug(heading):
 
 
 def anchors(text):
+    """Heading slugs are lowercase; explicit HTML ids keep their case."""
     found, seen = set(), {}
     for _, line in prose_lines(text):
         found.update(m.group(1) for m in EXPLICIT.finditer(line))
@@ -85,7 +94,8 @@ def check(root, files):
             if fragment and resolved.suffix == ".md" and resolved.is_file():
                 if resolved not in cache:
                     cache[resolved] = anchors(resolved.read_text("utf-8"))
-                if fragment.lower() not in cache[resolved]:
+                found = cache[resolved]
+                if fragment not in found and fragment.lower() not in found:
                     problems.append(f"{name}:{number}: missing anchor {target}")
     return checked, problems
 
