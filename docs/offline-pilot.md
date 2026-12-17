@@ -176,7 +176,7 @@ golangci-lint config verify
 golangci-lint run --concurrency=2 --timeout=5m ./tools/offline-pilot
 ```
 
-Use golangci-lint 2.15.0, matching CI. Budget and own the temporary `GOCACHE`,
+Use golangci-lint 2.16.0, matching CI. Budget and own the temporary `GOCACHE`,
 `GOLANGCI_LINT_CACHE` and Go build workspace before starting; do not silently
 increase a quota or discard failed output to obtain a pass. A package-scoped
 local lint result does not qualify the whole repository. Broaden local checks
