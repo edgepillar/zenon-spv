@@ -73,7 +73,7 @@ make test-fast  # short Go suite across native core packages
 make test       # full test suite
 make bench      # repeated local verification benchmarks
 make vet        # go vet
-make lint       # golangci-lint v2.15.0
+make lint       # golangci-lint v2.16.0
 make cover      # coverage report
 ```
 
