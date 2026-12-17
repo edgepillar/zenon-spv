@@ -12,10 +12,11 @@ The `fuzz` workflow runs every Tuesday at 04:41 UTC and can be started by
 hand with 10, 60 or 120 seconds per target; the schedule uses 60 seconds. A
 pull request that changes only the workflow runs a 5-second smoke pass.
 
-A discovery job runs `go test -list '^Fuzz' ./...`, so a new target is
-fuzzed without editing a list. Each package with targets gets its own Linux
-job, which runs the package's targets one after another and continues
-after a failure. The workflow uses no macOS or Windows runner, so it does not
+A discovery job runs [`tools/fuzz-all.py`](../tools/fuzz-all.py), which reads
+`go test -list '^Fuzz' ./...`, so a new target is fuzzed without editing a
+list. Each package with targets gets its own Linux job, which runs the
+package's targets one after another with the same tool and continues after a
+failure. The workflow uses no macOS or Windows runner, so it does not
 add to the [macOS queue](ci-change-scope.md#macos-capacity).
 
 When a target fails, Go writes the failing input below the package's
@@ -36,13 +37,21 @@ test run checks it.
 
 ## Run targets locally
 
-List the targets, then fuzz one of them:
+`make fuzz` runs every target for 10 seconds, one after another, and reports
+each failing target at the end. Set the time per target or select packages:
 
 ```sh
-go test -list '^Fuzz' ./...
+make fuzz FUZZTIME=60s
+python3 tools/fuzz-all.py --list
+python3 tools/fuzz-all.py --package ./internal/fetch --fuzztime 2m
+```
+
+`--fuzztime` also accepts an iteration count such as `500x`. To fuzz one
+target directly, use Go itself:
+
+```sh
 go test -run '^$' -fuzz '^FuzzRPCResponseRead$' -fuzztime 60s ./internal/fetch
 ```
 
-`-fuzz` accepts one target per run, so loop over the listed names to fuzz a
-whole package. A fuzz run explores inputs from that run only; a clean result
-is not proof that no failing input exists.
+A fuzz run explores inputs from that run only; a clean result is not proof
+that no failing input exists.
