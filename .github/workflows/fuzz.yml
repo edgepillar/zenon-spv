@@ -15,6 +15,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/fuzz.yml'
+      - 'tools/fuzz-all.py'
+      - 'tools/fuzz-all_test.py'
 
 # A newer push to the same pull request supersedes its older run. Scheduled
 # and manual runs keep every run and its evidence.
@@ -46,6 +48,8 @@ jobs:
           # Match the toolchain that builds the native executables.
           go-version: '1.27.5'
           cache: false
+      - name: Fuzz runner controls
+        run: python3 -I -B tools/fuzz-all_test.py -v
       - name: List packages with fuzz targets
         id: list
         shell: bash
@@ -53,30 +57,9 @@ jobs:
           set -euo pipefail
           # go test -list compiles every package, so new targets are found
           # without a maintained list. Each package with targets gets one job.
-          go test -list '^Fuzz' ./... > "$RUNNER_TEMP/list.txt"
-          packages=$(python3 -I -B - "$RUNNER_TEMP/list.txt" <<'EOF'
-          import json, sys
-          module = "github.com/edgepillar/zenon-spv"
-          found, pending = [], 0
-          for line in open(sys.argv[1], encoding="utf-8"):
-              fields = line.split()
-              if fields and fields[0].startswith("Fuzz"):
-                  pending += 1
-              elif fields and fields[0] == "ok" and len(fields) > 1:
-                  if pending:
-                      path = fields[1]
-                      relative = path[len(module) + 1:] if path.startswith(module + "/") else ""
-                      if not relative:
-                          sys.exit(f"unexpected package {path}")
-                      found.append({"package": "./" + relative, "name": relative.replace("/", "-"), "targets": pending})
-                  pending = 0
-          if not found or pending:
-              sys.exit("no fuzz targets found, or a target list was not closed by its package")
-          print(json.dumps(found, separators=(",", ":")))
-          EOF
-          )
+          packages=$(python3 -I -B tools/fuzz-all.py --matrix)
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
-          echo "$packages" | python3 -I -B -c 'import json,sys; items=json.load(sys.stdin); print(sum(i["targets"] for i in items), "targets in", len(items), "packages")'
+          python3 -I -B tools/fuzz-all.py --list | tail -n 1
 
   fuzz:
     name: Fuzz ${{ matrix.package }}
@@ -104,21 +87,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$FUZZTIME" =~ ^(5|10|60|120)s$ ]] || { echo "::error::unsupported fuzz time"; exit 1; }
-          [[ "$PACKAGE" =~ ^\./[a-z0-9/-]+$ ]] || { echo "::error::unexpected package path"; exit 1; }
           go version
-          targets=$(go test -list '^Fuzz' "$PACKAGE" | grep '^Fuzz' || true)
-          [ -n "$targets" ] || { echo "::error::no fuzz targets in $PACKAGE"; exit 1; }
-          status=0
-          for target in $targets; do
-            echo "::group::$target ($FUZZTIME)"
-            # Keep going after a failure so one crash does not hide another.
-            if ! go test -run '^$' -fuzz "^${target}\$" -fuzztime "$FUZZTIME" "$PACKAGE"; then
-              echo "::error::$target failed in $PACKAGE"
-              status=1
-            fi
-            echo "::endgroup::"
-          done
-          exit "$status"
+          # The runner keeps going after a failure so one crash does not hide another.
+          python3 -I -B tools/fuzz-all.py --package "$PACKAGE" --fuzztime "$FUZZTIME"
       - name: Collect failing inputs
         if: failure()
         shell: bash

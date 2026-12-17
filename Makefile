@@ -1,12 +1,14 @@
-.PHONY: help build test test-fast bench vet lint fmt cover fixtures clean
+.PHONY: help build test test-fast fuzz bench vet lint fmt cover fixtures clean
 
 PYTHON ?= python3
+FUZZTIME ?= 10s
 
 help:
 	@echo "Targets:"
 	@echo "  make build      Build the zenon-spv and fetch-bundle binaries"
 	@echo "  make test       Run the test suite"
 	@echo "  make test-fast  Run the short Go suite across native core packages"
+	@echo "  make fuzz       Fuzz every target in turn (FUZZTIME=10s per target)"
 	@echo "  make bench      Repeat native verification benchmarks"
 	@echo "  make vet        go vet ./..."
 	@echo "  make lint       golangci-lint run"
@@ -24,6 +26,9 @@ test:
 
 test-fast:
 	$(PYTHON) -I -B tools/test-fast.py
+
+fuzz:
+	$(PYTHON) -I -B tools/fuzz-all.py --fuzztime $(FUZZTIME)
 
 bench:
 	go test -run '^$$' -bench '^(BenchmarkNativeClient|BenchmarkRetainedCapacity|BenchmarkFlatContent|BenchmarkContentHashOrdering|BenchmarkEnvelopeHash)$$' -benchmem -count=5 ./internal/conformance
