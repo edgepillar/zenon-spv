@@ -44,6 +44,8 @@ audit history.
   metadata and explicit unknown/modified build handling.
 - [`go-vulnerability-scan.md`](go-vulnerability-scan.md) — govulncheck runs for
   each native target on Go changes, `main` pushes and a weekly schedule.
+- [`fuzzing.md`](fuzzing.md) — the weekly fuzz workflow, reproducing a failing
+  input and running fuzz targets locally.
 - [`independent-host-evidence.md`](independent-host-evidence.md) — commands and
   expected results for checking the `v0.1.0-rc1` preview on your own host.
 - [`candidate-artifacts.md`](candidate-artifacts.md) — exact tested native
