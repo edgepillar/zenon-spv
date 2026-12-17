@@ -19,7 +19,7 @@ import (
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
-func readFixture(t *testing.T, name string) []byte {
+func readFixture(t testing.TB, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("examples", "verify-bundle", "testdata", name+".json"))
 	if err != nil {
@@ -28,7 +28,7 @@ func readFixture(t *testing.T, name string) []byte {
 	return data
 }
 
-func publicFixture(t *testing.T) (spv.GenesisTrustRoot, spv.VerifyOptions, proof.HeaderBundle, proof.HeaderBundle) {
+func publicFixture(t testing.TB) (spv.GenesisTrustRoot, spv.VerifyOptions, proof.HeaderBundle, proof.HeaderBundle) {
 	t.Helper()
 	opts := spv.VerifyOptions{ProtocolProfileJSON: readFixture(t, "profile")}
 	var profile verify.ProtocolProfile
@@ -47,7 +47,7 @@ func publicFixture(t *testing.T) (spv.GenesisTrustRoot, spv.VerifyOptions, proof
 	return spv.GenesisTrustRoot{ChainID: a.ChainID, Height: a.Height, HeaderHash: a.HeaderHash}, opts, headers, proofs
 }
 
-func wire(t *testing.T, bundle proof.HeaderBundle) spv.HeaderBundle {
+func wire(t testing.TB, bundle proof.HeaderBundle) spv.HeaderBundle {
 	t.Helper()
 	raw, err := json.Marshal(bundle)
 	if err != nil {
@@ -56,7 +56,7 @@ func wire(t *testing.T, bundle proof.HeaderBundle) spv.HeaderBundle {
 	return raw
 }
 
-func extendFixture(t *testing.T, anchor spv.GenesisTrustRoot, opts spv.VerifyOptions, headers spv.HeaderBundle) spv.VerifiedState {
+func extendFixture(t testing.TB, anchor spv.GenesisTrustRoot, opts spv.VerifyOptions, headers spv.HeaderBundle) spv.VerifiedState {
 	t.Helper()
 	initial, err := spv.NewVerifiedState(anchor, opts)
 	if err != nil {

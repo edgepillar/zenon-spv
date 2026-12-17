@@ -20,6 +20,13 @@ TARGET = """# Target page
 ## Repeated
 ## `Code` and *emphasis*: a [link](x.md)
 <a id="explicit-anchor"></a>
+<a id="MixedCase"></a>
+
+````md
+```sh
+## Not a heading inside a longer fence
+```
+````
 
 ```md
 ## Not a heading
@@ -47,7 +54,7 @@ class DocLinkControls(unittest.TestCase):
         checked, problems = self.run_check("\n".join([
             "[a](target.md) [b](target.md#target-page) [c](target.md#repeated)",
             "[d](target.md#repeated-1) [e](target.md#code-and-emphasis-a-link)",
-            "[f](target.md#explicit-anchor) [g](../tools/x.py) [h](../tools/)",
+            "[f](target.md#explicit-anchor) [g](../tools/x.py) [h](../tools/) [m](target.md#MixedCase)",
             "[i](#local) [j](https://example.com/missing.md) [k](mailto:a@example.com)",
             "`[not](checked.md)` and ``[also](not-checked.md)``",
             "[label]: target.md#repeated",
@@ -55,7 +62,7 @@ class DocLinkControls(unittest.TestCase):
             "## Local",
         ]))
         self.assertEqual(problems, [])
-        self.assertEqual(checked, 10)
+        self.assertEqual(checked, 11)
 
     def test_missing_files_and_anchors_are_reported(self):
         _, problems = self.run_check("\n".join([
@@ -64,6 +71,8 @@ class DocLinkControls(unittest.TestCase):
             "[c](target.md#repeated-2)",
             "[label]: ../tools/missing.py",
             "[d](#nowhere)",
+            "[e](target.md#mixedcase)",
+            "[f](target.md#not-a-heading-inside-a-longer-fence)",
         ]))
         self.assertEqual(problems, [
             "docs/source.md:1: missing target missing.md",
@@ -71,7 +80,17 @@ class DocLinkControls(unittest.TestCase):
             "docs/source.md:3: missing anchor target.md#repeated-2",
             "docs/source.md:4: missing target ../tools/missing.py",
             "docs/source.md:5: missing anchor #nowhere",
+            "docs/source.md:6: missing anchor target.md#mixedcase",
+            "docs/source.md:7: missing anchor target.md#not-a-heading-inside-a-longer-fence",
         ])
+
+    def test_nested_fences_hide_their_contents(self):
+        checked, problems = self.run_check("\n".join([
+            "````md", "```sh", "[inner](missing.md)", "```", "[still](missing.md)", "````",
+            "~~~", "```", "[tilde](missing.md)", "~~~",
+            "```js", "[code](missing.md)", "```", "[after](target.md)",
+        ]))
+        self.assertEqual((checked, problems), (1, []))
 
     def test_historical_findings_are_skipped(self):
         checked, problems = self.run_check("[editor](internal/x.go:12)",
