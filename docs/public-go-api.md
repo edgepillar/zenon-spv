@@ -35,8 +35,9 @@ defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
    zero-based indices. When collecting with `fetch-bundle --proof-only`,
    pass `--genesis-config anchor.json` using the same independently selected
    anchor as the verifier. The collector checks the configured chain ID and
-   any fetched momentum at the anchor height. The verifier checks the
-   proof against its retained headers.
+   any fetched momentum at the anchor height, and refuses a range that ends
+   at or below the anchor height. The verifier checks the proof against its
+   retained headers.
 3. For an accepted inclusion, compare the result's account address, block
    height and block hash with the independently selected request. The
    result also identifies the committing momentum by height and hash.

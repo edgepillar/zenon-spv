@@ -294,6 +294,14 @@ func run(args []string) error {
 		if selectedAnchor.ChainID != anchor.ChainIdentifier {
 			return errors.New("--genesis-config chain ID differs from the fetched chain")
 		}
+		// A state rooted at the anchor retains only later headers, and its first
+		// extension must link to the anchor or a later tip.
+		if *proofOnly && detailed[len(detailed)-1].Header.Height <= selectedAnchor.Height {
+			return errors.New("--genesis-config anchor is not below the fetched range end, so its state cannot use these proofs")
+		}
+		if !*proofOnly && anchor.Height < selectedAnchor.Height {
+			return errors.New("--genesis-config anchor is above the fetched window start, so its state cannot accept these headers")
+		}
 		for _, momentum := range detailed {
 			if momentum.Header.Height == selectedAnchor.Height && momentum.Header.HeaderHash != selectedAnchor.HeaderHash {
 				return errors.New("fetched momentum disagrees with --genesis-config at the selected anchor height")
