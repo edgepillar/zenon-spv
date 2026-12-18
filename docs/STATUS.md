@@ -17,17 +17,17 @@ The [public Go API and module path](public-go-api.md) shipped in
 `238c339`. `v0.1.0-rc2` followed as a [second pre-release][rc2-release] on
 18 December 2026 from the tag at `a834515`. Each release's archives hold the
 CI-tested executables byte for byte, with `LICENSE`, `THIRD_PARTY_NOTICES` and
-the CI manifest, and `SHA256SUMS` lists them. The files are not signed. The Go
-module resolves each tag to its commit. Both followed the
+the CI manifest, and `SHA256SUMS` lists them. The rc1 files are not signed. The
+rc2 archives and tested candidates carry a Sigstore attestation from the
+manual [attestation workflow](release-attestations.md), made after
+publication. The Go module resolves each tag to its commit. Both followed the
 [release procedure](release-procedure.md):
 [`tools/package-release.py`](candidate-artifacts.md#package-a-release)
 rebuilt the rc1 assets byte for byte and packaged rc2 twice with identical
-bytes, and a manual
-[attestation workflow](release-attestations.md) can sign published assets.
-Vulnerability reports follow the [security policy](SECURITY.md). CI builds
-macOS executables on the Intel image only. Hosted Apple Silicon runners did
-not take a trial job within GitHub's capacity limits, and the `darwin/amd64`
-executables run on Apple Silicon under Rosetta 2.
+bytes. Vulnerability reports follow the [security policy](SECURITY.md). CI
+builds macOS executables on the Intel image only. Hosted Apple Silicon runners
+did not take a trial job within GitHub's capacity limits, and the
+`darwin/amd64` executables run on Apple Silicon under Rosetta 2.
 
 The preview source is [`238c339`][preview-source], the merge
 of PR #543. Its [main CI][preview-ci] passed full Linux amd64, macOS amd64
@@ -88,6 +88,11 @@ checkout. The Go proxy resolves `@v0.1.0-rc2` to that commit, its `h1:` hash
 matches the checksum database, and all 947 module archive files match the Git
 source. All 44 fuzz targets ran for five minutes each at `a834515` without a
 failure. The `238c339..a834515` delta has not been independently reviewed.
+On 18 December the [`release-attest` run][rc2-attest] checked the six
+published rc2 assets against `SHA256SUMS` and attested them in one Sigstore
+attestation, at Rekor log index 4465707889. `gh attestation verify` accepted
+each anonymously downloaded asset for that workflow on `main`, and it refused
+a copy with one byte appended.
 
 After rc2, `main` adds `spv.ParseGenesisConfigJSON`, so a Go application can
 read the CLI's `--genesis-config` anchor file under the CLI's rules without
@@ -348,6 +353,7 @@ and [readiness history](typed-query-readiness.md).
 [rc2-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2
 [rc2-source]: https://github.com/edgepillar/zenon-spv/commit/a834515cc011455415b0b4018c30da15d0bf3eba
 [rc2-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/50202213763/attempts/1
+[rc2-attest]: https://github.com/edgepillar/zenon-spv/actions/runs/50304855992/attempts/1
 [preview-source]: https://github.com/edgepillar/zenon-spv/commit/238c339df4ccbe3e5724210c83a64f08c7727c93
 [preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/48603645671/attempts/1
 [rc1-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7613254653
