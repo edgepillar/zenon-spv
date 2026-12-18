@@ -17,6 +17,10 @@ func TestWatchPeerSelectionPrecedesConfiguration(t *testing.T) {
 	}{
 		{"explicit RPC", []string{"--rpc", "http://selected.invalid", "--quorum", "2"}, 64, "--quorum must be"},
 		{"empty explicit RPC", []string{"--rpc", ""}, 64, "--peers or --rpc required"},
+		// Surrounding whitespace is trimmed as in fetch-bundle, so a blank
+		// selection is missing rather than an invalid peer URL.
+		{"blank explicit RPC", []string{"--rpc", "   "}, 64, "--peers or --rpc required"},
+		{"padded explicit RPC", []string{"--rpc", "  http://selected.invalid  "}, 70, "genesis:"},
 		{"explicit peers win", []string{"--rpc", "http://ignored.invalid", "--peers", "http://a.invalid,http://b.invalid", "--quorum", "2"}, 70, "genesis:"},
 		{"explicit empty peers", []string{"--peers", "", "--quorum", "2"}, 64, "--quorum must be"},
 		{"environment peers", []string{"--quorum", "2"}, 70, "genesis:"},
