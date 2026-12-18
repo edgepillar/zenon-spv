@@ -15,8 +15,9 @@ import (
 )
 
 // An operator can keep state with the CLI while a Go application reads it.
-// docs/public-go-api.md promises that spv.ContextFingerprint matches
-// inspect-config, and a state saved by verify-headers opens with that pin.
+// docs/public-go-api.md promises that the application can read the same
+// anchor file, spv.ContextFingerprint matches inspect-config, and a state
+// saved by verify-headers opens with that pin.
 func TestCLIStateAndSettingsOpenWithPublicAPI(t *testing.T) {
 	fixtures := filepath.Join("..", "..", "examples", "verify-bundle", "testdata")
 	profilePath, headersPath := filepath.Join(fixtures, "profile.json"), filepath.Join(fixtures, "headers.json")
@@ -43,7 +44,14 @@ func TestCLIStateAndSettingsOpenWithPublicAPI(t *testing.T) {
 		t.Fatal("inspect-config reported no fingerprint")
 	}
 	cliPin := [32]byte(*report.Context.Fingerprint)
-	anchor := spv.GenesisTrustRoot{ChainID: profile.Anchor.ChainID, Height: profile.Anchor.Height, HeaderHash: profile.Anchor.HeaderHash}
+	anchorRaw, err := os.ReadFile(anchorPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor, err := spv.ParseGenesisConfigJSON(anchorRaw)
+	if err != nil || anchor != (spv.GenesisTrustRoot{ChainID: profile.Anchor.ChainID, Height: profile.Anchor.Height, HeaderHash: profile.Anchor.HeaderHash}) {
+		t.Fatalf("public anchor %+v differs from the CLI anchor file: %v", anchor, err)
+	}
 	opts := spv.VerifyOptions{Policy: spv.Policy{RetainHeaders: 16}, ProtocolProfileJSON: profileRaw}
 	if publicPin, err := spv.ContextFingerprint(anchor, opts); err != nil || publicPin != cliPin {
 		t.Fatalf("public fingerprint %x differs from inspect-config %x: %v", publicPin, cliPin, err)

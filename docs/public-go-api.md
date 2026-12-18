@@ -10,8 +10,11 @@ native v1/v2 header and account-block inclusion verification.
 ## Select trust inputs
 
 Pass the independently selected chain ID, anchor height and 32-byte anchor
-hash to `NewVerifiedState`. Provide `ProtocolProfileJSON` for v2 using the
-same [anchor-bound activation profile](header-versions.md) as the CLI.
+hash to `NewVerifiedState`. To reuse the anchor file that the CLI reads with
+`--genesis-config`, pass its bytes to `spv.ParseGenesisConfigJSON`. It applies
+the CLI's strict format and 16 KiB bound and does not authenticate the file.
+Provide `ProtocolProfileJSON` for v2 using the same [anchor-bound activation
+profile](header-versions.md) as the CLI.
 `ProducerScheduleJSON` makes authorization under a finite, operator-attested
 schedule mandatory. Select these inputs independently of evidence providers.
 With the profile omitted, header verification supports v1. With the schedule

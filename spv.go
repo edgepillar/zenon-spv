@@ -30,6 +30,19 @@ type GenesisTrustRoot struct {
 	HeaderHash [32]byte
 }
 
+// ParseGenesisConfigJSON reads an anchor file in the CLI --genesis-config
+// format under the CLI's rules. The file is one JSON object of at most 16 KiB.
+// It names chain_id, height and header_hash exactly once each, with non-null
+// values and no other names. Height and hash must be nonzero. Parsing checks
+// only this structure. The caller selects and authenticates the anchor.
+func ParseGenesisConfigJSON(raw []byte) (GenesisTrustRoot, error) {
+	anchor, err := verify.DecodeGenesisConfig(raw)
+	if err != nil {
+		return GenesisTrustRoot{}, err
+	}
+	return GenesisTrustRoot{ChainID: anchor.ChainID, Height: anchor.Height, HeaderHash: anchor.HeaderHash}, nil
+}
+
 // Policy sets required successor depth W and retained capacity K. A zero W
 // selects six successors. Zero RetainHeaders selects W+1. Explicit K requires
 // W < K <= 4096. Native default bundle resource limits always apply.

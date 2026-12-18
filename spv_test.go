@@ -241,6 +241,45 @@ func checkPublicContextParity(t *testing.T, anchor spv.GenesisTrustRoot, opts sp
 	return pin
 }
 
+// A Go application reads the CLI's --genesis-config file under the same rules.
+func TestParseGenesisConfigJSONMatchesCLIRules(t *testing.T) {
+	const hash = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+	valid := `{"chain_id":7,"height":12,"header_hash":"` + hash + `"}`
+	atCap := valid + strings.Repeat(" ", verify.MaxGenesisConfigBytes-len(valid))
+	inputs := []string{
+		valid, " \n" + valid + "\t", strings.Replace(valid, `:"`+hash, `:"0x`+hash, 1), atCap,
+		atCap + " ", "", "null", "{}", "[]", `{"chain_id":7,"height":12}`,
+		strings.Replace(valid, `"height":12`, `"height":0`, 1),
+		strings.Replace(valid, `"height":12`, `"height":null`, 1),
+		strings.Replace(valid, hash, strings.Repeat("0", 64), 1),
+		strings.Replace(valid, hash, hash[:62], 1),
+		strings.Replace(valid, "chain_id", "Chain_ID", 1),
+		`{"chain_id":8,` + valid[1:], `{"extra":true,` + valid[1:], valid + "{}", valid + "x",
+	}
+	accepted := 0
+	for i, raw := range inputs {
+		path := filepath.Join(t.TempDir(), "anchor.json")
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cli, cliErr := verify.LoadGenesisFromConfig(path)
+		got, err := spv.ParseGenesisConfigJSON([]byte(raw))
+		want := spv.GenesisTrustRoot{ChainID: cli.ChainID, Height: cli.Height, HeaderHash: cli.HeaderHash}
+		if (err == nil) != (cliErr == nil) || got != want {
+			t.Fatalf("input %d: public %+v %v; CLI %+v %v", i, got, err, cli, cliErr)
+		}
+		if err == nil {
+			accepted++
+			if got.ChainID != 7 || got.Height != 12 || fmt.Sprintf("%x", got.HeaderHash) != hash {
+				t.Fatalf("input %d decoded to %+v", i, got)
+			}
+		}
+	}
+	if accepted != 4 {
+		t.Fatalf("accepted %d inputs, want the 4 valid spellings", accepted)
+	}
+}
+
 func TestPublicContextFingerprintChecksSelectedSettings(t *testing.T) {
 	anchor, _, _, _ := publicFixture(t)
 	opts := spv.VerifyOptions{}

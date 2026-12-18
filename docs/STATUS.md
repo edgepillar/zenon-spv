@@ -89,6 +89,13 @@ matches the checksum database, and all 947 module archive files match the Git
 source. All 44 fuzz targets ran for five minutes each at `a834515` without a
 failure. The `238c339..a834515` delta has not been independently reviewed.
 
+After rc2, `main` adds `spv.ParseGenesisConfigJSON`, so a Go application can
+read the CLI's `--genesis-config` anchor file under the CLI's rules without
+importing internal packages. `fetch-bundle --genesis-config` now refuses a
+header window that starts below the anchor height and a proof-only range that
+ends at or below it, because a state from that anchor cannot use them. Neither
+change is in rc2.
+
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
 archives and 21 binaries against that source. The public Go proxy resolved
