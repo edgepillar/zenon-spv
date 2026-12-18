@@ -128,7 +128,7 @@ func (c proofQueryCorpus) peer(t *testing.T, differentContent bool) (string, *at
 		case "ledger.getMomentumsByHeight":
 			var start, count uint64
 			if len(req.Params) != 2 || json.Unmarshal(req.Params[0], &start) != nil || json.Unmarshal(req.Params[1], &count) != nil ||
-				(start != 4001 || count != 9) && (start != 4009 || count != 1) {
+				(start != 4001 || count != 9) && (count != 1 || momentums[start] == nil) {
 				t.Error("unexpected momentum query")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -477,6 +477,8 @@ func TestProofOnlyGenesisConfigRefusalsPreserveOutput(t *testing.T) {
 		{"proofs below anchor", "not below the fetched range end", beyond, []string{"--proof-only"}, true},
 		{"headers start below anchor", "above the fetched window start", atHeight(1), nil, true},
 		{"headers below anchor", "above the fetched window start", beyond, nil, true},
+		// Selected proofs end at their highest selected height, not at --height.
+		{"selected proofs end at anchor", "not below the fetched range end", atHeight(3), []string{"--proof-only", "--momentum-heights", "4003,4004"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
