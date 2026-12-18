@@ -140,8 +140,10 @@ collector checks its chain ID and any fetched momentum at the anchor height.
 `--checkpoint` is refused in this mode because the bundle stays bound to the
 existing anchor. A window that starts below the anchor height is refused,
 because no state from that anchor can accept its first header. With
-`--proof-only`, a range ending at or below the anchor height is refused for
-the same reason. The first header must link to the retained tip, so choose
+`--proof-only`, a range whose last fetched height is at or below the anchor
+height is refused, because a state from that anchor retains only later
+headers, so no commitment in it can match. The first header must link to the
+retained tip, so choose
 `--height` and `--count` such that height minus count is the tip height:
 
 ```sh

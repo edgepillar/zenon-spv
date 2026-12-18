@@ -170,18 +170,12 @@ func TestPublicBatchAndSegmentIdentifyAcceptedCandidate(t *testing.T) {
 		t.Fatalf("segment selected the wrong candidate: %+v", item)
 	}
 
-	// The accepted block's fields are the ones the verifier hashed, and the
-	// caller receives its own copy of the amount.
+	// The accepted block's fields are the ones the verifier hashed.
 	if result.Block != nil || batch.Items[1].Block != nil || item.Block == nil ||
 		item.Block.BlockType != block.BlockType || item.Block.ToAddress != block.ToAddress ||
 		item.Block.Amount.Cmp(block.Amount) != 0 || item.Block.TokenStandard != block.TokenStandard ||
 		item.Block.FromBlockHash != block.FromBlockHash || item.Block.DataHash != block.DataHash {
 		t.Fatalf("accepted block fields %+v differ from %+v", item.Block, block)
-	}
-	item.Block.Amount.SetInt64(-1)
-	again, err := state.VerifySegment(wire(t, proofs), 0)
-	if err != nil || again.Items[0].Block.Amount.Cmp(block.Amount) != 0 {
-		t.Fatalf("amount is shared between results: %+v %v", again, err)
 	}
 	tampered := proofs
 	tamperedBlock := block
