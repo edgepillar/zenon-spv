@@ -18,11 +18,13 @@ repository's attestation store. Only this job receives the `id-token` and
 
 ## Verify a downloaded asset
 
-No release has been attested yet. `v0.1.0-rc1` was published before this
-workflow existed, and `v0.1.0-rc2` has not been attested either. Their assets
-are [not signed](STATUS.md), so the command below fails for them until a
-maintainer runs the workflow for that tag. For an
-attested release, name one of its assets:
+`v0.1.0-rc2` was attested on 18 December 2026 by
+[run 50304855992](https://github.com/edgepillar/zenon-spv/actions/runs/50304855992/attempts/1).
+One attestation covers its three archives and three tested candidates, at
+Rekor log index 4465707889. `SHA256SUMS` itself is not a subject: check the
+files with it as usual, then verify each file. `v0.1.0-rc1` was published
+before this workflow existed and is [not signed](STATUS.md), so the command
+fails for its assets. For an attested release, name one of its assets:
 
 ```sh
 gh attestation verify <asset-file> \
