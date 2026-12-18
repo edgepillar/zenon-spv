@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/proof"
@@ -108,6 +109,7 @@ const (
 // decision is the worst outcome (REJECT, REFUSED, ACCEPT). Proof claims
 // and identities are on the individual items. HasTarget marks an accepted
 // inclusion and identifies the exact account block and committing momentum.
+// An accepted segment item also carries the block's fields in Block.
 type Result struct {
 	Outcome          Outcome
 	Reason           string
@@ -124,6 +126,31 @@ type Result struct {
 	TargetHash     [32]byte
 	MomentumHeight uint64
 	MomentumHash   [32]byte
+	Block          *AccountBlock
+}
+
+// Account-block types found in AccountBlock.BlockType.
+const (
+	BlockTypeGenesisReceive  = chain.BlockTypeGenesisReceive
+	BlockTypeUserSend        = chain.BlockTypeUserSend
+	BlockTypeUserReceive     = chain.BlockTypeUserReceive
+	BlockTypeContractSend    = chain.BlockTypeContractSend
+	BlockTypeContractReceive = chain.BlockTypeContractReceive
+)
+
+// AccountBlock holds fields of an account block accepted by VerifySegment.
+// Verification recomputed the block hash from these fields, so they belong
+// to the result's TargetHash. Read payment details here rather than parsing
+// the bundle again. They describe this block only: a send does not show that
+// its recipient received it, and DataHash commits to data the bundle does not
+// carry. FromBlockHash names the send that a receive block consumes.
+type AccountBlock struct {
+	BlockType     uint64
+	ToAddress     [20]byte
+	Amount        *big.Int
+	TokenStandard [10]byte
+	FromBlockHash [32]byte
+	DataHash      [32]byte
 }
 
 // VerifiedState is an immutable verified window. Copies can be used
@@ -231,7 +258,8 @@ func (s VerifiedState) VerifyCommitments(proofs HeaderBundle) (Result, error) {
 
 // VerifySegment checks the indexed account segment and its commitment
 // candidates in a proof-only bundle. Each accepted block identifies the
-// committing momentum selected by verification.
+// committing momentum selected by verification and carries its verified
+// fields in Block.
 func (s VerifiedState) VerifySegment(proofs HeaderBundle, index int) (Result, error) {
 	bundle, result, err := s.decodeBundle(proofs, false)
 	if err != nil || result.Outcome != "" {
@@ -249,6 +277,9 @@ func (s VerifiedState) VerifySegment(proofs HeaderBundle, index int) (Result, er
 	for i, row := range rows {
 		block := segment.Blocks[i]
 		items[i] = inclusionResult(row, chain.AccountHeader{Address: block.Address, Height: block.Height, Hash: block.BlockHash})
+		if items[i].HasTarget {
+			items[i].Block = verifiedBlock(block)
+		}
 	}
 	return aggregate(items), nil
 }
@@ -373,6 +404,19 @@ func inclusionResult(r verify.Result, target chain.AccountHeader) Result {
 		result.MomentumHeight, result.MomentumHash = momentum.Height, momentum.Hash
 	}
 	return result
+}
+
+// verifiedBlock copies the fields that the verifier hashed. A nil amount
+// hashes as zero.
+func verifiedBlock(b chain.AccountBlock) *AccountBlock {
+	amount := new(big.Int)
+	if b.Amount != nil {
+		amount.Set(b.Amount)
+	}
+	return &AccountBlock{
+		BlockType: b.BlockType, ToAddress: b.ToAddress, Amount: amount, TokenStandard: b.TokenStandard,
+		FromBlockHash: b.FromBlockHash, DataHash: b.DataHash,
+	}
 }
 
 func aggregate(items []Result) Result {
