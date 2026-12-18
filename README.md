@@ -5,8 +5,8 @@ A resource-bounded SPV (Simplified Payment Verifier) for the Zenon Network of Mo
 This module is the implementation. The [verification contract](docs/verification-contract.md) defines current guarantees; the sibling [`zenon-spv-vault`](https://github.com/0x3639/zenon-spv-vault) provides design history and upstream context. See the [development roadmap](docs/native-roadmap.md) for the staged product and research tracks.
 
 The native verifier checks offline v1/v2 header and account-block inclusion.
-Its `v0.1.0-rc1` read-only inclusion preview is a
-[GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1)
+Its `v0.1.0-rc2` read-only inclusion preview is a
+[GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
 with Linux, macOS and Windows amd64 executables; see [status](docs/STATUS.md).
 Zeno, state-root and node research is collected under
 [Research and experimental tracks](#research-and-experimental-tracks).
@@ -47,11 +47,11 @@ Every ACCEPT carries a machine-readable trust audit + a human-readable caveat. S
 ## Go integration
 
 Import `github.com/edgepillar/zenon-spv` as package `spv` for offline native
-v1/v2 header and account inclusion checks. The `v0.1.0-rc1` pre-release pins
-the reviewed source:
+v1/v2 header and account inclusion checks. The `v0.1.0-rc2` pre-release pins
+the released source:
 
 ```bash
-go get github.com/edgepillar/zenon-spv@v0.1.0-rc1
+go get github.com/edgepillar/zenon-spv@v0.1.0-rc2
 ```
 
 Run the example from this checkout:

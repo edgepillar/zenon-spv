@@ -5,20 +5,24 @@ The selected owned experiment ran on 28 November 2026 at `c64f545`.
 Its Linux consumer and
 parent oracle use the separately qualified source `58e03fa`. The frozen
 native review candidate remains `6ecc231`: the human-review handoff for the
-native v1/v2 core. The `v0.1.0-rc1` preview source below is a later revision, and
-its paragraph lists what changed since `afdac3b`. [Source and evidence details](typed-query-readiness.md) ·
+native v1/v2 core. The `v0.1.0-rc1` and `v0.1.0-rc2` preview sources below are
+later revisions; their paragraphs list what changed since `afdac3b` and since
+rc1. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
 
 The [public Go API and module path](public-go-api.md) shipped in
 [PR #478](https://github.com/edgepillar/zenon-spv/pull/478). The
 `v0.1.0-rc1` Native v1/v2 Read-Only Inclusion Preview was published as a
 [GitHub pre-release][rc1-release] on 16 December 2026 from the tag at
-`238c339`. Its archives hold the CI-tested executables byte for byte, with
-`LICENSE`, `THIRD_PARTY_NOTICES` and the CI manifest, and `SHA256SUMS` lists
-them. The files are not signed. The Go module resolves `@v0.1.0-rc1` to the
-same commit. Later candidates follow the [release procedure](release-procedure.md):
+`238c339`. `v0.1.0-rc2` followed as a [second pre-release][rc2-release] on
+18 December 2026 from the tag at `a834515`. Each release's archives hold the
+CI-tested executables byte for byte, with `LICENSE`, `THIRD_PARTY_NOTICES` and
+the CI manifest, and `SHA256SUMS` lists them. The files are not signed. The Go
+module resolves each tag to its commit. Both followed the
+[release procedure](release-procedure.md):
 [`tools/package-release.py`](candidate-artifacts.md#package-a-release)
-rebuilt the rc1 assets byte for byte, a manual
+rebuilt the rc1 assets byte for byte and packaged rc2 twice with identical
+bytes, and a manual
 [attestation workflow](release-attestations.md) can sign published assets.
 Vulnerability reports follow the [security policy](SECURITY.md). CI builds
 macOS executables on the Intel image only. Hosted Apple Silicon runners did
@@ -60,19 +64,30 @@ evidence, the full native v1/v2 review and distribution review remain open.
 The [host evidence recipe](independent-host-evidence.md) lists the commands
 and expected results for further independent hosts.
 
-After rc1, `main` changed the code of the seven released programs in four
-places. PR #551 makes `internal/fetch` treat more spellings of one peer URL
-as the same endpoint, such as a trailing root dot, an IPv4-mapped IPv6
-address or a zero-padded port, and six of the programs link that package.
-PR #569 makes `derive-producer-schedule` refuse such spellings before it
-asks each peer for its frontier; before, the run failed at the first range
-fetch. PR #575 makes `zenon-spv watch` trim its `--rpc` selection as
-`fetch-bundle` already did. PR #576 lets `fetch-bundle --genesis-config` bind
-header bundles to the selected anchor, so a Go consumer can extend a resumed
-state with them. PR #550 hardened `internal/bitcoin`, which no released
-program links. A later candidate would need its own CI qualification, archive
-checks and review of that delta, as the
-[release procedure](release-procedure.md) describes.
+The rc2 source is [`a834515`][rc2-source], the merge of PR #577. Since rc1
+it changes the code of the seven released programs in four places. PR #551
+makes `internal/fetch` treat more spellings of one peer URL as the same
+endpoint, such as a trailing root dot, an IPv4-mapped IPv6 address or a
+zero-padded port, and six of the programs link that package. PR #569 makes
+`derive-producer-schedule` refuse such spellings before it asks each peer for
+its frontier; before, the run failed at the first range fetch. PR #575 makes
+`zenon-spv watch` trim its `--rpc` selection as `fetch-bundle` already did.
+PR #576 lets `fetch-bundle --genesis-config` bind header bundles to the
+selected anchor, so a Go consumer can extend a resumed state with them.
+PR #550 hardened `internal/bitcoin`, which no released program links. The
+public Go API, `go.mod`, `LICENSE` and `THIRD_PARTY_NOTICES` are unchanged.
+Its [main CI][rc2-ci] passed full Linux amd64, macOS amd64 and Windows amd64
+qualification, and govulncheck reports no findings for linux/amd64,
+darwin/amd64, darwin/arm64 or windows/amd64. All 40 run archives matched their
+GitHub SHA-256 digests. The candidate archive checker verified the three tested
+candidates against that revision and the input fingerprint
+`443580f12fa675f629d4ccf555e39b43cc274e73568ae012096ed3d85b8d11fe`, computed
+from a clean checkout; Windows again reports its five known skipped subtests.
+All 21 released executables record go1.27.5 and an unmodified `a834515`
+checkout. The Go proxy resolves `@v0.1.0-rc2` to that commit, its `h1:` hash
+matches the checksum database, and all 947 module archive files match the Git
+source. All 44 fuzz targets ran for five minutes each at `a834515` without a
+failure. The `238c339..a834515` delta has not been independently reviewed.
 
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
@@ -321,6 +336,9 @@ and [readiness history](typed-query-readiness.md).
 [runtime-source]: https://github.com/edgepillar/zenon-spv/commit/6f9c2595492b08b9669c9c658c3c18338899d7b5
 [runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
 [rc1-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1
+[rc2-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2
+[rc2-source]: https://github.com/edgepillar/zenon-spv/commit/a834515cc011455415b0b4018c30da15d0bf3eba
+[rc2-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/50202213763/attempts/1
 [preview-source]: https://github.com/edgepillar/zenon-spv/commit/238c339df4ccbe3e5724210c83a64f08c7727c93
 [preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/48603645671/attempts/1
 [rc1-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7613254653
