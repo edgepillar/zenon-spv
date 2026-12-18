@@ -60,14 +60,16 @@ evidence, the full native v1/v2 review and distribution review remain open.
 The [host evidence recipe](independent-host-evidence.md) lists the commands
 and expected results for further independent hosts.
 
-After rc1, `main` changed the code of the seven released programs in three
+After rc1, `main` changed the code of the seven released programs in four
 places. PR #551 makes `internal/fetch` treat more spellings of one peer URL
 as the same endpoint, such as a trailing root dot, an IPv4-mapped IPv6
 address or a zero-padded port, and six of the programs link that package.
 PR #569 makes `derive-producer-schedule` refuse such spellings before it
 asks each peer for its frontier; before, the run failed at the first range
 fetch. PR #575 makes `zenon-spv watch` trim its `--rpc` selection as
-`fetch-bundle` already did. PR #550 hardened `internal/bitcoin`, which no
+`fetch-bundle` already did. PR #576 lets `fetch-bundle --genesis-config` bind
+header bundles to the selected anchor, so a Go consumer can extend a resumed
+state with them. PR #550 hardened `internal/bitcoin`, which no
 released program links. A later candidate would need its own CI qualification, archive checks and
 review of that delta, as the [release procedure](release-procedure.md)
 describes.
