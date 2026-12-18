@@ -48,6 +48,27 @@ func publicFixture(t testing.TB) (spv.GenesisTrustRoot, spv.VerifyOptions, proof
 	return spv.GenesisTrustRoot{ChainID: a.ChainID, Height: a.Height, HeaderHash: a.HeaderHash}, opts, headers, proofs
 }
 
+// acceptedSegment returns the fixture block that VerifySegment accepts against
+// the fixture's second commitment, with its account address.
+func acceptedSegment(t testing.TB) (chain.Address, chain.AccountBlock) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("internal", "testdata", "conformance", "delayed-inclusion.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Segments []struct {
+			Address chain.Address
+			Vectors []struct{ Block chain.AccountBlock }
+		}
+	}
+	if err := json.Unmarshal(data, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	segment := corpus.Segments[0]
+	return segment.Address, segment.Vectors[2].Block
+}
+
 func wire(t testing.TB, bundle proof.HeaderBundle) spv.HeaderBundle {
 	t.Helper()
 	raw, err := json.Marshal(bundle)
@@ -137,21 +158,8 @@ func TestPublicBatchAndSegmentIdentifyAcceptedCandidate(t *testing.T) {
 		t.Fatalf("batch: %+v %v", batch, err)
 	}
 
-	data, err := os.ReadFile(filepath.Join("internal", "testdata", "conformance", "delayed-inclusion.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var corpus struct {
-		Segments []struct {
-			Address chain.Address
-			Vectors []struct{ Block chain.AccountBlock }
-		}
-	}
-	if err := json.Unmarshal(data, &corpus); err != nil {
-		t.Fatal(err)
-	}
-	segment := corpus.Segments[0]
-	proofs.Segments = []proof.AccountSegment{{Address: segment.Address, Blocks: []chain.AccountBlock{segment.Vectors[2].Block}}}
+	address, block := acceptedSegment(t)
+	proofs.Segments = []proof.AccountSegment{{Address: address, Blocks: []chain.AccountBlock{block}}}
 	result, err := state.VerifySegment(wire(t, proofs), 0)
 	if err != nil || result.Outcome != spv.OutcomeAccept || len(result.Items) != 1 || result.HasTarget {
 		t.Fatalf("segment: %+v %v", result, err)
@@ -164,7 +172,6 @@ func TestPublicBatchAndSegmentIdentifyAcceptedCandidate(t *testing.T) {
 
 	// The accepted block's fields are the ones the verifier hashed, and the
 	// caller receives its own copy of the amount.
-	block := segment.Vectors[2].Block
 	if result.Block != nil || batch.Items[1].Block != nil || item.Block == nil ||
 		item.Block.BlockType != block.BlockType || item.Block.ToAddress != block.ToAddress ||
 		item.Block.Amount.Cmp(block.Amount) != 0 || item.Block.TokenStandard != block.TokenStandard ||
@@ -179,7 +186,7 @@ func TestPublicBatchAndSegmentIdentifyAcceptedCandidate(t *testing.T) {
 	tampered := proofs
 	tamperedBlock := block
 	tamperedBlock.Amount = new(big.Int).Add(block.Amount, big.NewInt(1))
-	tampered.Segments = []proof.AccountSegment{{Address: segment.Address, Blocks: []chain.AccountBlock{tamperedBlock}}}
+	tampered.Segments = []proof.AccountSegment{{Address: address, Blocks: []chain.AccountBlock{tamperedBlock}}}
 	if changed, err := state.VerifySegment(wire(t, tampered), 0); err != nil ||
 		changed.Outcome != spv.OutcomeReject || changed.Items[0].Block != nil {
 		t.Fatalf("a changed amount kept its block fields: %+v %v", changed, err)
@@ -451,6 +458,13 @@ func FuzzPublicBundleInputs(f *testing.F) {
 	anchor, opts, headers, proofs := publicFixture(f)
 	headerWire, proofWire := wire(f, headers), wire(f, proofs)
 	state := extendFixture(f, anchor, opts, headerWire)
+	// An accepted segment lets mutations reach the verified block fields.
+	address, block := acceptedSegment(f)
+	proofs.Segments = []proof.AccountSegment{{Address: address, Blocks: []chain.AccountBlock{block}}}
+	segmentWire := wire(f, proofs)
+	if result, err := state.VerifySegment(segmentWire, 0); err != nil || result.Outcome != spv.OutcomeAccept {
+		f.Fatalf("segment seed is not accepted: %+v %v", result, err)
+	}
 	tipHeight, tipHash, ok := state.Tip()
 	if !ok {
 		f.Fatal("fixture state has no tip")
@@ -459,7 +473,7 @@ func FuzzPublicBundleInputs(f *testing.F) {
 		data  []byte
 		index int
 	}{
-		{headerWire, 0}, {proofWire, 0}, {proofWire, 1}, {proofWire, -1},
+		{headerWire, 0}, {proofWire, 0}, {proofWire, 1}, {proofWire, -1}, {segmentWire, 0},
 		{[]byte(`{}`), 0}, {[]byte(`null`), 0}, {nil, 0},
 	} {
 		f.Add(seed.data, seed.index)
