@@ -388,6 +388,62 @@ func TestHeaderBundleConfiguredAnchorExtendsResumedPublicState(t *testing.T) {
 	}
 }
 
+// The range refusals stop at the usable boundaries: an anchor at the window
+// start still yields headers for its fresh state, and an anchor just below
+// the range end still yields proofs.
+func TestGenesisConfigAcceptsAnchorAtRangeBoundaries(t *testing.T) {
+	c := loadProofQueryCorpus(t)
+	peer, _ := c.peer(t, false)
+	collect := func(t *testing.T, vector int, flags ...string) []byte {
+		t.Helper()
+		h := c.Chain.Vectors[vector].Header
+		config, err := json.Marshal(verify.GenesisTrustRoot{ChainID: h.ChainIdentifier, Height: h.Height, HeaderHash: h.HeaderHash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		configPath, out := filepath.Join(dir, "anchor.json"), filepath.Join(dir, "bundle.json")
+		if err := os.WriteFile(configPath, config, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--rpc", peer, "--height", "4009", "--count", "8", "--out", out, "--genesis-config", configPath}
+		if err := run(append(args, flags...)); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
+	t.Run("headers from the window start", func(t *testing.T) {
+		raw := collect(t, 0)
+		start := c.Chain.Vectors[0].Header
+		state, err := spv.NewVerifiedState(spv.GenesisTrustRoot{ChainID: start.ChainIdentifier, Height: start.Height, HeaderHash: start.HeaderHash},
+			spv.VerifyOptions{Policy: spv.Policy{W: 1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, next, err := state.Extend(raw)
+		if err != nil || result.Outcome != spv.OutcomeAccept {
+			t.Fatalf("extension from the window start: %+v %v", result, err)
+		}
+		if height, _, ok := next.Tip(); !ok || height != 4009 {
+			t.Fatalf("tip %d %v; want 4009", height, ok)
+		}
+	})
+	t.Run("proofs ending one above the anchor", func(t *testing.T) {
+		var bundle proof.HeaderBundle
+		if err := json.Unmarshal(collect(t, 7, "--proof-only", "--commitments", c.Segments[0].RPCAddress), &bundle); err != nil {
+			t.Fatal(err)
+		}
+		if bundle.ClaimedGenesis != c.Chain.Vectors[7].Header.HeaderHash || len(bundle.Headers) != 0 {
+			t.Fatal("proof bundle does not claim the selected anchor")
+		}
+	})
+}
+
 func TestProofOnlyGenesisConfigRefusalsPreserveOutput(t *testing.T) {
 	c := loadProofQueryCorpus(t)
 	peer, calls := c.peer(t, false)
@@ -397,6 +453,12 @@ func TestProofOnlyGenesisConfigRefusalsPreserveOutput(t *testing.T) {
 	observed := c.Chain.Vectors[0].Header
 	wrongHash := verify.GenesisTrustRoot{ChainID: anchor.ChainID, Height: observed.Height, HeaderHash: observed.HeaderHash}
 	wrongHash.HeaderHash[0] ^= 1
+	atHeight := func(i int) verify.GenesisTrustRoot {
+		h := c.Chain.Vectors[i].Header
+		return verify.GenesisTrustRoot{ChainID: anchor.ChainID, Height: h.Height, HeaderHash: h.HeaderHash}
+	}
+	beyond := atHeight(8)
+	beyond.Height += 100
 	for _, tc := range []struct {
 		name, reason string
 		anchor       verify.GenesisTrustRoot
@@ -410,6 +472,11 @@ func TestProofOnlyGenesisConfigRefusalsPreserveOutput(t *testing.T) {
 		{"empty", "invalid command syntax", anchor, []string{"--proof-only", "--genesis-config", ""}, false},
 		{"chain", "chain ID differs", wrongChain, []string{"--proof-only"}, true},
 		{"observed height", "disagrees with --genesis-config", wrongHash, []string{"--proof-only"}, true},
+		// The fetched window is 4001..4009 and its proofs cover 4002..4009.
+		{"proofs end at anchor", "not below the fetched range end", atHeight(8), []string{"--proof-only"}, true},
+		{"proofs below anchor", "not below the fetched range end", beyond, []string{"--proof-only"}, true},
+		{"headers start below anchor", "above the fetched window start", atHeight(1), nil, true},
+		{"headers below anchor", "above the fetched window start", beyond, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

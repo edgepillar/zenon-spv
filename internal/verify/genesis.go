@@ -105,6 +105,12 @@ func readGenesisConfig(r io.Reader) (GenesisTrustRoot, error) {
 	if err != nil {
 		return GenesisTrustRoot{}, fmt.Errorf("read genesis config: %w", err)
 	}
+	return DecodeGenesisConfig(raw)
+}
+
+// DecodeGenesisConfig applies the LoadGenesisFromConfig rules, including the
+// file size bound, to the bytes of an anchor file.
+func DecodeGenesisConfig(raw []byte) (GenesisTrustRoot, error) {
 	if len(raw) > MaxGenesisConfigBytes {
 		return GenesisTrustRoot{}, ErrGenesisConfigTooLarge
 	}
