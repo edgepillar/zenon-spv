@@ -167,6 +167,14 @@ directory ownership, or bound ordinary-file reads on a stalled filesystem.
 Protected, stable private directories and a caller-imposed process deadline
 remain necessary. The byte limits are not a total process heap or RSS guarantee.
 
+A segment row identifies an accepted block by address, height and hash. The
+report carries neither the block's fields, such as recipient and amount, nor
+its committing momentum. A Go application can read the verified fields from
+`Result.Block` in the [public API](public-go-api.md). Reading them from the
+proof bundle with another parser is not equivalent. The bundle decoder follows
+Go's `encoding/json`, so a parser with different rules for repeated or
+differently cased keys can read values that the verifier did not hash.
+
 The [consumer resource workload](query-consumer-resources.md) records whole
 compiled-process elapsed time and native peak memory for 1, 16 and 256 matched
 targets. It excludes preparation and verifier execution, uses recently written
