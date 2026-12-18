@@ -13,7 +13,9 @@
 // `--genesis-config <checkpoint>` directly.
 // --proof-only omits the headers for a later retained-state query. It
 // requires commitment or segment targets and cannot export a checkpoint.
-// --genesis-config binds a proof-only bundle to the caller's selected anchor.
+// --genesis-config binds claimed_genesis to the caller's selected anchor, so a
+// header or proof-only bundle can extend or query a state resumed from that
+// anchor. It cannot also export a checkpoint.
 // Fetch success never authenticates the caller's local state or a proof.
 //
 // Single-peer (default):
@@ -101,7 +103,7 @@ func run(args []string) error {
 	segmentsFlag := fs.String("segments", "", "comma-separated z1ADDR:HEIGHT or z1ADDR:START-END specs; fetched account blocks become AccountSegments and their addresses are auto-added to commitments")
 	proofOnly := fs.Bool("proof-only", false, "emit evidence without headers for a retained-state query; requires targets and forbids --checkpoint")
 	var genesisConfig string
-	fs.Func("genesis-config", "bind --proof-only output to an independently selected anchor JSON file", func(value string) error {
+	fs.Func("genesis-config", "bind claimed_genesis to an independently selected anchor JSON file; forbids --checkpoint", func(value string) error {
 		if genesisConfig != "" || value == "" {
 			return errors.New("duplicate or empty genesis config")
 		}
@@ -146,16 +148,18 @@ func run(args []string) error {
 	if *proofOnly && *checkpointPath != "" {
 		return errors.New("--proof-only cannot export a checkpoint; use the independently trusted anchor and state for verification")
 	}
-	var proofAnchor *verify.GenesisTrustRoot
+	var selectedAnchor *verify.GenesisTrustRoot
 	if genesisConfig != "" {
-		if !*proofOnly {
-			return errors.New("--genesis-config requires --proof-only")
+		// A header bundle may also carry the selected anchor, so a state resumed
+		// from that anchor accepts it. A new checkpoint would contradict it.
+		if *checkpointPath != "" {
+			return errors.New("--genesis-config binds the bundle to an existing anchor and cannot export a --checkpoint")
 		}
 		selected, err := verify.LoadGenesisFromConfig(genesisConfig)
 		if err != nil {
 			return errors.New("could not load --genesis-config")
 		}
-		proofAnchor = &selected
+		selectedAnchor = &selected
 	}
 	requestedCount := uint64(*count) + 1 // Include the checkpoint before the bundle.
 	var selectedHeights []uint64
@@ -286,16 +290,16 @@ func run(args []string) error {
 	}
 	anchor := detailed[0].Header
 	claimedGenesis := anchor.HeaderHash
-	if proofAnchor != nil {
-		if proofAnchor.ChainID != anchor.ChainIdentifier {
+	if selectedAnchor != nil {
+		if selectedAnchor.ChainID != anchor.ChainIdentifier {
 			return errors.New("--genesis-config chain ID differs from the fetched chain")
 		}
 		for _, momentum := range detailed {
-			if momentum.Header.Height == proofAnchor.Height && momentum.Header.HeaderHash != proofAnchor.HeaderHash {
+			if momentum.Header.Height == selectedAnchor.Height && momentum.Header.HeaderHash != selectedAnchor.HeaderHash {
 				return errors.New("fetched momentum disagrees with --genesis-config at the selected anchor height")
 			}
 		}
-		claimedGenesis = proofAnchor.HeaderHash
+		claimedGenesis = selectedAnchor.HeaderHash
 	}
 	bundleDetailed := detailed[1:]
 	bundleHeaders := []chain.Header{}
@@ -366,7 +370,13 @@ func run(args []string) error {
 		}
 		fmt.Fprintln(os.Stderr, "Verification required: run a proof command with --retained-only, the existing trusted state, and anchor")
 	} else {
-		fmt.Fprintf(os.Stderr, "OK: anchor height=%d hash=%s\n", anchor.Height, hex.EncodeToString(anchor.HeaderHash[:]))
+		if selectedAnchor != nil {
+			// The observed window start is not a new trust root here.
+			fmt.Fprintf(os.Stderr, "OK: claimed_genesis is the selected anchor height=%d; window starts after height=%d\n",
+				selectedAnchor.Height, anchor.Height)
+		} else {
+			fmt.Fprintf(os.Stderr, "OK: anchor height=%d hash=%s\n", anchor.Height, hex.EncodeToString(anchor.HeaderHash[:]))
+		}
 		fmt.Fprintf(os.Stderr, "OK: bundle heights=[%d..%d] count=%d\n",
 			bundleHeaders[0].Height, bundleHeaders[len(bundleHeaders)-1].Height, len(bundleHeaders))
 	}

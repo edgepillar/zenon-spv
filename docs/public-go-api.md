@@ -24,7 +24,11 @@ defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
 ## Verify and consume
 
 1. Pass a [wire version 1 JSON bundle](verification-contract.md) with only
-   headers to `Extend`. Use the returned state after `ACCEPT`.
+   headers to `Extend`. Use the returned state after `ACCEPT`. The first
+   header must link to the current tip. When collecting with `fetch-bundle`,
+   pass `--genesis-config anchor.json` with the verifier's anchor so the
+   bundle claims it; see [headers for a resumed
+   state](fetch-bundle.md#headers-for-a-resumed-state).
 2. Pass a proof-only bundle to `VerifyCommitment`, `VerifyCommitments`, or
    `VerifySegment`. Both bundle types carry the configured chain ID and
    anchor hash as `claimed_genesis`. Single commitment and segment calls use

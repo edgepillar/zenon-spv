@@ -127,6 +127,28 @@ replace the collector's repeated-evidence or verifier policy checks.
 The candidate can still fail signature, linkage, commitment, or policy checks.
 Authenticate checkpoint provenance and run the verifier before using evidence.
 
+## Headers for a resumed state
+
+By default a header bundle claims its observed window start as
+`claimed_genesis`, and `--checkpoint` can export that start. That suits a
+fresh `verify-headers` run that adopts the checkpoint. A Go consumer that
+resumes a saved state with the [public API](public-go-api.md) checks every
+bundle against its own anchor, so it rejects that claim with
+`ReasonGenesisMismatch`. Pass `--genesis-config anchor.json` with the same
+independently selected anchor. The bundle then claims that anchor after the
+collector checks its chain ID and any fetched momentum at the anchor height.
+`--checkpoint` is refused in this mode because the bundle stays bound to the
+existing anchor. The first header must link to the retained tip, so choose
+`--height` and `--count` such that height minus count is the tip height:
+
+```sh
+fetch-bundle --genesis-config anchor.json --rpc https://node.example \
+  --height "$((TIP_HEIGHT + COUNT))" --count "$COUNT" --out headers.json
+```
+
+The `zenon-spv` CLI checks `claimed_genesis` only when it starts from an empty
+state, so it accepts either form on resume.
+
 ## Evidence for an existing retained window
 
 Use `--proof-only` to emit a bundle for a later

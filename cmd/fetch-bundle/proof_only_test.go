@@ -306,6 +306,88 @@ func TestProofOnlyConfiguredAnchorFeedsPublicVerifier(t *testing.T) {
 	}
 }
 
+// A consumer that resumed its state from the selected anchor needs header
+// bundles that claim that anchor. Without --genesis-config the collector
+// claims the observed window start, which the public verifier rejects.
+func TestHeaderBundleConfiguredAnchorExtendsResumedPublicState(t *testing.T) {
+	c := loadProofQueryCorpus(t)
+	peer, _ := c.peer(t, false)
+	anchor := c.Chain.Anchor
+	selected := spv.GenesisTrustRoot{ChainID: anchor.ChainID, Height: anchor.Height, HeaderHash: anchor.HeaderHash}
+	// W=1 lets one retained header end exactly at the collector's window start.
+	opts := spv.VerifyOptions{Policy: spv.Policy{W: 1}}
+	fingerprint, err := spv.ContextFingerprint(selected, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.ExpectedContext = &fingerprint
+	dir := t.TempDir()
+	anchorPath := filepath.Join(dir, "anchor.json")
+	config, err := json.Marshal(anchor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(anchorPath, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The consumer's retained tip is the collector's window start (4001).
+	first := proof.HeaderBundle{Version: proof.WireVersion, ChainID: anchor.ChainID, ClaimedGenesis: anchor.HeaderHash,
+		Headers: []chain.Header{c.Chain.Vectors[0].Header}}
+	raw, err := json.Marshal(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := spv.NewVerifiedState(selected, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, state, err := initial.Extend(raw)
+	if err != nil || result.Outcome != spv.OutcomeAccept {
+		t.Fatalf("initial extension: %+v %v", result, err)
+	}
+	statePath := filepath.Join(dir, "state.json")
+	if err := state.Save(statePath); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := spv.LoadTrustedState(statePath, selected, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		flags   []string
+		outcome spv.Outcome
+	}{
+		{"observed window start", nil, spv.OutcomeReject},
+		{"selected anchor", []string{"--genesis-config", anchorPath}, spv.OutcomeAccept},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "headers.json")
+			args := append([]string{"--rpc", peer, "--height", "4009", "--count", "8", "--out", out}, tc.flags...)
+			if err := run(args); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, next, err := resumed.Extend(raw)
+			if err != nil || result.Outcome != tc.outcome {
+				t.Fatalf("resumed extension: %+v %v", result, err)
+			}
+			height, hash, ok := next.Tip()
+			if tc.outcome == spv.OutcomeAccept && (!ok || height != 4009 || hash != c.Chain.Vectors[8].Header.HeaderHash) {
+				t.Fatalf("accepted extension did not reach the collected tip: %d %x %v", height, hash, ok)
+			}
+			if tc.outcome != spv.OutcomeAccept && result.Reason != "ReasonGenesisMismatch" {
+				t.Fatalf("unexpected rejection: %+v", result)
+			}
+		})
+	}
+}
+
 func TestProofOnlyGenesisConfigRefusalsPreserveOutput(t *testing.T) {
 	c := loadProofQueryCorpus(t)
 	peer, calls := c.peer(t, false)
@@ -321,7 +403,8 @@ func TestProofOnlyGenesisConfigRefusalsPreserveOutput(t *testing.T) {
 		flags        []string
 		fetches      bool
 	}{
-		{"header mode", "--genesis-config requires --proof-only", anchor, nil, false},
+		{"checkpoint export", "cannot export a --checkpoint", anchor, []string{"--checkpoint", "unused-checkpoint.json"}, false},
+		{"proof checkpoint export", "cannot export a checkpoint", anchor, []string{"--proof-only", "--checkpoint", "unused-checkpoint.json"}, false},
 		{"invalid anchor", "could not load --genesis-config", verify.GenesisTrustRoot{}, []string{"--proof-only"}, false},
 		{"repeated", "invalid command syntax", anchor, []string{"--proof-only", "--genesis-config", "another-anchor.json"}, false},
 		{"empty", "invalid command syntax", anchor, []string{"--proof-only", "--genesis-config", ""}, false},
