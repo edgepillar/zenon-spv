@@ -50,6 +50,14 @@ defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
    claims are on the per-item results. Exported labels name possible
    guarantees and assumptions, and only `Proven` identifies the guarantees
    established by that result.
+4. An accepted `VerifySegment` item also carries the block's type, recipient,
+   amount, token standard, consumed send hash and data hash in `Block`. The
+   verifier recomputed the block hash from these values, so read them here
+   instead of parsing the bundle again. A second parser can read different
+   values from the same bytes, for example with repeated or differently
+   cased keys. The fields describe the block alone. A send does not show
+   that it was received, and the bundle does not carry the data behind
+   `DataHash`. Commitment results carry no `Block`.
 
 A Go error signals a malformed bundle or an API or I/O error. `REFUSED`
 covers missing, pruned, insufficient-depth, unsupported or oversized

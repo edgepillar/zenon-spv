@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -159,6 +160,29 @@ func TestPublicBatchAndSegmentIdentifyAcceptedCandidate(t *testing.T) {
 	if !item.HasTarget || item.MomentumHeight != accepted.Height || item.MomentumHash != headers.Headers[10].HeaderHash ||
 		item.TargetHash != accepted.Target.Hash || !slices.Contains(item.Proven, spv.GuaranteeSignatureAuthenticity) {
 		t.Fatalf("segment selected the wrong candidate: %+v", item)
+	}
+
+	// The accepted block's fields are the ones the verifier hashed, and the
+	// caller receives its own copy of the amount.
+	block := segment.Vectors[2].Block
+	if result.Block != nil || batch.Items[1].Block != nil || item.Block == nil ||
+		item.Block.BlockType != block.BlockType || item.Block.ToAddress != block.ToAddress ||
+		item.Block.Amount.Cmp(block.Amount) != 0 || item.Block.TokenStandard != block.TokenStandard ||
+		item.Block.FromBlockHash != block.FromBlockHash || item.Block.DataHash != block.DataHash {
+		t.Fatalf("accepted block fields %+v differ from %+v", item.Block, block)
+	}
+	item.Block.Amount.SetInt64(-1)
+	again, err := state.VerifySegment(wire(t, proofs), 0)
+	if err != nil || again.Items[0].Block.Amount.Cmp(block.Amount) != 0 {
+		t.Fatalf("amount is shared between results: %+v %v", again, err)
+	}
+	tampered := proofs
+	tamperedBlock := block
+	tamperedBlock.Amount = new(big.Int).Add(block.Amount, big.NewInt(1))
+	tampered.Segments = []proof.AccountSegment{{Address: segment.Address, Blocks: []chain.AccountBlock{tamperedBlock}}}
+	if changed, err := state.VerifySegment(wire(t, tampered), 0); err != nil ||
+		changed.Outcome != spv.OutcomeReject || changed.Items[0].Block != nil {
+		t.Fatalf("a changed amount kept its block fields: %+v %v", changed, err)
 	}
 }
 
@@ -500,6 +524,12 @@ func checkPublicDecision(t *testing.T, method string, result spv.Result) {
 	}
 	if result.Reason == "" || result.HasTarget && result.Outcome != spv.OutcomeAccept {
 		t.Fatalf("%s: inconsistent decision: %+v", method, result)
+	}
+	// Only an accepted segment block carries fields, and always a valid amount.
+	segmentItem := method == "segment item"
+	if result.Block != nil && (!segmentItem || !result.HasTarget) ||
+		segmentItem && result.HasTarget && (result.Block == nil || result.Block.Amount == nil || result.Block.Amount.Sign() < 0) {
+		t.Fatalf("%s: block fields do not match the decision: %+v", method, result)
 	}
 	for _, guarantee := range result.Proven {
 		if slices.Contains(result.NotProven, guarantee) {
