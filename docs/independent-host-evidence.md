@@ -1,9 +1,11 @@
-# Independent host evidence for the v0.1.0-rc1 preview
+# Independent host evidence for the v0.1.0-rc2 preview
 
 Item 2 of [issue #527](https://github.com/edgepillar/zenon-spv/issues/527)
 asks for independent target-host evidence, especially on Windows amd64, for
-the [`v0.1.0-rc1`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1) preview source
-[`238c339`](https://github.com/edgepillar/zenon-spv/tree/238c339df4ccbe3e5724210c83a64f08c7727c93).
+the [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2) preview source
+[`a834515`](https://github.com/edgepillar/zenon-spv/tree/a834515cc011455415b0b4018c30da15d0bf3eba).
+For `v0.1.0-rc1`, use the
+[rc1 version of this page](https://github.com/edgepillar/zenon-spv/blob/a834515cc011455415b0b4018c30da15d0bf3eba/docs/independent-host-evidence.md).
 This page lists commands to run on your own machine, the results to expect
 and what to share. You build and test from source with your own toolchain;
 nothing here downloads the CI executables. The results are your local
@@ -27,7 +29,7 @@ observations, not signed attestations.
 ```bash
 git clone https://github.com/edgepillar/zenon-spv.git
 cd zenon-spv
-git checkout --detach 238c339df4ccbe3e5724210c83a64f08c7727c93
+git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
 export GOTOOLCHAIN=local GOWORK=off GOFLAGS=
 go version
 go mod download
@@ -39,7 +41,7 @@ go run ./tools/offline-pilot --export-binaries "$candidate" > "$work/report.json
 echo "pilot exit $?"
 
 python3 -I -B tools/check-exported-candidate.py --require-skip-ledger --directory "$candidate" \
-  --expect-revision 238c339df4ccbe3e5724210c83a64f08c7727c93 \
+  --expect-revision a834515cc011455415b0b4018c30da15d0bf3eba \
   --expect-os "$(go env GOOS)" --expect-architecture "$(go env GOARCH)"
 echo "checker exit $?"
 
@@ -57,7 +59,7 @@ echo "genesis exit $?"
 ```powershell
 git clone https://github.com/edgepillar/zenon-spv.git
 Set-Location zenon-spv
-git checkout --detach 238c339df4ccbe3e5724210c83a64f08c7727c93
+git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
 $env:GOTOOLCHAIN = 'local'; $env:GOWORK = 'off'; $env:GOFLAGS = ''
 go version
 go mod download
@@ -70,7 +72,7 @@ go run ./tools/offline-pilot --export-binaries $candidate > (Join-Path $work 're
 "pilot exit $LASTEXITCODE"
 
 python -I -B tools/check-exported-candidate.py --require-skip-ledger --directory $candidate `
-  --expect-revision 238c339df4ccbe3e5724210c83a64f08c7727c93 --expect-os windows --expect-architecture amd64
+  --expect-revision a834515cc011455415b0b4018c30da15d0bf3eba --expect-os windows --expect-architecture amd64
 "checker exit $LASTEXITCODE"
 
 $manifest = Get-Content -Raw (Join-Path $candidate 'manifest.json') | ConvertFrom-Json
@@ -94,9 +96,9 @@ file or a quiet prompt does not mean the step succeeded.
   Linux and macOS report `"test_status":"passed"` with no skipped subtests.
   Windows reports `"passed_with_skips"` with the five subtests in the
   source's own skip ledger.
-- The manifest reports `go1.27.5`, revision `238c339df4ccbe3e5724210c83a64f08c7727c93`,
+- The manifest reports `go1.27.5`, revision `a834515cc011455415b0b4018c30da15d0bf3eba`,
   `modified` false and input fingerprint
-  `479ee5d9f22db24846ca93d0765237f6507134833fbaf038fca74e2f7f721bee`. The
+  `443580f12fa675f629d4ccf555e39b43cc274e73568ae012096ed3d85b8d11fe`. The
   fingerprint does not depend on the platform, because the repository
   checks these inputs out with LF line endings everywhere.
 - The executable hashes can differ from the CI artifacts, because the host C

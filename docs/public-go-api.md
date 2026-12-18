@@ -2,9 +2,9 @@
 
 Import `github.com/edgepillar/zenon-spv` as `spv` with Go 1.25 or later.
 Pin the source revision you reviewed. The
-[`v0.1.0-rc1`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1)
-pre-release tag pins `238c339`:
-`go get github.com/edgepillar/zenon-spv@v0.1.0-rc1`. The facade provides offline
+[`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
+pre-release tag pins `a834515`:
+`go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. The facade provides offline
 native v1/v2 header and account-block inclusion verification.
 
 ## Select trust inputs

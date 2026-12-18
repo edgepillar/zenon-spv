@@ -9,7 +9,7 @@ audit history.
 - [`SECURITY.md`](SECURITY.md) — supported versions and how to report a
   vulnerability privately.
 - [`release-procedure.md`](release-procedure.md) — the steps that produced
-  `v0.1.0-rc1`, for later release candidates.
+  `v0.1.0-rc1` and `v0.1.0-rc2`, for later release candidates.
 - [`native-roadmap.md`](native-roadmap.md) — adopted product milestones and
   separate consensus/state-root research tracks.
 - [`typed-state-roadmap.md`](typed-state-roadmap.md) — experimental typed
@@ -47,7 +47,7 @@ audit history.
 - [`fuzzing.md`](fuzzing.md) — the weekly fuzz workflow, reproducing a failing
   input and running fuzz targets locally.
 - [`independent-host-evidence.md`](independent-host-evidence.md) — commands and
-  expected results for checking the `v0.1.0-rc1` preview on your own host.
+  expected results for checking the `v0.1.0-rc2` preview on your own host.
 - [`candidate-artifacts.md`](candidate-artifacts.md) — exact tested native
   executables, report-bound manifests and independent archive/pin checks.
 - [`release-attestations.md`](release-attestations.md) — manual Sigstore
