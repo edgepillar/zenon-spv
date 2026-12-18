@@ -607,8 +607,9 @@ func runWatch(args []string) int {
 	if rpcSet && !peersSet {
 		urls = nil // Explicit RPC selection overrides the environment peer list.
 	}
-	if len(urls) == 0 && *rpcURL != "" {
-		urls = []string{*rpcURL}
+	// Trim like fetch-bundle so a copied value with spaces selects the same peer.
+	if rpc := strings.TrimSpace(*rpcURL); len(urls) == 0 && rpc != "" {
+		urls = []string{rpc}
 	}
 	if len(urls) == 0 {
 		fmt.Fprintln(os.Stderr, "watch: --peers or --rpc required (or set ZENON_SPV_PEERS / ZENON_SPV_RPC)")
