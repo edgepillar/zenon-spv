@@ -129,6 +129,25 @@ def research_checkout(raw):
     return present
 
 
+def root_go_checkout(raw):
+    # Core tests build the root package from the sparse checkout, so a tracked
+    # root Go file left out of it would drop its tests without a failure.
+    names = set()
+    if not raw.endswith(b"\0"):
+        raise Refused("incomplete_root_go_inventory")
+    for row in raw[:-1].split(b"\0"):
+        state, _, name = row.partition(b" ")
+        path = name.decode("ascii")
+        if "/" in path or not path.endswith(".go") or path in names:
+            raise Refused("invalid_root_go_inventory")
+        if state != b"H":
+            raise Refused("root_go_file_not_checked_out")
+        names.add(path)
+    if "spv.go" not in names:
+        raise Refused("invalid_root_go_inventory")
+    return names
+
+
 def command(env, records, label, args, limit=64 << 10, timeout=15):
     start = perf_counter_ns()
     raw, receipt = capture_tool.bounded_command(args, ROOT, limit, timeout=timeout, env=env)
@@ -194,6 +213,7 @@ def qualify(report, env, scratch):
     changes = ("status", "--porcelain=v1", "--untracked-files=no")
     if git("clean_before", *changes):
         raise Refused("source_modified")
+    root_go_checkout(git("root_go_inventory", "ls-files", "-t", "-z", "--", ":(top,glob)*.go"))
     roots = git("research_inventory", "ls-files", "-t", "-z", "--", RESEARCH)
     inputs = {p: exact_input(env, records, p) for p in sorted(INPUTS + tuple(research_checkout(roots)))}
     for path in roots[:-1].split(b"\0"):

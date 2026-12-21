@@ -68,6 +68,15 @@ class CoreEvidenceTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(core.Refused):
                 core.research_checkout(data)
 
+    def test_every_tracked_root_go_file_is_checked_out(self):
+        names = ("notices_test.go", "spv.go", "spv_internal_test.go", "spv_test.go")
+        listed = b"".join(b"H " + name.encode("ascii") + b"\0" for name in names)
+        self.assertEqual(core.root_go_checkout(listed), set(names))
+        for data in (listed + b"S spv_new_test.go\0", listed[:-1], listed + b"H cmd/main.go\0",
+                     listed + b"H README.md\0", listed + listed, b"H spv_test.go\0"):
+            with self.subTest(data=data), self.assertRaises(core.Refused):
+                core.root_go_checkout(data)
+
 
 if __name__ == "__main__":
     unittest.main()

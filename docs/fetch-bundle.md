@@ -138,13 +138,13 @@ bundle against its own anchor, so it rejects that claim with
 independently selected anchor. The bundle then claims that anchor after the
 collector checks its chain ID and any fetched momentum at the anchor height.
 `--checkpoint` is refused in this mode because the bundle stays bound to the
-existing anchor. A window that starts below the anchor height is refused,
-because no state from that anchor can accept its first header. With
-`--proof-only`, a range whose last fetched height is at or below the anchor
-height is refused, because a state from that anchor retains only later
-headers, so no commitment in it can match. The first header must link to the
-retained tip, so choose
-`--height` and `--count` such that height minus count is the tip height:
+existing anchor. After `v0.1.0-rc2`, a window that starts below the anchor
+height is refused, because no state from that anchor can accept its first
+header. With `--proof-only`, a range whose last fetched height is at or below
+the anchor height is refused, because a state from that anchor retains only
+later headers, so no commitment in it can match. The first header must link
+to the retained tip, so choose `--height` and `--count` such that height minus
+count is the tip height:
 
 ```sh
 fetch-bundle --genesis-config anchor.json --rpc https://node.example \
