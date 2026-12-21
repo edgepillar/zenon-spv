@@ -101,7 +101,9 @@ block's type, recipient, amount, token standard, consumed send hash and data
 hash, so a payment check need not parse the bundle a second time.
 `fetch-bundle --genesis-config` now refuses a header window that starts below
 the anchor height and a proof-only range that ends at or below it, because a
-state from that anchor cannot use them. None of these changes is in rc2.
+state from that anchor cannot use them. On Windows, a retained-only query or
+`spv.LoadTrustedState` no longer makes a concurrent state save fail while it
+has the file open. None of these changes is in rc2.
 
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI

@@ -98,6 +98,14 @@ Zero keeps the existing default of 10 seconds. Successful persisted catch-up
 batches may still run immediately; an idle, refused, rejected, or failed-save
 tick waits for the configured interval.
 
+Every accepted tick rewrites and syncs the whole state file, including a tick
+that finds no new header. In a 40-header mainnet state the file took about
+800 bytes per retained header, so a full `--retain-headers 4096` window is
+about 3 MB per save. Momentums in a 100-header mainnet sample were about 15
+seconds apart on average, so most ticks at the default interval save new
+headers anyway. On storage with limited write endurance, choose a longer
+`--interval`: each save then covers more headers.
+
 Each header-range request is bounded by the remaining distance to the target,
 the configured batch size, and a positive `Policy.MaxHeaders`. This lets
 embedders use a verification limit smaller than the requested batch size
@@ -254,6 +262,8 @@ is not an assertion that every save error preserves the previous file.
 
 Windows retains best-effort replacement behavior and skips directory
 sync. This path does not establish the same crash-durability guarantee.
+A program that holds the state file open can also make a Windows save fail;
+see [state writer locks](state-writer-locks.md) for which readers do.
 Watch and stateful verification commands enforce cooperating single-writer
 ownership with an OS advisory lock held from load through the final save.
 A competing writer fails at startup; retained-only queries remain read-only
