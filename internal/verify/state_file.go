@@ -129,7 +129,7 @@ func writeAtomicStateFile(path string, encode func(io.Writer) error, openDir fun
 		cleanup()
 		return fmt.Errorf("close: %w", err)
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := replaceStateFile(tmpPath, path); err != nil {
 		cleanup()
 		return fmt.Errorf("rename: %w", err)
 	}
@@ -146,6 +146,27 @@ func writeAtomicStateFile(path string, encode func(io.Writer) error, openDir fun
 	}
 	if err := d.Close(); err != nil {
 		return fmt.Errorf("close parent directory: %w", err)
+	}
+	return nil
+}
+
+// replaceStateFile renames within one directory. On Windows, os.Rename refuses
+// to replace a file that any reader holds open. os.Root.Rename asks for POSIX
+// semantics, which allow it when every reader shares deletion, as
+// openReadOnlyStateFile does. A failed rename leaves both files in place, so
+// the second attempt only adds a way to succeed.
+func replaceStateFile(tmpPath, path string) error {
+	err := os.Rename(tmpPath, path)
+	if err == nil || runtime.GOOS != "windows" {
+		return err
+	}
+	root, rootErr := os.OpenRoot(filepath.Dir(path))
+	if rootErr != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if root.Rename(filepath.Base(tmpPath), filepath.Base(path)) != nil {
+		return err
 	}
 	return nil
 }

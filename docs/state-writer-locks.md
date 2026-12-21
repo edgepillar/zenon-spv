@@ -56,14 +56,25 @@ read one trusted local snapshot and never save it. They can run while a writer
 is active, subject to the existing filesystem replacement and provenance
 boundaries. They make no claim to observe the newest tip.
 
+On Windows, a program that opens the state file without sharing deletion
+blocks its replacement until it closes the file. Editors, backup tools and Go
+programs that use `os.Open` can do this. A writer then reports a failed save
+and keeps the previous file. In `v0.1.0-rc2` and earlier, `--retained-only`
+queries and `spv.LoadTrustedState` also blocked a writer in this way. On `main`
+after that tag they share deletion, and the writer can replace the file while
+they read it. This needs a filesystem with POSIX rename support, such as local
+NTFS.
+
 ## Application and platform boundaries
 
 `syncer.Loop.Run` holds the same lock, including with a custom persistence
 adapter. An adapter must still honor its documented state/path contract.
 The low-level `VerifiedState.Save` and `SaveHeaderState` functions keep their
-existing caller-managed ownership precondition. Embedders implementing a
-read/modify/save operation must hold `statelock.Acquire(path)` for its entire
-duration, not just for the final save.
+existing caller-managed ownership precondition. Code in this module that
+implements a read/modify/save operation must hold `statelock.Acquire(path)`
+for its entire duration, not just for the final save. Other modules cannot
+import `internal/statelock`. They should save to a path that no `zenon-spv`
+writer uses; `spv.LoadTrustedState` only reads and needs no lock.
 
 The implemented backends use `flock` on Linux/macOS and `LockFileEx` on Windows.
 Other platforms fail stateful writer startup instead of silently omitting

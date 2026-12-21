@@ -73,7 +73,11 @@ state. Retained header lookup alone makes no claim about depth or freshness.
 ## Persist and resume
 
 `Save` writes the existing native checkpoint format atomically to an explicit
-local path. Coordinate exclusive writes to each path. A durability error
+local path. Coordinate exclusive writes to each path. `Save` does not take the
+[writer lock](state-writer-locks.md) that `zenon-spv` holds on
+`<path>.lock`, and that lock's package cannot be imported from another
+module. Give the application its own checkpoint path instead of saving to one
+that a running `zenon-spv` writer uses. A durability error
 after rename can leave new bytes visible. Keep the previous in-memory state
 and handle the error before consuming the new checkpoint.
 
