@@ -87,7 +87,19 @@ All 21 released executables record go1.27.5 and an unmodified `a834515`
 checkout. The Go proxy resolves `@v0.1.0-rc2` to that commit, its `h1:` hash
 matches the checksum database, and all 947 module archive files match the Git
 source. All 44 fuzz targets ran for five minutes each at `a834515` without a
-failure. The `238c339..a834515` delta has not been independently reviewed.
+failure.
+
+An [18 December scoped review][rc2-scoped-review] covered the
+`238c339..a834515` delta and an independent Linux amd64 run of `a834515`. It
+is by the same reviewer as the rc1 review. They read the peer URL, schedule,
+`watch`, `fetch-bundle` and Bitcoin changes and reported no correctness bugs.
+Each of five targeted mutations made its new regression test fail. On
+Debian 13 with go1.27.5, the offline pilot and the exported candidate check
+passed with no skipped subtests and the input fingerprint above, and the two
+public peers matched the embedded mainnet anchor. The published checksums
+verified, and the Linux executables matched the tested candidate byte for
+byte. It does not cover Windows or macOS or the full native v1/v2 source.
+
 On 18 December the [`release-attest` run][rc2-attest] checked the six
 published rc2 assets against `SHA256SUMS` and attested them in one Sigstore
 attestation, at Rekor log index 4465707889. `gh attestation verify` accepted
@@ -220,7 +232,7 @@ measurement at `f5543e8`.
 | N2 / G3 | **OPEN** | The archived node switched branches, recovered from process interruptions, refused mismatched stored components and rebuilt them from the selected ledger. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. An author-run mainnet pilot of the public API from outside the module (PR #580) is not an independent consumer. |
-| D6 / G6 | **OPEN** | A [scoped review][rc1-scoped-review] of the `238c339` delta with a Linux amd64 run is recorded. The `v0.1.0-rc2` assets carry a [Sigstore attestation][rc2-attest]; the rc1 assets do not. Full independent review, including the `238c339..a834515` delta, and independent Windows and macOS host evidence remain open. |
+| D6 / G6 | **OPEN** | Scoped reviews of [rc1][rc1-scoped-review] and of the [`238c339..a834515` delta][rc2-scoped-review] are recorded, each with an independent Linux amd64 run. The `v0.1.0-rc2` assets carry a [Sigstore attestation][rc2-attest]; the rc1 assets do not. Full independent review and independent Windows and macOS host evidence remain open. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
 
 | Active track | Next action |
@@ -359,6 +371,7 @@ and [readiness history](typed-query-readiness.md).
 [preview-source]: https://github.com/edgepillar/zenon-spv/commit/238c339df4ccbe3e5724210c83a64f08c7727c93
 [preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/48603645671/attempts/1
 [rc1-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7613254653
+[rc2-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7846119910
 [earlier-preview-source]: https://github.com/edgepillar/zenon-spv/commit/03932299701eeee373bbedcc319819ce2779e6fb
 [earlier-preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46846328349/attempts/1
 [preview-pr-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46845191185/attempts/1
