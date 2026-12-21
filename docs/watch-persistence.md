@@ -101,10 +101,10 @@ tick waits for the configured interval.
 Every accepted tick rewrites and syncs the whole state file, including a tick
 that finds no new header. In a 40-header mainnet state the file took about
 800 bytes per retained header, so a full `--retain-headers 4096` window is
-about 3 MB per save. Mainnet adds a momentum every 10 seconds or more, so most
-ticks at the default interval save new headers anyway. On storage with limited
-write endurance, choose a longer `--interval`: each save then covers more
-headers.
+about 3 MB per save. Momentums in a 100-header mainnet sample were about 15
+seconds apart on average, so most ticks at the default interval save new
+headers anyway. On storage with limited write endurance, choose a longer
+`--interval`: each save then covers more headers.
 
 Each header-range request is bounded by the remaining distance to the target,
 the configured batch size, and a positive `Policy.MaxHeaders`. This lets
