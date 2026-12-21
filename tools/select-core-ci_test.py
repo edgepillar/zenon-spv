@@ -40,6 +40,12 @@ class CoreRouteTests(unittest.TestCase):
         self.assertEqual(result["route"], "core")
         self.assertEqual(len(result["paths"]), 3)
 
+    def test_root_package_tests_are_eligible(self):
+        for name in (b"spv_test.go", b"spv_internal_test.go"):
+            with self.subTest(name=name):
+                result = route.select(route.ROOT, self.prior, self.selection, self.read(change(b"spv.go") + change(name)))
+                self.assertEqual(result["route"], "core")
+
     def test_every_core_ci_package_directory_is_eligible(self):
         patches = change(b"internal/bitcoin/tx.go") + change(b"examples/verify-header-archive/main_test.go")
         result = route.select(route.ROOT, self.prior, self.selection, self.read(patches))

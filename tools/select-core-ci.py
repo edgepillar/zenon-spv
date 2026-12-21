@@ -34,7 +34,7 @@ def core_path(raw):
         name = raw.decode("ascii")
     except UnicodeError:
         return False
-    if name in ("spv.go", "spv_test.go"):
+    if name in ("spv.go", "spv_test.go", "spv_internal_test.go"):
         return True
     path = PurePosixPath(name)
     if (str(path) != name or str(path.parent) not in CORE_DIRECTORIES

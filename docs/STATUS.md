@@ -217,13 +217,13 @@ measurement at `f5543e8`.
 | D4 | **OPEN** | The `e5cefd7` attempt stopped at RPC startup before vault setup and deposit. The first positive vault read requires a deposit-linked numeric batch with a nonzero L2 root and a matching retained gateway proof. [Read-only storage consumer](owned-l2-storage-read.md) |
 | N2 / G3 | **OPEN** | The archived node switched branches, recovered from process interruptions, refused mismatched stored components and rebuilt them from the selected ledger. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
-| G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. |
-| D6 / G6 | **OPEN** | A [scoped review][rc1-scoped-review] of the `238c339` delta with a Linux amd64 run is recorded. Full independent review and authenticated distribution remain open for each proposed release scope. |
+| G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. An author-run mainnet pilot of the public API from outside the module (PR #580) is not an independent consumer. |
+| D6 / G6 | **OPEN** | A [scoped review][rc1-scoped-review] of the `238c339` delta with a Linux amd64 run is recorded. The `v0.1.0-rc2` assets carry a [Sigstore attestation][rc2-attest]; the rc1 assets do not. Full independent review, including the `238c339..a834515` delta, and independent Windows and macOS host evidence remain open. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
 
 | Active track | Next action |
 | --- | --- |
-| Zeno read-only | Hosted trace work is paused during native preview preparation. The positive vault proof remains open. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
+| Zeno read-only | Hosted trace work stays paused while the published native previews await external review. The positive vault proof remains open. [Startup evidence](node-recovery-review.md#first-insertion-catch-up-and-readiness) |
 | Native v1/v2 | The native CLI replay matched five preselected v2 testnet targets. A separate retained-only workflow matched one historical mainnet v1 account block under its selected checkpoint. Choose the next target, trust inputs and named consumer independently. [v2 replay](native-archived-cli-replay.md) · [v1 replay](native-archived-cli-replay.md#historical-mainnet-v1-account-block-inclusion) · [Native pilot scope](native-roadmap.md#start-the-real-consumer-pilot) |
 
 ## Retained snapshot recovery

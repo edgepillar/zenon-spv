@@ -6,13 +6,17 @@ Pin the source revision you reviewed. The
 pre-release tag pins `a834515`:
 `go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. The facade provides offline
 native v1/v2 header and account-block inclusion verification.
+`spv.ParseGenesisConfigJSON`, `Result.Block`, `AccountBlock` and the
+`BlockType` constants were added on `main` after that tag. They are not in
+`v0.1.0-rc2`, so pin a later reviewed revision to use them.
 
 ## Select trust inputs
 
 Pass the independently selected chain ID, anchor height and 32-byte anchor
 hash to `NewVerifiedState`. To reuse the anchor file that the CLI reads with
-`--genesis-config`, pass its bytes to `spv.ParseGenesisConfigJSON`. It applies
-the CLI's strict format and 16 KiB bound and does not authenticate the file.
+`--genesis-config`, pass its bytes to `spv.ParseGenesisConfigJSON`, added
+after rc2. It applies the CLI's strict format and 16 KiB bound and does not
+authenticate the file.
 Provide `ProtocolProfileJSON` for v2 using the same [anchor-bound activation
 profile](header-versions.md) as the CLI.
 `ProducerScheduleJSON` makes authorization under a finite, operator-attested
@@ -50,14 +54,14 @@ defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
    claims are on the per-item results. Exported labels name possible
    guarantees and assumptions, and only `Proven` identifies the guarantees
    established by that result.
-4. An accepted `VerifySegment` item also carries the block's type, recipient,
-   amount, token standard, consumed send hash and data hash in `Block`. The
-   verifier recomputed the block hash from these values, so read them here
-   instead of parsing the bundle again. A second parser can read different
-   values from the same bytes, for example with repeated or differently
-   cased keys. The fields describe the block alone. A send does not show
-   that it was received, and the bundle does not carry the data behind
-   `DataHash`. Commitment results carry no `Block`.
+4. After rc2, an accepted `VerifySegment` item also carries the block's type,
+   recipient, amount, token standard, consumed send hash and data hash in
+   `Block`. The verifier recomputed the block hash from these values, so read
+   them here instead of parsing the bundle again. A second parser can read
+   different values from the same bytes, for example with repeated or
+   differently cased keys. The fields describe the block alone. A send does
+   not show that it was received, and the bundle does not carry the data
+   behind `DataHash`. Commitment results carry no `Block`.
 
 A Go error signals a malformed bundle or an API or I/O error. `REFUSED`
 covers missing, pruned, insufficient-depth, unsupported or oversized
