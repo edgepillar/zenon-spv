@@ -100,6 +100,19 @@ failing input.
 
 ## Quickstart
 
+Download the programs for Linux, macOS or Windows on amd64 from the
+[pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2),
+or install them with Go. This also works on arm64, for example on Apple Silicon:
+
+```sh
+go install github.com/edgepillar/zenon-spv/cmd/zenon-spv@v0.1.0-rc2
+go install github.com/edgepillar/zenon-spv/cmd/fetch-bundle@v0.1.0-rc2
+```
+
+Go checks the source against its public checksum database and puts the programs into
+`$(go env GOPATH)/bin`.
+
+To work on the source, build it from a checkout.
 After `make build`, the binaries are at `./zenon-spv` and `./fetch-bundle`.
 To build them without Make, use separate explicit output commands:
 

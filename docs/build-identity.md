@@ -28,6 +28,12 @@ instead terminate the process according to the operating system's behavior.
 | `source.revision` | Full 40- or 64-character lowercase hexadecimal revision. |
 | `source.modified` | Whether Git stamping recorded local changes at build time. |
 
+Builds by `go install …@version` have no Git metadata. The text report then names
+the module version, as in `source: module vX.Y.Z`. In `v0.1.0-rc2` and earlier it is
+`source: unavailable`. Schema 1 has no field for the version, so the JSON report
+keeps `source: null`. `go version -m` with the program's path prints the version and
+its checksum for every such build.
+
 Source metadata is read from the running binary, not from the current checkout.
 An absent dirty marker is unknown, not `false`. Builds from an archive, builds
 with `-buildvcs=false`, and environments without usable VCS stamping may have
@@ -37,7 +43,7 @@ Go 1.25.14 probe stamped a regular Git checkout but omitted source metadata
 in a linked worktree, even with `-buildvcs=true`. Check the built executable's
 report instead of assuming that a requested stamp was embedded.
 
-The report intentionally omits module and dependency paths, local replacements,
+The report intentionally omits module paths, dependencies, local replacements,
 build flags, environment values, timestamps, and arbitrary metadata. Development
 toolchain strings can contain private labels, so they are replaced with
 `unknown`. Argument/output errors use fixed diagnostics. A commit hash and
