@@ -239,7 +239,7 @@ func run(args []string) (failure error) {
 		if *quorum > 0 {
 			mc.Quorum = *quorum
 		}
-		setRequestLimit(*timeout, mc.Quorum, mc.Peers...)
+		mc.LimitRequests(*timeout)
 		segmentSource = mc
 		if selectedHeights != nil {
 			detailed, err = mc.FetchSelectedDetailed(ctx, selectedHeights)
@@ -265,7 +265,7 @@ func run(args []string) (failure error) {
 		sourceLabel = fmt.Sprintf("multi-peer (n=%d, quorum=%d)", len(urls), mc.Quorum)
 	} else {
 		client := fetch.NewClient(*rpcURL)
-		setRequestLimit(*timeout, 1, client)
+		client.HTTP.Timeout = *timeout
 		segmentSource = client
 		if selectedHeights != nil {
 			detailed, err = client.FetchSelectedDetailed(ctx, selectedHeights)
@@ -407,18 +407,6 @@ func run(args []string) (failure error) {
 		fmt.Fprintf(os.Stderr, "OK: segments=%d (blocks=%d)\n", len(segmentSpecs), totalBlocks)
 	}
 	return nil
-}
-
-// setRequestLimit lets one request use the whole --timeout. If the other peers
-// can reach the quorum alone, a silent peer keeps the client's shorter limit, so
-// that it cannot use up their time.
-func setRequestLimit(timeout time.Duration, quorum int, peers ...*fetch.Client) {
-	if quorum < len(peers) {
-		return
-	}
-	for _, peer := range peers {
-		peer.HTTP.Timeout = timeout
-	}
 }
 
 // segmentSpec captures a parsed --segments entry.

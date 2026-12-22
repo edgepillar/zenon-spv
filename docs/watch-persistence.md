@@ -28,7 +28,9 @@ all four fetch methods, including frontier selection. If too few frontiers
 are usable, the request returns `ErrNotEnoughPeers` before selecting a target;
 an outage does not produce a frontier or advance retained state. Any
 disagreement among usable target responses still fails, even when the
-configured quorum is smaller than the peer count.
+configured quorum is smaller than the peer count. In that case a peer that gives no
+answer within 30 seconds is not asked again in the same tick. The next tick asks it
+again.
 
 `MultiClient.Validate` and every fetch method reject an empty peer set,
 negative or excessive quorum, nil peer, missing HTTP client, empty URL, or

@@ -88,8 +88,9 @@ it can contribute to quorum; pages from different incomplete peers are not
 combined.
 `--timeout` must be positive and bounds the overall fetch phase. One request may
 use all of it. With a `--quorum` below the number of peers, a peer that is silent for
-30 seconds is left out instead, so that the others can finish. In `v0.1.0-rc2` and
-earlier every request ended after 30 seconds, even with a longer `--timeout`.
+half of `--timeout` is not asked again, so that the others can finish in the rest. In
+`v0.1.0-rc2` and earlier every request ended after 30 seconds, even with a longer
+`--timeout`, and a silent peer could use up all the time of the others.
 
 Segment queries require positive heights. Each segment is limited to 10000
 blocks, with at most 1000 segments and 100000 blocks in total, matching the

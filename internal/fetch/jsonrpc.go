@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -44,7 +45,13 @@ func newRPCResponseBudget() *rpcResponseBudget {
 type Client struct {
 	URL  string
 	HTTP *http.Client
+
+	// See MultiClient.AskAllPeers.
+	leaveSilent bool
+	silent      atomic.Bool
 }
+
+var errSilentPeer = errors.New("not asked again, because an earlier request got no answer in time")
 
 // NewClient returns a Client with a sane default HTTP timeout and a
 // transport that disables transparent gzip decompression. Disabling
@@ -114,7 +121,17 @@ func (c *Client) callWithBudget(ctx context.Context, method string, params any, 
 
 // callResultWithBudget gives internal decoders the result span of the validated,
 // bounded response. A caller that retains a value copies the portion it owns.
-func (c *Client) callResultWithBudget(ctx context.Context, method string, params any, budget *rpcResponseBudget) (json.RawMessage, error) {
+func (c *Client) callResultWithBudget(ctx context.Context, method string, params any, budget *rpcResponseBudget) (_ json.RawMessage, failure error) {
+	if c.leaveSilent {
+		if c.silent.Load() {
+			return nil, errSilentPeer
+		}
+		defer func() {
+			if errors.Is(failure, context.DeadlineExceeded) {
+				c.silent.Store(true)
+			}
+		}()
+	}
 	if budget.remaining <= 0 {
 		return nil, ErrResponseTooLarge
 	}
