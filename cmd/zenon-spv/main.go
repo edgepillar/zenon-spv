@@ -646,8 +646,8 @@ func runWatch(args []string) int {
 			return 70
 		}
 		if sched.ChainID != genesis.ChainID {
-			fmt.Fprintf(os.Stderr, "schedule: chain_id=%d != trust-root chain_id=%d\n",
-				sched.ChainID, genesis.ChainID)
+			diagnostic("schedule", fmt.Errorf("chain_id=%d != trust-root chain_id=%d",
+				sched.ChainID, genesis.ChainID))
 			return 70
 		}
 		authorizer = verify.NewScheduleAuthorizer(sched)
@@ -688,6 +688,9 @@ func runWatch(args []string) int {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	// A blocked output reader can keep the first signal from ending the loop.
+	// Restore the default action, so that a second signal ends the process.
+	context.AfterFunc(ctx, cancel)
 	if *once {
 		result, err := loop.RunOnce(ctx)
 		if err != nil {
