@@ -54,9 +54,10 @@ configuration available locally to correlate an error with its endpoint.
 Actual requests retain their configured URLs, credentials, and query parameters.
 The change does not redact account evidence, verifier results, shell/process
 arguments, explicitly inspected causes, or operator provenance files. In
-particular, producer schedules still retain their source peers and heights as
-audit metadata. This is a boundary for RPC diagnostic formatting, not a general
-scrubber for every application input or output.
+particular, producer schedules still retain the scheme and host of their source
+peers, and the observed heights, as audit metadata. This is a boundary for RPC
+diagnostic formatting, not a general scrubber for every application input or
+output.
 
 Regression tests use synthetic private markers and loopback peers. They cover
 request encoding, malformed URLs, transport/read/decode errors, cancellation,

@@ -33,7 +33,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -140,8 +142,7 @@ func deriveSchedule(
 	chainID, from, through, batchSize uint64,
 	progress writer,
 ) (*verify.ProducerSchedule, error) {
-	urls, err := validateDerivationInputs(multi, from, through)
-	if err != nil {
+	if err := validateDerivationInputs(multi, from, through); err != nil {
 		return nil, err
 	}
 	if batchSize == 0 {
@@ -150,10 +151,10 @@ func deriveSchedule(
 	total := through - from + 1
 	quorum := multi.Quorum
 	if quorum == 0 {
-		quorum = len(urls)
+		quorum = len(multi.Peers)
 	}
 	_, _ = fmt.Fprintf(progress, "deriving schedule: heights %d..%d (%d momentums) across %d peers (quorum=%d)\n",
-		from, through, total, len(urls), quorum)
+		from, through, total, len(multi.Peers), quorum)
 
 	// Record the actual per-peer frontier at derivation time as
 	// provenance metadata. Each peer's frontier must be at or above
@@ -161,6 +162,7 @@ func deriveSchedule(
 	// attest to it. Without this check we would silently emit a
 	// schedule whose SourceHeights metadata was a fiction.
 	startTime := time.Now()
+	sourcePeers := recordedPeers(multi.Peers)
 	sourceHeights := make(map[string]uint64, len(multi.Peers))
 	frontiers := make([]chain.Header, len(multi.Peers))
 	for i, p := range multi.Peers {
@@ -175,7 +177,7 @@ func deriveSchedule(
 		if err := validateObservedHeader(f, chainID); err != nil {
 			return nil, fmt.Errorf("%s: frontier: %w", fetch.PeerLabel(i), err)
 		}
-		sourceHeights[p.URL] = f.Height
+		sourceHeights[sourcePeers[i]] = f.Height
 		frontiers[i] = f
 	}
 
@@ -231,50 +233,63 @@ func deriveSchedule(
 	}
 
 	coverage := []verify.ProducerCoverage{{FromHeight: from, ThroughHeight: through}}
-	schedule, err := verify.NewProducerSchedule(chainID, coverage, entries, urls, sourceHeights)
+	schedule, err := verify.NewProducerSchedule(chainID, coverage, entries, sourcePeers, sourceHeights)
 	if err != nil {
 		return nil, fmt.Errorf("build schedule: %w", err)
 	}
 	return schedule, nil
 }
 
+// recordedPeers names the queried peers in the exported schedule. User
+// information, path, query and fragment can carry credentials, which do not
+// belong in a file that others review, so only the scheme and host are kept.
+// Peers that then look alike also get their position in the peer list.
+func recordedPeers(peers []*fetch.Client) []string {
+	names := make([]string, len(peers))
+	for i, p := range peers {
+		names[i] = fetch.PeerLabel(i)
+		if u, err := url.Parse(p.URL); err == nil && u.Host != "" {
+			names[i] = (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+		}
+		if slices.Contains(names[:i], names[i]) {
+			names[i] += " (" + fetch.PeerLabel(i) + ")"
+		}
+	}
+	return names
+}
+
 // Validate before RPC or allocation, including the per-peer frontier requests
 // that precede MultiClient fetches. Spellings that net/http requests
 // identically are refused as one endpoint. Distinct endpoints still cannot
 // establish independent operators; aliases may reach the same node.
-func validateDerivationInputs(multi *fetch.MultiClient, from, through uint64) ([]string, error) {
+func validateDerivationInputs(multi *fetch.MultiClient, from, through uint64) error {
 	if from < 2 || through < from {
-		return nil, errors.New("schedule range must start after genesis and end at or above its start")
+		return errors.New("schedule range must start after genesis and end at or above its start")
 	}
 	if through-from >= verify.MaxProducerScheduleEntries {
-		return nil, fmt.Errorf("%w: requested range exceeds %d entries", verify.ErrProducerScheduleTooLarge, verify.MaxProducerScheduleEntries)
+		return fmt.Errorf("%w: requested range exceeds %d entries", verify.ErrProducerScheduleTooLarge, verify.MaxProducerScheduleEntries)
 	}
 	if multi == nil || len(multi.Peers) < 2 {
-		return nil, errors.New("at least two distinct peers required")
+		return errors.New("at least two distinct peers required")
 	}
 	q := multi.Quorum
 	if q == 0 {
 		q = len(multi.Peers)
 	}
 	if q < 2 || q > len(multi.Peers) {
-		return nil, errors.New("quorum must be between two and the number of peers")
+		return errors.New("quorum must be between two and the number of peers")
 	}
-	urls := make([]string, 0, len(multi.Peers))
 	seen := make(map[string]bool, len(multi.Peers))
 	for _, p := range multi.Peers {
 		if p == nil || strings.TrimSpace(p.URL) == "" {
-			return nil, errors.New("peer endpoint is empty")
+			return errors.New("peer endpoint is empty")
 		}
 		if seen[strings.TrimSpace(p.URL)] {
-			return nil, errors.New("duplicate peer endpoint")
+			return errors.New("duplicate peer endpoint")
 		}
 		seen[strings.TrimSpace(p.URL)] = true
-		urls = append(urls, p.URL)
 	}
-	if err := multi.Validate(); err != nil {
-		return nil, err
-	}
-	return urls, nil
+	return multi.Validate()
 }
 
 func validateObservedHeader(h chain.Header, chainID uint64) error {

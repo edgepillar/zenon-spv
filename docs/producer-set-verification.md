@@ -199,8 +199,8 @@ supports Unix modes. CLI progress, completion, and runtime errors after argument
 parsing omit output paths and configured endpoint values; help defaults also
 omit environment endpoints. Output errors retain their
 underlying causes for programmatic inspection. The file itself contains the
-per-height table plus metadata (§3). Metadata records the actual configured
-endpoints and their observed frontier heights, not per-header endorsements.
+per-height table plus metadata (§3). Metadata records the scheme and host of each
+configured endpoint and its observed frontier height, not per-header endorsements.
 Each schedule explicitly declares which height range
 its derivation covered; there is **no** automatic extrapolation
 before the first observed height or after the last. Coverage of
@@ -293,7 +293,7 @@ type ProducerSchedule struct {
     Coverage      []ProducerCoverage // sorted, non-overlapping
     Entries       []ProducerEntry    // sorted, contiguous per coverage range
     GeneratedAt   int64              // Unix seconds at derivation time
-    SourcePeers   []string           // peer URLs queried
+    SourcePeers   []string           // scheme and host of each peer queried
     SourceHeights map[string]uint64  // per peer, the frontier observed at derivation time
     ScheduleHash  chain.Hash         // SHA3-256 over canonical encoding of ChainID+Coverage+Entries
 }
@@ -320,6 +320,12 @@ Notes:
   `SourceHeights` are operator audit trail; they're not part of
   the hash because two operators deriving the same range from
   the same peers would otherwise produce different hashes.
+  `derive-producer-schedule` leaves out the user information, path,
+  query and fragment of a peer URL, because they can carry
+  credentials. Peers that share a scheme and host are told apart by
+  their position, for example `https://node.example (peer[3])`.
+  Files written before this change can contain full peer URLs.
+  Editing these fields does not change `schedule_hash`.
 
 The JSON form mirrors the Go struct. The loader accepts exactly one object
 with known fields only; unknown fields and trailing data are errors.
