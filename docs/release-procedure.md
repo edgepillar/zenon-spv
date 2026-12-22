@@ -41,6 +41,9 @@ MODULE=$(GOPROXY=https://proxy.golang.org go mod download -json \
 diff -r "$MODULE" .
 ```
 
+[Rebuild the programs](candidate-artifacts.md#rebuild-the-programs) for all three
+platforms on a machine other than CI, and compare them with the manifests.
+
 ## 3. Package
 
 Run [`tools/package-release.py`](candidate-artifacts.md#package-a-release)

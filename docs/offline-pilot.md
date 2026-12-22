@@ -425,7 +425,8 @@ tests to log private values into executable identity records.
 
 The tests, source checkout, local toolchain, module cache, and execution
 environment remain trusted. Hashes identify locally observed bytes; they
-do not prove reproducible builds or authenticated execution. Test-derived
+do not prove authenticated execution. [Rebuilding the
+programs](candidate-artifacts.md#rebuild-the-programs) is a separate check. Test-derived
 anchors, producer schedules, activation profiles, and state provenance do
 not become independently authenticated network trust inputs. No result
 establishes network freshness, canonicality, consensus finality, state

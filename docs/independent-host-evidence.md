@@ -101,9 +101,12 @@ file or a quiet prompt does not mean the step succeeded.
   `443580f12fa675f629d4ccf555e39b43cc274e73568ae012096ed3d85b8d11fe`. The
   fingerprint does not depend on the platform, because the repository
   checks these inputs out with LF line endings everywhere.
-- The executable hashes can differ from the CI artifacts, because the host C
-  toolchain and cgo setting affect the build. The checker binds your build to
-  the source and to your own test run.
+- The executable hashes can differ from the CI artifacts. Your clone has the
+  release tag, which Go writes into the programs, and on Linux the host's C
+  compiler adds code. The checker binds your build to the source and to your own
+  test run. To compare the released macOS and Windows programs byte for byte,
+  [rebuild them](candidate-artifacts.md#rebuild-the-programs). This needs only Go
+  and Git, and its result is useful evidence too.
 - The last step is optional and contacts two public RPC endpoints. It exits 0
   and reports that both peers match the embedded mainnet anchor
   `9e204601d1b7b1427fe12bc82622e610d8a6ad43c40abf020eb66e538bb8eeb0`. Agreement
