@@ -30,7 +30,10 @@ guide's [trial inputs](operator-pilot.md#trial-inputs-from-public-nodes). Pass
 `producers.json` as `ProtocolProfileJSON` and `ProducerScheduleJSON`.
 
 `Policy.W` defaults to six accepted successor headers. `Policy.RetainHeaders`
-defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
+defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096. With the default
+only the momentum exactly W below the tip can be checked, so select a larger K to
+check blocks of different ages. An older block otherwise returns `REFUSED` with
+`ReasonHeightOutOfWindow`.
 [Native resource bounds](resource-bound-measurements.md) apply to every bundle.
 
 ## Verify and consume
