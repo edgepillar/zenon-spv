@@ -25,8 +25,10 @@ func fetchHeightRange[Wire, Parsed any](ctx context.Context, client *Client, met
 		if err := decoder.UnmarshalJSON(raw); err != nil {
 			return nil, fmt.Errorf("%s: %w", method, callFailure("unmarshal result", err))
 		}
+		// The decoder refuses extra rows. A node leaves out heights it does not have.
 		if uint64(len(rows)) != pageCount {
-			return nil, fmt.Errorf("%w: rpc returned %d rows, expected %d", ErrQueryMismatch, len(rows), pageCount)
+			return nil, fmt.Errorf("%w: rpc returned %d of %d rows; the peer may not have reached height %d",
+				ErrQueryMismatch, len(rows), pageCount, start+offset+pageCount-1)
 		}
 		for i, row := range rows {
 			parsed, err := convert(row, offset+uint64(i))
