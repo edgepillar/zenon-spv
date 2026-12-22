@@ -204,6 +204,28 @@ func TestInputsFollowParentOfLinkedDirectory(t *testing.T) {
 	if base, ok := privateDirectory("."); !ok || filepath.Base(base) != "child" {
 		t.Fatal("current directory refused")
 	}
+
+	// A run applies this check before it starts a child.
+	input := filepath.Join(real, "input")
+	hash := sha256.Sum256([]byte("selected"))
+	args := selectedArguments()
+	set := func(name, value string) { args[slices.Index(args, "--"+name)+1] = value }
+	for _, name := range []string{"verifier", "consumer"} {
+		set(name, input)
+		set(name+"-sha256", hex.EncodeToString(hash[:]))
+	}
+	for _, name := range []string{"genesis-config", "protocol-profile", "schedule", "state", "bundle", "expectations"} {
+		set(name, input)
+	}
+	for private, want := range map[string]string{link: "input_unavailable", filepath.Join(real, "private"): "process_unavailable"} {
+		set("private-dir", private)
+		var out bytes.Buffer
+		run(context.Background(), args, &out, io.Discard)
+		var result summary
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.Category == nil || *result.Category != want {
+			t.Fatalf("private directory %s: want %s, got %s", private, want, out.String())
+		}
+	}
 }
 
 type shortWriter struct{}

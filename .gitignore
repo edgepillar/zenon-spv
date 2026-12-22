@@ -4,6 +4,7 @@
 /derive-checkpoints
 /derive-producer-schedule
 /verify-mainnet-genesis
+*.exe
 /dist/
 /bin/
 

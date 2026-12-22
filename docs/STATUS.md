@@ -120,8 +120,8 @@ has the file open. We [tested this][windows-save-run] on a hosted Windows Server
 file. With rc2, 789 of 900 saves failed and kept the previous state. On `main`,
 none of 900 failed.
 
-Two internal code reviews of `main` on 22 December 2026, and a later reading of
-the released code that they did not cover, found defects that are also in rc2.
+Three internal code reviews of `main` on 22 December 2026, and a reading of the
+released code that they did not cover, found defects that are also in rc2.
 They were made for this project and do not count as independent review. No
 finding showed an inclusion accepted without its evidence. On `main`:
 
@@ -138,6 +138,9 @@ finding showed an inclusion accepted without its evidence. On `main`:
 - A peer that adds a resource price to a v1 momentum causes a peer disagreement
   instead of a rejection of the agreed headers.
 - A second SIGINT or SIGTERM ends a `watch` whose output reader stopped reading.
+- RPC clients use HTTP/1.1 only. With a peer that offers HTTP/2, a connection that
+  stopped answering, for example after a laptop slept, could block every later
+  query of a running `watch` to that peer.
 - `fetch-bundle` reuses its peer connections for `--segments`, and RPC clients
   use the proxy environment variables. A query that finds its reused connection
   closed by the peer is sent again on a new one. It was reported as a failure.

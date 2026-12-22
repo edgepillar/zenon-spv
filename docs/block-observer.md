@@ -221,8 +221,8 @@ selection. No bundle path is supplied:
 bundle and RPC collection inputs cannot be combined. Height must be positive
 and exceed count; count must be 1..K. Write both in plain decimal without a sign
 or leading zero. Frontier selection, peer/quorum discovery,
-environment endpoint fallback, checkpoint export and automatic retry are not
-offered. The explicit endpoint can contain credentials, which stay out of the
+environment endpoint fallback, checkpoint export and automatic retry of a failed
+collection are not offered. The explicit endpoint can contain credentials, which stay out of the
 summary. It is limited to 4096 bytes; target arguments are limited to 32 KiB.
 Native command-line limits can be stricter.
 
