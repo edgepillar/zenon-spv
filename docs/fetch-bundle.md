@@ -30,6 +30,12 @@ the generated checkpoint, validate the full chain, or establish finality.
 Endpoint counts do not establish independent operators. Multi-peer agreement
 does not make a checkpoint obtained from those peers an independent trust root.
 
+To use your own go-zenon node, select it by IP address, for example
+`http://127.0.0.1:35997`. The node answers HTTP 403 to a host name that is not in
+`HTTPVirtualHosts` in its `RPC` settings, and the error here is then
+`rpc http 403`. In v0.0.10 that list is empty by default, so
+`http://localhost:35997` fails too.
+
 RPC calls refuse HTTP redirects, including same-origin and relative redirects.
 Select the final endpoint explicitly when a provider moves its RPC service.
 A 301, 302, 303, 307, or 308 response is an HTTP failure; no request is sent to
