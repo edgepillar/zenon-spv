@@ -117,15 +117,25 @@ echo "inputs in $PRIVATE, target $SEGMENTS in momentum $MOMENTUM"
 ```
 
 Then run the Bash blocks below in the same shell. Every `.exit` file in
-`$RECORDS` should contain `0`, and `segments.json` should report `ACCEPT`. If a
-node does not answer in time, a command fails and the shell ends, so start
-again. The schedule ends 300 momentums after the anchor, so `watch` refuses
-later headers. Delete `$PRIVATE` when you finish.
+`$RECORDS` should contain `0`, and `segments.json` should report `ACCEPT`. The
+schedule ends 300 momentums after the anchor, so `watch` refuses later headers.
+Delete `$PRIVATE` when you finish.
 
-To check a block of your own, set `MOMENTUM` to the height of the momentum that
-contains it and `SEGMENTS` to `z1ADDRESS:HEIGHT` instead of picking a block. It
-must be at least 100 momentums old. In December 2026 that was about 25 minutes,
-because mainnet missed some of its 10-second slots.
+If the shell ends early without a message, look in the inputs directory that it
+printed. The newest files show which command failed: `records` holds the reports
+and exit codes, and `run.*` holds the error output. If a node did not answer in
+time, start again.
+
+To check a block of your own, put these lines in place of the ones from
+`FRONTIER=` to `MOMENTUM=`. The block must be at least 100 momentums old. In
+December 2026 that was about 25 minutes, because mainnet missed some of its
+10-second slots.
+
+```bash
+SEGMENTS=z1ADDRESS:HEIGHT
+MOMENTUM=$(rpc getAccountBlocksByHeight "\"${SEGMENTS%:*}\",${SEGMENTS#*:},1" | jq -er \
+  '.result.list[0].confirmationDetail.momentumHeight // error("no such confirmed block")')
+```
 
 The programs from a
 [release archive](https://github.com/edgepillar/zenon-spv/releases) work too. Set
