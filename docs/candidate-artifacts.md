@@ -127,9 +127,17 @@ These values are for `v0.1.0-rc2`. On 22 December 2026 all 14 macOS and Windows
 programs of that release were rebuilt this way with identical bytes, on Ubuntu,
 Windows Server 2025, and macOS on Intel and Apple Silicon. These were our own runs.
 
-The Linux programs of rc2 cannot be compared, because they contain code from the
-CI machine's C compiler. Later candidates are built with `CGO_ENABLED=0` on every
-platform. For them use that value, and `TARGET=linux` works too.
+Six of the seven Linux programs of rc2 also contain code from a C compiler, so their
+bytes depend on it. All seven matched on Ubuntu 26.04 with its gcc 15.2.0, with
+`TARGET=linux` and the C flags of CI:
+
+```bash
+export CGO_CFLAGS='-O2 -g -march=x86-64' CGO_CXXFLAGS='-O2 -g -march=x86-64' CGO_LDFLAGS='-O2 -g'
+```
+
+On Ubuntu 24.04 and Debian 12 only `consume-query-report` matched. Later candidates
+are built with `CGO_ENABLED=0` on every platform. For them use that value. Then
+`TARGET=linux` works on every host too, without these flags.
 
 ## Manifest schema 1
 

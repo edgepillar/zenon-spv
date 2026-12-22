@@ -153,9 +153,10 @@ finding showed an inclusion accepted without its evidence. On `main`:
 - A second SIGINT or SIGTERM ends a `watch` whose output reader stopped reading.
 - The exported programs are built without C. The Linux programs of rc2 need glibc
   2.34 and do not start on Alpine, Rocky Linux 8, Debian 11 or Ubuntu 20.04.
-  Without C they are static and ran on all of these. Every program can now be
-  [rebuilt and compared](candidate-artifacts.md#rebuild-the-programs); for rc2 this
-  works for the macOS and Windows programs.
+  Without C they are static and ran on all of these. Any host can now
+  [rebuild and compare](candidate-artifacts.md#rebuild-the-programs) every program.
+  For rc2 this works for the macOS and Windows programs. Its Linux programs matched
+  only on Ubuntu 26.04 with the compiler of CI.
 - RPC clients use HTTP/1.1 only. With a peer that offers HTTP/2, a connection that
   stopped answering, for example after a laptop slept, could block every later
   query of a running `watch` to that peer.
