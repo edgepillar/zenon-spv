@@ -32,6 +32,11 @@ on a new connection. The transport does this only for a reused connection that
 closed before any response byte. A new connection that closes without a response
 is still a failed call.
 
+The client speaks HTTP/1.1 only, even if a peer offers HTTP/2. A query that times
+out closes its HTTP/1.1 connection, and the next query opens a new one. An HTTP/2
+connection stays in use, so one that has stopped answering, for example after a
+laptop slept, would block all later queries to that peer.
+
 Typed fetch methods also wrap momentum and account-block conversion failures.
 The ordinary message identifies the conversion stage and, when available, a
 fixed category for hash mismatch, unsupported layout/type, invalid account

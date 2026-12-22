@@ -2,8 +2,10 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -64,5 +66,47 @@ func TestCallSurvivesClosedReusedConnection(t *testing.T) {
 				t.Fatalf("peer received %d requests, want %d", got, tc.requests)
 			}
 		})
+	}
+}
+
+// A connection can stop answering without closing, for example after a laptop
+// slept. A later query must not wait on it, even if the peer offers HTTP/2.
+func TestClientLeavesConnectionThatStopsAnswering(t *testing.T) {
+	type connection struct{}
+	var connections, onFirst atomic.Int64
+	done := make(chan struct{})
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Value(connection{}) == int64(1) && onFirst.Add(1) > 1 {
+			<-done
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":%q}`, r.Proto)
+	}))
+	server.Config.ConnContext = func(ctx context.Context, _ net.Conn) context.Context {
+		return context.WithValue(ctx, connection{}, connections.Add(1))
+	}
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+	defer close(done)
+
+	client := NewClient(server.URL)
+	transport := client.HTTP.Transport.(*http.Transport)
+	transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	transport.TLSClientConfig.NextProtos = nil
+	// A custom TLS configuration alone would turn HTTP/2 off.
+	transport.ForceAttemptHTTP2 = true
+	for call, limit := range []time.Duration{20 * time.Second, 200 * time.Millisecond, 20 * time.Second} {
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		var protocol string
+		err := client.Call(ctx, "test.method", []any{}, &protocol)
+		cancel()
+		if call == 1 {
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("query on the silent connection: %v", err)
+			}
+		} else if err != nil || protocol != "HTTP/1.1" {
+			t.Fatalf("call %d: protocol %q: %v", call+1, protocol, err)
+		}
 	}
 }

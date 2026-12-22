@@ -51,7 +51,13 @@ type Client struct {
 // gzip is a defense against decompression-bomb peers (D2): a small
 // gzipped payload could otherwise decompress while reading the response.
 // HTTP_PROXY, HTTPS_PROXY and NO_PROXY apply as in other net/http clients.
+//
+// It speaks HTTP/1.1 only. There a query that times out closes its connection,
+// and the next one opens another. With HTTP/2 all later queries would wait on a
+// connection that has stopped answering, for example after a laptop slept.
 func NewClient(url string) *Client {
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
 	return &Client{
 		URL: url,
 		HTTP: &http.Client{
@@ -59,6 +65,7 @@ func NewClient(url string) *Client {
 			Transport: &http.Transport{
 				Proxy:              http.ProxyFromEnvironment,
 				DisableCompression: true,
+				Protocols:          protocols,
 			},
 		},
 	}
