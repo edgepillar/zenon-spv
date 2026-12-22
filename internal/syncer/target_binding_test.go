@@ -17,6 +17,22 @@ import (
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
+func TestSameSignedHeaderComparesEveryField(t *testing.T) {
+	a := chain.Header{Height: 7, HeaderHash: chain.Hash{1}, PublicKey: []byte{2}, Signature: []byte{3}}
+	if !sameSignedHeader(a, a) {
+		t.Fatal("a header differs from itself")
+	}
+	for name, edit := range map[string]func(*chain.Header){
+		"height": func(h *chain.Header) { h.Height++ }, "hash": func(h *chain.Header) { h.HeaderHash[0]++ },
+		"key": func(h *chain.Header) { h.PublicKey = []byte{9} }, "signature": func(h *chain.Header) { h.Signature = []byte{9} },
+	} {
+		b := a
+		if edit(&b); sameSignedHeader(a, b) {
+			t.Errorf("another %s was not noticed", name)
+		}
+	}
+}
+
 func TestWatchBindsCompletedBatchToSelectedTarget(t *testing.T) {
 	for _, mode := range []string{"same target", "changed hash", "changed signer", "changed signature", "single header changed", "partial batch", "matching invalid signature"} {
 		t.Run(mode, func(t *testing.T) {

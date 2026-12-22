@@ -40,3 +40,23 @@ func TestVerifiedBlockCopiesHashedFields(t *testing.T) {
 		t.Fatal("a nil amount no longer hashes as zero")
 	}
 }
+
+// The top level repeats the first of the worst items.
+func TestAggregateReportsFirstWorstItem(t *testing.T) {
+	item := func(outcome Outcome, reason string) Result { return Result{Outcome: outcome, Reason: reason} }
+	accept := item(OutcomeAccept, "ReasonOK")
+	for _, tc := range []struct {
+		items   []Result
+		outcome Outcome
+		reason  string
+	}{
+		{[]Result{accept, accept}, OutcomeAccept, "ReasonOK"},
+		{[]Result{accept, item(OutcomeRefused, "first"), accept, item(OutcomeRefused, "second")}, OutcomeRefused, "first"},
+		{[]Result{item(OutcomeRefused, "refused"), item(OutcomeReject, "first"), item(OutcomeReject, "second")}, OutcomeReject, "first"},
+		{[]Result{item(OutcomeReject, "first"), item(OutcomeRefused, "refused"), accept}, OutcomeReject, "first"},
+	} {
+		if got := aggregate(tc.items); got.Outcome != tc.outcome || got.Reason != tc.reason || len(got.Items) != len(tc.items) {
+			t.Errorf("items %v: got %s %s", tc.items, got.Outcome, got.Reason)
+		}
+	}
+}

@@ -215,14 +215,41 @@ func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {
 		{"malformed", spv.HeaderBundle("{"), 0, "", "", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r, err := state.VerifyCommitment(test.input, test.index)
-			if (err != nil) != test.badWire || r.Outcome != test.outcome || r.Reason != test.reason || r.HasTarget {
-				t.Fatalf("unexpected result %+v %v", r, err)
+			calls := map[string]func() (spv.Result, error){
+				"VerifyCommitment":  func() (spv.Result, error) { return state.VerifyCommitment(test.input, test.index) },
+				"VerifyCommitments": func() (spv.Result, error) { return state.VerifyCommitments(test.input) },
+				"VerifySegment":     func() (spv.Result, error) { return state.VerifySegment(test.input, test.index) },
+			}
+			if test.index < 0 {
+				delete(calls, "VerifyCommitments") // takes no index
+			}
+			for name, call := range calls {
+				r, err := call()
+				if (err != nil) != test.badWire || r.Outcome != test.outcome || r.Reason != test.reason || r.HasTarget || len(r.Items) != 0 {
+					t.Errorf("%s: unexpected result %+v %v", name, r, err)
+				}
 			}
 		})
 	}
-	if r, unchanged, err := state.Extend(wire(t, mixed)); err == nil || r.Outcome != "" || unchanged != state {
-		t.Fatal("mixed bundle altered the state")
+
+	// Nothing to check must never look like a passed check.
+	empty, emptySegment := proofs, proofs
+	empty.Commitments = nil
+	emptySegment.Segments = []proof.AccountSegment{{Address: proofs.Commitments[0].Target.Address}}
+	if r, err := state.VerifyCommitments(wire(t, empty)); err != nil || r.Outcome != spv.OutcomeRefused || r.Reason != "ReasonMissingEvidence" {
+		t.Errorf("bundle without commitments: %+v %v", r, err)
+	}
+	if r, err := state.VerifySegment(wire(t, emptySegment), 0); err != nil || r.Outcome != spv.OutcomeRefused || r.Reason != "ReasonMissingEvidence" {
+		t.Errorf("segment without blocks: %+v %v", r, err)
+	}
+
+	withSegment, withStateValue := headers, headers
+	withSegment.Segments = emptySegment.Segments
+	withStateValue.StateValueProofs = stateValue.StateValueProofs
+	for name, bundle := range map[string]proof.HeaderBundle{"commitments": mixed, "segments": withSegment, "state values": withStateValue} {
+		if r, unchanged, err := state.Extend(wire(t, bundle)); err == nil || r.Outcome != "" || unchanged != state {
+			t.Errorf("headers with %s altered the state: %+v %v", name, r, err)
+		}
 	}
 	legacy, err := spv.NewVerifiedState(anchor, spv.VerifyOptions{})
 	if err != nil {

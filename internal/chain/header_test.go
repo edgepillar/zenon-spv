@@ -2,6 +2,7 @@ package chain
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +90,37 @@ func TestHash_TextRoundTrip(t *testing.T) {
 	}
 	if got != original {
 		t.Fatalf("round-trip mismatch: %x vs %x", got, original)
+	}
+}
+
+// Only "0x" is a prefix. Another first character must not be skipped.
+func TestHexTextPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		digits int
+		decode func([]byte) error
+	}{
+		{"Hash", 2 * HashSize, new(Hash).UnmarshalText},
+		{"Nonce", 2 * NonceSize, new(Nonce).UnmarshalText},
+		{"TokenStandard", 2 * TokenStandardSize, new(TokenStandard).UnmarshalText},
+	} {
+		digits := strings.Repeat("a", tc.digits)
+		for prefix, valid := range map[string]bool{"": true, "0x": true, "1x": false, "xx": false, "0X": false, "00": false} {
+			if err := tc.decode([]byte(prefix + digits)); (err == nil) != valid {
+				t.Errorf("%s with prefix %q: %v", tc.name, prefix, err)
+			}
+		}
+	}
+}
+
+func TestHeaderJSONNeedsBothV2Prices(t *testing.T) {
+	for fields, valid := range map[string]bool{
+		`"nextFusionPrice":1000,"nextWorkPrice":1000`: true, `"nextFusionPrice":1000`: false, `"nextWorkPrice":1000`: false,
+		`"nextFusionPrice":null,"nextWorkPrice":1000`: false, `"nextFusionPrice":1000,"nextWorkPrice":null`: false,
+	} {
+		var h Header
+		if err := json.Unmarshal([]byte(`{"version":2,`+fields+`}`), &h); (err == nil) != valid {
+			t.Errorf("%s: %v", fields, err)
+		}
 	}
 }

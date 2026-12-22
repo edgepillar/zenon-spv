@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/edgepillar/zenon-spv/internal/chain"
 )
 
 // twoServers returns two test servers, one canonical, one which can be
@@ -189,18 +191,27 @@ func TestAttack_FrontierDragByMaliciousPeer(t *testing.T) {
 		t.Cleanup(srv.Close)
 		return srv.URL
 	}
-	honest1 := mk(1000)
-	honest2 := mk(1000)
-	evil := mk(10)
-	mc := NewMultiClient([]string{evil, honest1, honest2}) // evil first
-
-	header, err := mc.FetchFrontierAtAgreedHeight(context.Background(), 6)
-	if err != nil {
-		t.Fatalf("D1: median should outvote single malicious peer; got %v", err)
+	low, middle, high := mk(10), mk(990), mk(1000)
+	// Median(10, 990, 1000) = 990; safetyMargin 6 → target 984, wherever the
+	// malicious peer is in the list.
+	for _, peers := range [][]string{
+		{low, middle, high}, {low, high, middle}, {middle, low, high},
+		{middle, high, low}, {high, low, middle}, {high, middle, low},
+	} {
+		header, err := NewMultiClient(peers).FetchFrontierAtAgreedHeight(context.Background(), 6)
+		if err != nil {
+			t.Fatalf("D1: median should outvote single malicious peer; got %v", err)
+		}
+		if header.Height != 984 {
+			t.Fatalf("D1: agreed frontier height %d != 984 — min-of-all may have dragged it backward", header.Height)
+		}
 	}
-	// Median(10, 1000, 1000) = 1000; safetyMargin 6 → target 994.
-	if header.Height != 994 {
-		t.Fatalf("D1: agreed frontier height %d != 994 — min-of-all may have dragged it backward", header.Height)
+	// A target must stay above zero.
+	if header, err := NewMultiClient([]string{low}).FetchFrontierAtAgreedHeight(context.Background(), 9); err != nil || header.Height != 1 {
+		t.Fatalf("margin below the frontier: height %d, %v", header.Height, err)
+	}
+	if header, err := NewMultiClient([]string{low}).FetchFrontierAtAgreedHeight(context.Background(), 10); err == nil {
+		t.Fatalf("margin equal to the frontier selected height %d", header.Height)
 	}
 }
 
@@ -224,5 +235,66 @@ func TestMultiClient_NotEnoughPeers(t *testing.T) {
 	_, err := mc.FetchByHeight(context.Background(), 99, 1)
 	if !errors.Is(err, ErrNotEnoughPeers) {
 		t.Fatalf("expected ErrNotEnoughPeers, got %v", err)
+	}
+}
+
+// Each compared field must count on its own. The hash does not cover the key,
+// the signature or v1 prices, and a peer can pair any of them with any hash.
+func TestReconciliationComparesEveryField(t *testing.T) {
+	base := chain.Header{Height: 7, HeaderHash: chain.Hash{1}, PublicKey: []byte{2}, Signature: []byte{3}}
+	for name, edit := range map[string]func(*chain.Header){
+		"nothing": func(*chain.Header) {}, "height": func(h *chain.Header) { h.Height++ },
+		"hash": func(h *chain.Header) { h.HeaderHash[0]++ }, "key": func(h *chain.Header) { h.PublicKey = []byte{9} },
+		"signature":    func(h *chain.Header) { h.Signature = []byte{9} },
+		"fusion price": func(h *chain.Header) { h.NextFusionPrice++ }, "work price": func(h *chain.Header) { h.NextWorkPrice++ },
+	} {
+		other := base
+		edit(&other)
+		headers, err := reconcileByHeight([]peerResult{{headers: []chain.Header{base}}, {headers: []chain.Header{other}}}, 2)
+		if (err == nil) != (name == "nothing") || (err != nil && (headers != nil || !errors.Is(err, ErrPeerDisagreement))) {
+			t.Errorf("headers with another %s: %v", name, err)
+		}
+		detailed, err := reconcileDetailed([]peerDetailedResult{
+			{detailed: []DetailedHeader{{Header: base}}}, {detailed: []DetailedHeader{{Header: other}}}}, 2)
+		if (err == nil) != (name == "nothing") || (err != nil && (detailed != nil || !errors.Is(err, ErrPeerDisagreement))) {
+			t.Errorf("detailed headers with another %s: %v", name, err)
+		}
+	}
+	short := []chain.Header{base}
+	if _, err := reconcileByHeight([]peerResult{{headers: append(short, base)}, {headers: short}}, 2); !errors.Is(err, ErrPeerDisagreement) {
+		t.Errorf("missing header: %v", err)
+	}
+	if _, err := reconcileDetailed([]peerDetailedResult{{detailed: make([]DetailedHeader, 2)}, {detailed: make([]DetailedHeader, 1)}}, 2); !errors.Is(err, ErrPeerDisagreement) {
+		t.Errorf("missing detailed header: %v", err)
+	}
+}
+
+func TestAccountBlockQuorumComparesHashKeyAndSignature(t *testing.T) {
+	serve := func(b rpcAccountBlock) string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"list": []any{b}}})
+		}))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
+	base := queryAccountBlock(t, 10, zeroQueryAddress)
+	changed, err := convertAndVerifyAccountBlock(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed.Difficulty++
+	for name, edit := range map[string]func(*rpcAccountBlock){
+		"nothing": func(*rpcAccountBlock) {},
+		// The hash fits the content, so only the comparison between peers can notice it.
+		"content":   func(b *rpcAccountBlock) { b.Difficulty, b.Hash = changed.Difficulty, hashHex(changed.ComputeHash()) },
+		"key":       func(b *rpcAccountBlock) { b.PublicKey = "AQ==" },
+		"signature": func(b *rpcAccountBlock) { b.Signature = "AQ==" },
+	} {
+		other := base
+		edit(&other)
+		blocks, err := NewMultiClient([]string{serve(base), serve(other)}).FetchAccountBlocksByHeight(context.Background(), zeroQueryAddress, 10, 1)
+		if (err == nil) != (name == "nothing") || (err != nil && (blocks != nil || !errors.Is(err, ErrPeerDisagreement))) {
+			t.Errorf("block with another %s: %v", name, err)
+		}
 	}
 }
