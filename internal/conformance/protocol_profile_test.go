@@ -128,6 +128,27 @@ func TestNodeTransitionActivationBoundaries(t *testing.T) {
 	}
 }
 
+// A header for another network is contradictory evidence. The profile must not
+// turn that REJECT into a REFUSED profile mismatch, in v1 or in v2.
+func TestNodeTransitionHeaderChainIDTampering(t *testing.T) {
+	seen := map[uint64]bool{}
+	c, original, policy := transitionFixture(t)
+	for i := range original {
+		headers := slices.Clone(original)
+		headers[i].ChainIdentifier++
+		seen[headers[i].Version] = true
+		state := verify.NewHeaderState(c.Transition.Anchor, policy)
+		result, after := verify.VerifyHeaders(headers, state, policy)
+		if result.Outcome != verify.OutcomeReject || result.Reason != verify.ReasonChainIDMismatch ||
+			result.FailedAt != i || len(result.Proven) != 0 || !reflect.DeepEqual(after, state) {
+			t.Fatalf("header %d: unexpected result or state change: %s", i, result)
+		}
+	}
+	if !seen[1] || !seen[2] {
+		t.Fatalf("fixture does not cover both layouts: %v", seen)
+	}
+}
+
 func TestNodeV2PricesAndBundleRoundTrip(t *testing.T) {
 	c, headers, policy := transitionFixture(t)
 	bundle := proof.HeaderBundle{Version: proof.WireVersion, ChainID: c.Transition.Anchor.ChainID,

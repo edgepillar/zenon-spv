@@ -125,14 +125,16 @@ func verifyHeadersWithOptions(headers []chain.Header, state HeaderState, opts Ve
 	}
 
 	for i, h := range headers {
+		// A header for another network contradicts the anchor with or without a
+		// profile. An unknown layout has no fields to compare and is refused below.
+		if chain.ValidateHeaderVersion(h.Version) == nil && h.ChainIdentifier != working.Genesis.ChainID {
+			return reject(ReasonChainIDMismatch, i,
+				fmt.Sprintf("header chain_id=%d != genesis chain_id=%d", h.ChainIdentifier, working.Genesis.ChainID)), state
+		}
 		if err := validateProtocolHeader(h, state.ProtocolProfile); err != nil {
 			r := protocolFailure(fmt.Errorf("header[%d] height=%d: %w", i, h.Height, err))
 			r.FailedAt = i
 			return r, state
-		}
-		if h.ChainIdentifier != working.Genesis.ChainID {
-			return reject(ReasonChainIDMismatch, i,
-				fmt.Sprintf("header chain_id=%d != genesis chain_id=%d", h.ChainIdentifier, working.Genesis.ChainID)), state
 		}
 
 		if h.PreviousHash != prevHash {
