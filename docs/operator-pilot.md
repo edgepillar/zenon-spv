@@ -124,8 +124,9 @@ finish.
 
 If the shell ends early without a message, look in the inputs directory that it
 printed. The newest files show which command failed: `records` holds the reports
-and exit codes, and `run.*` holds the error output. If a node did not answer in
-time, start again.
+and exit codes, and `run.*` holds the error output. The
+[reason codes](verification-reports.md#reason-codes) explain a report that is not
+`ACCEPT`. If a node did not answer in time, start again.
 
 To check a block of your own, put these lines in place of the ones from
 `FRONTIER=` to `MOMENTUM=`. The block must be at least 100 momentums old. In
