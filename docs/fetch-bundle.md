@@ -34,7 +34,8 @@ To use your own go-zenon node, select it by IP address, for example
 `http://127.0.0.1:35997`. The node answers HTTP 403 to a host name that is not in
 `HTTPVirtualHosts` in its `RPC` settings, and the error here is then
 `rpc http 403`. In v0.0.10 that list is empty by default, so
-`http://localhost:35997` fails too.
+`http://localhost:35997` fails too. The public nodes in these guides reported
+v0.0.10 on 22 December 2026.
 
 RPC calls refuse HTTP redirects, including same-origin and relative redirects.
 Select the final endpoint explicitly when a provider moves its RPC service.
