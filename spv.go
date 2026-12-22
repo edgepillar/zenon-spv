@@ -160,6 +160,12 @@ type VerifiedState struct {
 	anchor GenesisTrustRoot
 }
 
+// MarshalJSON always fails. Use Save to persist a state.
+func (s VerifiedState) MarshalJSON() ([]byte, error) { return s.state.MarshalJSON() }
+
+// UnmarshalJSON always fails. Use LoadTrustedState to restore a state.
+func (s *VerifiedState) UnmarshalJSON(raw []byte) error { return s.state.UnmarshalJSON(raw) }
+
 // ContextFingerprint returns the verifier's settings fingerprint for the
 // supplied anchor and options. Leave ExpectedContext nil to derive a pin.
 // A supplied pin must match. The fingerprint commits to the settings. The
@@ -216,7 +222,8 @@ func LoadTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions) 
 }
 
 // Extend verifies a header-only bundle. It returns the original state unless
-// the whole extension is accepted. Malformed input returns a Go error.
+// the whole extension is accepted. Malformed input returns a Go error. The
+// extended window must hold at least Policy.W headers.
 func (s VerifiedState) Extend(headers HeaderBundle) (Result, VerifiedState, error) {
 	bundle, result, err := s.decodeBundle(headers, true)
 	if err != nil || result.Outcome != "" {

@@ -233,6 +233,12 @@ func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {
 		t.Fatalf("v2 profile refusal: %+v %v", r, err)
 	}
 	var zero spv.VerifiedState
+	if _, err := json.Marshal(struct{ State spv.VerifiedState }{zero}); err == nil {
+		t.Fatal("state encoded as JSON without its window")
+	}
+	if err := json.Unmarshal([]byte(`{}`), &zero); err == nil {
+		t.Fatal("state decoded from JSON without verification")
+	}
 	if got, ok := zero.ContextFingerprint(); ok || got != [32]byte{} {
 		t.Fatalf("zero state fingerprint: %x %v", got, ok)
 	}
