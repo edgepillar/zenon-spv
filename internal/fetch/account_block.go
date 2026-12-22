@@ -68,7 +68,7 @@ func (c *Client) FetchAccountBlocksByHeight(ctx context.Context, addressBech32 s
 		return nil, err
 	}
 	evidence := newRPCEvidenceDecoder()
-	return fetchHeightRange(ctx, c, "ledger.getAccountBlocksByHeight", start, count,
+	return fetchHeightRange(ctx, c, accountBlocksMethod, start, count,
 		func(height, size uint64) []any { return []any{addressBech32, height, size} }, evidence.account,
 		func(b rpcAccountBlock, i uint64) (chain.AccountBlock, error) {
 			if b.Height != start+i {

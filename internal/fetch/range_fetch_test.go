@@ -190,7 +190,11 @@ func TestUnusableLaterPageDiscardsRangeAndStopsFetching(t *testing.T) {
 					t.Fatalf("late failure returned rows, lost cause or fetched another page: n=%d err=%v pages=%v", count, err, requests())
 				}
 				// The second page asks for heights 1034 to 2057.
-				if want := "1023 of 1024 rows; the peer may not have reached height 2057"; failure == "short page" && !strings.Contains(err.Error(), want) {
+				want := "1023 of 1024 rows; the peer may not have reached height 2057"
+				if account {
+					want = "1023 of 1024 rows; the account may have no block at height 2057"
+				}
+				if failure == "short page" && !strings.Contains(err.Error(), want) {
 					t.Fatalf("short page error %q does not contain %q", err, want)
 				}
 			})

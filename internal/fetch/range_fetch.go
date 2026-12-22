@@ -9,6 +9,9 @@ import (
 // Keep each selected peer's complete range together before quorum reconciliation.
 const rpcRangePageSize = 1024
 
+// Heights in this method count the blocks of one account, not momentums.
+const accountBlocksMethod = "ledger.getAccountBlocksByHeight"
+
 func fetchHeightRange[Wire, Parsed any](ctx context.Context, client *Client, method string,
 	start, count uint64, params func(uint64, uint64) []any, rowTarget func(*Wire) any,
 	convert func(Wire, uint64) (Parsed, error), budget *rpcResponseBudget,
@@ -27,8 +30,12 @@ func fetchHeightRange[Wire, Parsed any](ctx context.Context, client *Client, met
 		}
 		// The decoder refuses extra rows. A node leaves out heights it does not have.
 		if uint64(len(rows)) != pageCount {
-			return nil, fmt.Errorf("%w: rpc returned %d of %d rows; the peer may not have reached height %d",
-				ErrQueryMismatch, len(rows), pageCount, start+offset+pageCount-1)
+			reason := "the peer may not have reached height"
+			if method == accountBlocksMethod {
+				reason = "the account may have no block at height"
+			}
+			return nil, fmt.Errorf("%w: rpc returned %d of %d rows; %s %d",
+				ErrQueryMismatch, len(rows), pageCount, reason, start+offset+pageCount-1)
 		}
 		for i, row := range rows {
 			parsed, err := convert(row, offset+uint64(i))
