@@ -83,9 +83,9 @@ TIP=$(jq .height anchor-v2.json)
 
 If the old state used other options, such as `--protocol-profile`, give them to
 `inspect-state` too. Then run `watch` with the three new files. The profile covers
-one million momentums, about 115 days. The new anchor is no more trustworthy than
-the state it comes from. Keep the old files for `--retained-only` queries on the
-old state.
+one million momentums, which take at least 115 days. The new anchor is no more
+trustworthy than the state it comes from. Keep the old files for `--retained-only`
+queries on the old state.
 
 A Go application can do the same. Make a `GenesisTrustRoot` from the height and
 hash that `VerifiedState.Tip` returns, write a profile for that anchor, and pass

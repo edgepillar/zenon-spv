@@ -124,7 +124,8 @@ later headers. Delete `$PRIVATE` when you finish.
 
 To check a block of your own, set `MOMENTUM` to the height of the momentum that
 contains it and `SEGMENTS` to `z1ADDRESS:HEIGHT` instead of picking a block. It
-can be of any age above 100 momentums, about 17 minutes.
+must be at least 100 momentums old. In December 2026 that was about 25 minutes,
+because mainnet missed some of its 10-second slots.
 
 The programs from a
 [release archive](https://github.com/edgepillar/zenon-spv/releases) work too. Set
