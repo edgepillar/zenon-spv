@@ -162,13 +162,13 @@ func replaceStateFile(tmpPath, path string) error {
 	if err == nil || runtime.GOOS != "windows" {
 		return err
 	}
-	root, rootErr := os.OpenRoot(filepath.Dir(path))
-	if rootErr != nil {
-		return err
+	root, retryErr := os.OpenRoot(filepath.Dir(path))
+	if retryErr == nil {
+		retryErr = root.Rename(filepath.Base(tmpPath), filepath.Base(path))
+		_ = root.Close()
 	}
-	defer func() { _ = root.Close() }()
-	if root.Rename(filepath.Base(tmpPath), filepath.Base(path)) != nil {
-		return err
+	if retryErr != nil {
+		return fmt.Errorf("%w (second attempt: %w)", err, retryErr)
 	}
 	return nil
 }
