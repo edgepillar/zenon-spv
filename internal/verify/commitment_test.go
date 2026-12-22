@@ -2,6 +2,7 @@ package verify
 
 import (
 	"crypto/ed25519"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -94,6 +95,14 @@ func TestVerifyCommitment_HeightOutOfWindow(t *testing.T) {
 	res := VerifyCommitment(state, evidence, commitmentFixturePolicy())
 	if res.Outcome != OutcomeRefused || res.Reason != ReasonHeightOutOfWindow {
 		t.Fatalf("expected REFUSED/HeightOutOfWindow, got %s", res)
+	}
+	tip, _ := state.Tip()
+	if want := fmt.Sprintf("height 9999999 not in retained window %d..%d", state.RetainedWindow[0].Height, tip.Height); res.Message != want {
+		t.Fatalf("message = %q, want %q", res.Message, want)
+	}
+	res = VerifyCommitment(NewHeaderState(state.Genesis, commitmentFixturePolicy()), evidence, commitmentFixturePolicy())
+	if res.Reason != ReasonHeightOutOfWindow || res.Message != "height 9999999 not in retained window" {
+		t.Fatalf("empty window: got %s", res)
 	}
 }
 
