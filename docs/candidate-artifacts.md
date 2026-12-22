@@ -138,7 +138,8 @@ export CGO_CFLAGS='-O2 -g -march=x86-64' CGO_CXXFLAGS='-O2 -g -march=x86-64' CGO
 
 On Ubuntu 24.04 and Debian 12 only `consume-query-report` matched. Later candidates
 are built with `CGO_ENABLED=0` on every platform. For them use that value. Then
-`TARGET=linux` works on every host too, without these flags.
+`TARGET=linux` works on every host too, without these flags. For an arm64 candidate
+also use `GOARCH=arm64`.
 
 ## Manifest schema 1
 
@@ -159,7 +160,8 @@ independently checked checkout and successful pipeline before use.
 ## Select and check a CI archive
 
 Each successful native CI pilot uploads `tested-candidate-linux`,
-`tested-candidate-macos-15-intel` or `tested-candidate-windows-latest`, alongside
+`tested-candidate-macos-15-intel`, `tested-candidate-windows-latest` or
+`tested-candidate-ubuntu-24.04-arm`, alongside
 the existing `offline-pilot-*` report. Artifacts expire after 14 days. The tested
 export contains exactly nine files, with no source archive, installer or signing
 key. The workflow packages those same files into one canonical
