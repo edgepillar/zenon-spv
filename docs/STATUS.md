@@ -120,6 +120,19 @@ has the file open. We [tested this][windows-save-run] on a hosted Windows Server
 file. With rc2, 789 of 900 saves failed and kept the previous state. On `main`,
 none of 900 failed.
 
+A [22 December scoped review][post-rc2-scoped-review] covered `a834515..6ab6c2a`,
+the first of these changes. It is by the same reviewer as the rc1 and rc2 reviews.
+On Debian 13 with go1.27.5, build, vet and race tests were clean. They read the
+changes in the six Go files outside the tests and reported no correctness issues.
+Their one suggestion is on `main`: a Windows save that fails twice now reports both
+errors. The review does not cover Windows at run time or later changes.
+
+Files from rc2 stay usable. rc2 and `main` at `9cf1d3f` gave the same result in 144
+of 153 comparisons of state files, context fingerprints, bundles, producer
+schedules, JSON reports and exit codes, also when each version continued a state
+file of the other. In the other nine, a text refusal names the retained range or
+`version` names its own revision.
+
 Three internal code reviews of `main` on 22 December 2026, and a reading of the
 released code that they did not cover, found defects that are also in rc2.
 They were made for this project and do not count as independent review. No
@@ -267,7 +280,7 @@ measurement at `f5543e8`.
 | N2 / G3 | **OPEN** | The archived node switched branches, recovered from process interruptions, refused mismatched stored components and rebuilt them from the selected ledger. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. An author-run mainnet pilot of the public API from outside the module (PR #580) is not an independent consumer. |
-| D6 / G6 | **OPEN** | Scoped reviews of [rc1][rc1-scoped-review] and of the [`238c339..a834515` delta][rc2-scoped-review] are recorded, each with an independent Linux amd64 run. The `v0.1.0-rc2` assets carry a [Sigstore attestation][rc2-attest]; the rc1 assets do not. Full independent review and independent Windows and macOS host evidence remain open. |
+| D6 / G6 | **OPEN** | Scoped reviews of [rc1][rc1-scoped-review] and of the [`238c339..a834515` delta][rc2-scoped-review] are recorded, each with an independent Linux amd64 run. A [third one][post-rc2-scoped-review] covers `a834515..6ab6c2a`. The `v0.1.0-rc2` assets carry a [Sigstore attestation][rc2-attest]; the rc1 assets do not. Full independent review and independent Windows and macOS host evidence remain open. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
 
 | Active track | Next action |
@@ -408,6 +421,7 @@ and [readiness history](typed-query-readiness.md).
 [preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/48603645671/attempts/1
 [rc1-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7613254653
 [rc2-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7846119910
+[post-rc2-scoped-review]: https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7958603133
 [earlier-preview-source]: https://github.com/edgepillar/zenon-spv/commit/03932299701eeee373bbedcc319819ce2779e6fb
 [earlier-preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46846328349/attempts/1
 [preview-pr-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46845191185/attempts/1
