@@ -175,7 +175,9 @@ The verifier anchors on:
   locally recomputed peer envelopes with that expected pin.
 - An **embedded checkpoint list** (`internal/verify/checkpoints.go`).
   Header hashes at checkpoint heights are required to match; a
-  mismatch returns REJECT/`CheckpointMismatch`.
+  mismatch returns REJECT/`CheckpointMismatch`. A configured mainnet
+  anchor at a checkpoint height must match too; otherwise the verifier
+  refuses the configuration before it reads any evidence.
 - A **persisted `HeaderState`** once one exists. The persisted state's
   genesis is authoritative; an inbound bundle's `claimed_genesis`
   becomes informational on resume.

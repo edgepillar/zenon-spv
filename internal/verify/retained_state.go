@@ -27,6 +27,9 @@ func (s HeaderState) validateRetainedState() error {
 		(s.RetainHeaders != 0 && s.RetainHeaders != s.Capacity) {
 		return fmt.Errorf("%w: anchor or capacity", ErrInvalidRetainedState)
 	}
+	if err := validateAnchorCheckpoint(s.Genesis); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidRetainedState, err)
+	}
 	if err := s.ValidateHeaderVersions(); err != nil {
 		return err
 	}
