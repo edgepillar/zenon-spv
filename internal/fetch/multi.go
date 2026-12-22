@@ -281,10 +281,16 @@ func sortUint64(s []uint64) {
 	}
 }
 
+// samePrices compares the resource prices. The v1 hash does not cover them, and
+// the verifier rejects a v1 header that carries one.
+func samePrices(a, b chain.Header) bool {
+	return a.NextFusionPrice == b.NextFusionPrice && a.NextWorkPrice == b.NextWorkPrice
+}
+
 // reconcileDetailed collects per-peer DetailedHeader slices, requires
 // at least q peers returned a usable slice, and requires every
-// (Height, HeaderHash, PublicKey, Signature) tuple to be identical
-// across those peers. The PublicKey/Signature inclusion (F3) prevents
+// (Height, HeaderHash, PublicKey, Signature, prices) tuple to be identical
+// across those peers. Comparing the fields outside the hash (F3) prevents
 // a peer from substituting an unhashed verifier-consumed field while
 // agreeing on the hash. Returns the first usable peer's slice.
 func reconcileDetailed(results []peerDetailedResult, q int) ([]DetailedHeader, error) {
@@ -298,8 +304,8 @@ func reconcileDetailed(results []peerDetailedResult, q int) ([]DetailedHeader, e
 		good = append(good, r)
 	}
 	if len(good) < q {
-		return nil, fmt.Errorf("%w: %d/%d peers usable; errors:\n%s",
-			ErrNotEnoughPeers, len(good), q, strings.Join(firstErrs, "\n"))
+		return nil, fmt.Errorf("%w: %d of %d peers usable, quorum %d; errors:\n%s",
+			ErrNotEnoughPeers, len(good), len(results), q, strings.Join(firstErrs, "\n"))
 	}
 	pin := good[0]
 	for _, r := range good[1:] {
@@ -325,6 +331,10 @@ func reconcileDetailed(results []peerDetailedResult, q int) ([]DetailedHeader, e
 			}
 			if !bytes.Equal(r.detailed[i].Header.Signature, pin.detailed[i].Header.Signature) {
 				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on signature",
+					ErrPeerDisagreement, pin.detailed[i].Header.Height, r.label, pin.label)
+			}
+			if !samePrices(r.detailed[i].Header, pin.detailed[i].Header) {
+				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on resource prices",
 					ErrPeerDisagreement, pin.detailed[i].Header.Height, r.label, pin.label)
 			}
 		}
@@ -371,8 +381,8 @@ func (m *MultiClient) FetchAccountBlocksByHeight(ctx context.Context, addressBec
 		good = append(good, r)
 	}
 	if len(good) < q {
-		return nil, fmt.Errorf("%w: %d/%d peers usable; errors:\n%s",
-			ErrNotEnoughPeers, len(good), q, strings.Join(firstErrs, "\n"))
+		return nil, fmt.Errorf("%w: %d of %d peers usable, quorum %d; errors:\n%s",
+			ErrNotEnoughPeers, len(good), len(results), q, strings.Join(firstErrs, "\n"))
 	}
 	pin := good[0]
 	for _, r := range good[1:] {
@@ -404,8 +414,8 @@ func (m *MultiClient) FetchAccountBlocksByHeight(ctx context.Context, addressBec
 
 // reconcileByHeight collects per-peer slices, requires at least q
 // peers returned a usable slice, and requires every (Height,
-// HeaderHash, PublicKey, Signature) tuple to be identical across
-// those peers. PublicKey/Signature inclusion (F3) prevents a peer
+// HeaderHash, PublicKey, Signature, prices) tuple to be identical across
+// those peers. Comparing the fields outside the hash (F3) prevents a peer
 // from substituting an unhashed verifier-consumed field while still
 // agreeing on the hash. Any disagreement is fatal.
 func reconcileByHeight(results []peerResult, q int) ([]chain.Header, error) {
@@ -419,11 +429,11 @@ func reconcileByHeight(results []peerResult, q int) ([]chain.Header, error) {
 		good = append(good, r)
 	}
 	if len(good) < q {
-		return nil, fmt.Errorf("%w: %d/%d peers usable; errors:\n%s",
-			ErrNotEnoughPeers, len(good), q, strings.Join(firstErrs, "\n"))
+		return nil, fmt.Errorf("%w: %d of %d peers usable, quorum %d; errors:\n%s",
+			ErrNotEnoughPeers, len(good), len(results), q, strings.Join(firstErrs, "\n"))
 	}
 	// Pin against the first usable peer's slice; require all others
-	// agree on (Height, HeaderHash, PublicKey, Signature) at every index.
+	// agree on every compared field at every index.
 	pin := good[0]
 	for _, r := range good[1:] {
 		if len(r.headers) != len(pin.headers) {
@@ -448,6 +458,10 @@ func reconcileByHeight(results []peerResult, q int) ([]chain.Header, error) {
 			}
 			if !bytes.Equal(r.headers[i].Signature, pin.headers[i].Signature) {
 				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on signature",
+					ErrPeerDisagreement, pin.headers[i].Height, r.label, pin.label)
+			}
+			if !samePrices(r.headers[i], pin.headers[i]) {
+				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on resource prices",
 					ErrPeerDisagreement, pin.headers[i].Height, r.label, pin.label)
 			}
 		}

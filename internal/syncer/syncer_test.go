@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ func rpcMomentumOf(h chain.Header, dataPreimage []byte, contentHashEmptyOK bool)
 	hexHash := func(h chain.Hash) string {
 		return hex.EncodeToString(h[:])
 	}
-	return map[string]any{
+	row := map[string]any{
 		"version":         h.Version,
 		"chainIdentifier": h.ChainIdentifier,
 		"hash":            hexHash(h.HeaderHash),
@@ -53,6 +54,10 @@ func rpcMomentumOf(h chain.Header, dataPreimage []byte, contentHashEmptyOK bool)
 		"publicKey":       encB64(h.PublicKey),
 		"signature":       encB64(h.Signature),
 	}
+	if h.NextFusionPrice != 0 {
+		row["nextFusionPrice"] = h.NextFusionPrice
+	}
+	return row
 }
 
 // base64StdEncode is the standard base64 encoder used by the RPC.
@@ -218,6 +223,49 @@ func TestLoop_TickAcceptAdvancesTip(t *testing.T) {
 	wantTip := headers[len(headers)-1].Height // frontier
 	if tip.Height != wantTip {
 		t.Errorf("tip after tick: got %d, want %d", tip.Height, wantTip)
+	}
+}
+
+// One peer in three must not cause a rejection with a value that the v1 hash
+// does not cover. The result is the same wherever that peer is listed.
+func TestLoop_TickRefusesWhenPeerAddsV1Price(t *testing.T) {
+	genesis, headers, preimages := chainFixtureRPC(t, 12)
+	priced := slices.Clone(headers)
+	for i := range priced {
+		priced[i].NextFusionPrice = 1000
+	}
+	policy := verify.Policy{W: 6}
+	seed := verify.NewHeaderState(genesis, policy)
+	for i := range 3 {
+		seed.Append(headers[i])
+	}
+	statePath := tmpStateFile(t)
+	if err := verify.SaveHeaderState(statePath, seed); err != nil {
+		t.Fatal(err)
+	}
+	for position := range 3 {
+		urls := make([]string, 3)
+		for i := range urls {
+			served := headers
+			if i == position {
+				served = priced
+			}
+			url, _, closeFn := startServer(t, served, preimages)
+			t.Cleanup(closeFn)
+			urls[i] = url
+		}
+		multi := fetch.NewMultiClient(urls)
+		multi.Quorum = 2
+		loop := &Loop{Multi: multi, StatePath: statePath, Genesis: genesis, Policy: policy, BatchSize: DefaultBatchSize}
+		state, err := verify.LoadTrustedState(statePath, genesis, verify.VerifyOptions{Policy: policy})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, after := loop.tick(context.Background(), state)
+		if tip, _ := after.Tip(); result.Outcome != verify.OutcomeRefused || tip.HeaderHash != headers[2].HeaderHash ||
+			!strings.Contains(result.Message, "disagree on resource prices") {
+			t.Errorf("position %d: %s tip=%d", position, result.Message, tip.Height)
+		}
 	}
 }
 
