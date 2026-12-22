@@ -71,7 +71,9 @@ historical finality, Settlement-delay satisfaction, funds release or receive.
 These are local unsupported-work boundaries, not protocol parameters or
 representative hardware measurements. A range that fits its RPC budget can
 still be refused when the complete provider document exceeds its own cap.
-There is one deadline for the entire selected acquisition and no retry.
+There is one deadline for the entire selected acquisition and no retry. The
+[HTTP transport](rpc-diagnostics.md) can still resend a query that found its
+reused connection closed.
 
 No provider document is returned on cancellation, an unavailable result, a
 later-page error, identity mismatch, invalid response or any exceeded bound.

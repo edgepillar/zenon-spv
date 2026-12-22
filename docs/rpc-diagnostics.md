@@ -26,6 +26,12 @@ redirect handling. A custom transport can still choose how it performs requests
 and remains trusted. This is not remote network authentication or a general
 network access policy.
 
+A peer or proxy can close a kept-alive connection just as the next query is sent.
+Queries only read, so the client lets Go's HTTP transport send that query again
+on a new connection. The transport does this only for a reused connection that
+closed before any response byte. A new connection that closes without a response
+is still a failed call.
+
 Typed fetch methods also wrap momentum and account-block conversion failures.
 The ordinary message identifies the conversion stage and, when available, a
 fixed category for hash mismatch, unsupported layout/type, invalid account
