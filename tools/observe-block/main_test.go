@@ -412,3 +412,28 @@ func TestObservationOutputCompletion(t *testing.T) {
 		}
 	}
 }
+
+// Exit zero alone must not turn an unusual summary into a match.
+func TestSummaryFieldsMustAgreeWithTheExit(t *testing.T) {
+	zero, reason := int64(0), "target_mismatch"
+	for name, tc := range map[string]struct {
+		summary consumption
+		matched bool
+	}{
+		"one target":     {consumption{Version: 1, Status: "matched", CheckedTargets: 1}, true},
+		"most targets":   {consumption{Version: 1, Status: "matched", CheckedTargets: 256}, true},
+		"version":        {consumption{Version: 2, Status: "matched", CheckedTargets: 1}, false},
+		"other status":   {consumption{Version: 1, Status: "not_matched", CheckedTargets: 1}, false},
+		"with a reason":  {consumption{Version: 1, Status: "matched", Category: &reason, CheckedTargets: 1}, false},
+		"no targets":     {consumption{Version: 1, Status: "matched"}, false},
+		"above the most": {consumption{Version: 1, Status: "matched", CheckedTargets: 257}, false},
+	} {
+		raw, err := json.Marshal(tc.summary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if matched, _, count := matchSummary(append(raw, '\n'), &zero); matched != tc.matched || (count != 0) != tc.matched {
+			t.Errorf("%s: matched %v with %d targets", name, matched, count)
+		}
+	}
+}

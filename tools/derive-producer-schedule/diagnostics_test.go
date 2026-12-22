@@ -102,3 +102,27 @@ func TestScheduleHelpHidesEnvironmentPeers(t *testing.T) {
 		t.Fatal("help disclosed environment endpoints or lost the peer option")
 	}
 }
+
+func TestScheduleOptionErrors(t *testing.T) {
+	t.Setenv("ZENON_SPV_PEERS", "")
+	const peers = "http://127.0.0.1:1/a,http://127.0.0.1:1/b"
+	output := filepath.Join(t.TempDir(), "schedule.json")
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no peer":        {[]string{"--from", "2", "--through", "3", "--out", output}, "at least two --peers"},
+		"one peer":       {[]string{"--peers", "http://127.0.0.1:1", "--from", "2", "--through", "3", "--out", output}, "at least two --peers"},
+		"no start":       {[]string{"--peers", peers, "--through", "3", "--out", output}, "--from and --through"},
+		"no end":         {[]string{"--peers", peers, "--from", "2", "--out", output}, "--from and --through"},
+		"reversed range": {[]string{"--peers", peers, "--from", "4", "--through", "3", "--out", output}, "--from=4 > --through=3"},
+		"no output":      {[]string{"--peers", peers, "--from", "2", "--through", "3"}, "--out is required"},
+	} {
+		if err := run(tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want an error about %q", name, err, tc.want)
+		}
+		if _, err := os.Stat(output); !os.IsNotExist(err) {
+			t.Errorf("%s: left an output file", name)
+		}
+	}
+}
