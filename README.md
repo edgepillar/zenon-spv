@@ -142,6 +142,8 @@ synthetic evidence limits.
 For a complete read-only operator run, follow the [operator workflow](docs/operator-pilot.md).
 It records explicit trust settings and build identity, initializes protected
 state, runs bounded watch/restart, and verifies collected evidence locally.
+To try it on live mainnet data first, start with its
+[trial inputs](docs/operator-pilot.md#trial-inputs-from-public-nodes).
 The [block observer](docs/block-observer.md#collect-and-observe-from-one-explicit-rpc)
 can collect proof-only evidence from one explicit RPC and run the retained-only
 verifier and query consumer in the same invocation, with pinned child binaries
@@ -186,11 +188,14 @@ not_proven:
   - CANONICALITY
   - STATE_TRANSITION
   - PRODUCER_AUTHORIZATION
+trust_assumptions:
+  - TRUST_CONFIGURED_ANCHOR
 CAVEAT: producer-set authorization is not enforced. ACCEPT means local consistency
 under the configured trust root and checkpoints, not full Zenon chain validity. ...
 ```
 
-(A mainnet bundle additionally lists `trust_assumptions:` with `TRUST_CHECKPOINT_ANCHOR`; the testnet-shaped fixture above is checkpoint-free by design.)
+A mainnet bundle also lists `TRUST_CHECKPOINT_ANCHOR`. The test data above uses
+another chain ID, and only mainnet has embedded checkpoints.
 
 Exit codes: **0** = ACCEPT, **1** = REJECT, **2** = REFUSED.
 
@@ -238,6 +243,10 @@ COMMITTING=$(curl -s -X POST -H "Content-Type: application/json" \
 A successful run prints `ACCEPT ReasonOK` with `CONTENT_INCLUSION` and
 `SIGNATURE_AUTHENTICITY` in `proven:`.
 
+To check blocks in a larger range, add `--retain-headers` to Step 3 with a number
+above `--count`, for example 256. By default the verifier keeps seven headers, and
+a block in an older momentum returns `REFUSED ReasonHeightOutOfWindow`.
+
 Verification cost depends on the selected input, retained history and host.
 Use the [native verification benchmarks](docs/native-benchmarks.md) for
 repeatable local workloads and the [selected-height observer resource
@@ -265,6 +274,9 @@ Optional flags shared across all verify-* subcommands:
   high=360. Default `low`; names are case sensitive. Empty or unknown values
   fail with exit 64 instead of selecting a lower depth. This depth is not a
   consensus finality certificate.
+- `--retain-headers <K>` — number of verified headers to keep, `W < K <= 4096`. The
+  default is `W+1`, so only the momentum exactly `W` below the last header can be
+  checked. See [retention policy](docs/retention-policy.md).
 - `--genesis-config <path>` — override the embedded mainnet anchor with a strict,
   bounded JSON file. Custom networks require this file or a complete anchor
   environment override; see [anchor configuration](docs/anchor-configuration.md).
@@ -310,7 +322,7 @@ fetch; see [single-step watch](docs/watch-persistence.md#single-step-watch).
 
 ## What ACCEPT actually proves
 
-After this PR set, every ACCEPT result carries machine-readable lists:
+Every ACCEPT result carries machine-readable lists:
 
 ```
 proven:                    ← what this verifier path actually established
