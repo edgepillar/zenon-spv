@@ -23,7 +23,7 @@ func TestCompiledScheduleExportAndVerification(t *testing.T) {
 	bins := buildQueryCLIs(t, "derive-producer-schedule", "zenon-spv")
 	c, headers, policy := transitionFixture(t)
 	var requests atomic.Int64
-	urls := make([]string, 3)
+	urls, hosts := make([]string, 3), make([]string, 3)
 	for i := range urls {
 		peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			requests.Add(1)
@@ -58,6 +58,7 @@ func TestCompiledScheduleExportAndVerification(t *testing.T) {
 			}
 		}))
 		t.Cleanup(peer.Close)
+		hosts[i] = peer.URL
 		urls[i] = strings.Replace(peer.URL, "://", "://PRIVATE_USER:PRIVATE_PASSWORD@", 1) + "/PRIVATE_PATH?token=PRIVATE_TOKEN"
 	}
 	dir := t.TempDir()
@@ -75,7 +76,7 @@ func TestCompiledScheduleExportAndVerification(t *testing.T) {
 		t.Fatal("schedule completion disclosed private provenance or its output path")
 	}
 	schedule, err := verify.LoadProducerSchedule(output)
-	if err != nil || len(schedule.Entries) != 6 || len(schedule.SourcePeers) != 3 {
+	if err != nil || len(schedule.Entries) != 6 {
 		t.Fatalf("exported schedule failed the strict loader: %v", err)
 	}
 	for i, h := range headers {
@@ -84,10 +85,18 @@ func TestCompiledScheduleExportAndVerification(t *testing.T) {
 			t.Fatal("schedule changed a node-derived observation")
 		}
 	}
-	for _, url := range urls {
-		if schedule.SourceHeights[url] != 2006 {
-			t.Fatal("private artifact lost configured provenance metadata")
+	if !slices.Equal(schedule.SourcePeers, hosts) || len(schedule.SourceHeights) != len(hosts) {
+		t.Fatalf("schedule lost or changed the queried peers: %v %v", schedule.SourcePeers, schedule.SourceHeights)
+	}
+	for _, host := range hosts {
+		if schedule.SourceHeights[host] != 2006 {
+			t.Fatalf("schedule lost the frontier of a queried peer: %v", schedule.SourceHeights)
 		}
+	}
+	// A schedule is made to be reviewed and shared. The private file mode does
+	// not keep a peer's credentials from the people who receive the file.
+	if raw, err := os.ReadFile(output); err != nil || bytes.Contains(raw, []byte("PRIVATE")) {
+		t.Fatalf("schedule file contains private parts of a peer URL: %v", err)
 	}
 	info, err := os.Stat(output)
 	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {

@@ -26,6 +26,12 @@ redirect handling. A custom transport can still choose how it performs requests
 and remains trusted. This is not remote network authentication or a general
 network access policy.
 
+A peer or proxy can close a kept-alive connection just as the next query is sent.
+Queries only read, so the client lets Go's HTTP transport send that query again
+on a new connection. The transport does this only for a reused connection that
+closed before any response byte. A new connection that closes without a response
+is still a failed call.
+
 Typed fetch methods also wrap momentum and account-block conversion failures.
 The ordinary message identifies the conversion stage and, when available, a
 fixed category for hash mismatch, unsupported layout/type, invalid account
@@ -54,9 +60,10 @@ configuration available locally to correlate an error with its endpoint.
 Actual requests retain their configured URLs, credentials, and query parameters.
 The change does not redact account evidence, verifier results, shell/process
 arguments, explicitly inspected causes, or operator provenance files. In
-particular, producer schedules still retain their source peers and heights as
-audit metadata. This is a boundary for RPC diagnostic formatting, not a general
-scrubber for every application input or output.
+particular, producer schedules still retain the scheme and host of their source
+peers, and the observed heights, as audit metadata. This is a boundary for RPC
+diagnostic formatting, not a general scrubber for every application input or
+output.
 
 Regression tests use synthetic private markers and loopback peers. They cover
 request encoding, malformed URLs, transport/read/decode errors, cancellation,

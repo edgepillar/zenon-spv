@@ -6,13 +6,17 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/edgepillar/zenon-spv/internal/fetch"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 func TestScheduleDiagnosticsDoNotPrintEndpoints(t *testing.T) {
@@ -49,6 +53,35 @@ func TestScheduleConflictingFrontierHidesEndpoints(t *testing.T) {
 	schedule, err := deriveSchedule(context.Background(), multi, 99, 1001, 1002, 1, &progress)
 	if err == nil || schedule != nil || strings.Contains(err.Error()+progress.String(), "PRIVATE") || !strings.Contains(err.Error(), "peer[1]") {
 		t.Fatal("frontier conflict disclosed its endpoint or lost the peer label")
+	}
+}
+
+func TestScheduleFileOmitsEndpointCredentials(t *testing.T) {
+	headers, preimages := makeChain(t, 3)
+	a, b := startPeer(t, headers, preimages, nil), startPeer(t, headers[:2], preimages[:2], nil)
+	defer a.Close()
+	defer b.Close()
+	private := func(url string) string {
+		return strings.Replace(url, "http://", "http://PRIVATE_USER:PRIVATE_PASSWORD@", 1) + "/PRIVATE_PATH?key=PRIVATE_KEY"
+	}
+	path := filepath.Join(t.TempDir(), "schedule.json")
+	// The last two endpoints differ only in the parts that are left out.
+	if err := run([]string{"--peers", strings.Join([]string{private(a.URL), private(b.URL), b.URL + "/PRIVATE_OTHER"}, ","),
+		"--chain-id", "99", "--from", "1001", "--through", "1002", "--out", path}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(raw, []byte("PRIVATE")) {
+		t.Fatalf("schedule file kept endpoint credentials: %v", err)
+	}
+	s, err := verify.LoadProducerSchedule(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peers := []string{a.URL, b.URL, b.URL + " (peer[3])"}
+	heights := map[string]uint64{peers[0]: 1003, peers[1]: 1002, peers[2]: 1002}
+	if !slices.Equal(s.SourcePeers, peers) || !maps.Equal(s.SourceHeights, heights) {
+		t.Fatalf("source observations changed: %v %v", s.SourcePeers, s.SourceHeights)
 	}
 }
 

@@ -18,8 +18,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -222,12 +224,8 @@ func observe(ctx context.Context, c configuration) (result summary, code int) {
 	if !ok {
 		return fail("input_unavailable", 70)
 	}
-	base, err := filepath.Abs(c.privateDir)
-	if err != nil {
-		return fail("input_unavailable", 70)
-	}
-	info, err := os.Lstat(base)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+	base, ok := privateDirectory(c.privateDir)
+	if !ok {
 		return fail("input_unavailable", 70)
 	}
 	private, err := os.MkdirTemp(base, "block-observation-")
@@ -287,13 +285,56 @@ func observe(ctx context.Context, c configuration) (result summary, code int) {
 	return result, 0
 }
 
+// absolutePath is filepath.Abs without removing ".." as text. On Unix,
+// "link/.." leaves the directory that the link names, so shortening the text
+// could select another file than a child would open for the same argument.
+func absolutePath(path string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return filepath.Abs(path)
+	}
+	if !filepath.IsAbs(path) {
+		// Getwd can return a $PWD that contains links.
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		if wd, err = filepath.EvalSymlinks(wd); err != nil {
+			return "", err
+		}
+		path = wd + "/" + path
+	}
+	// A trailing "/" or "/." must not step through a final link: callers
+	// refuse one.
+	for len(path) > 1 && (strings.HasSuffix(path, "/") || strings.HasSuffix(path, "/.")) {
+		path = path[:len(path)-1]
+	}
+	return path, nil
+}
+
 func regularPath(path string) (string, bool) {
-	absolute, err := filepath.Abs(path)
+	absolute, err := absolutePath(path)
 	if err != nil {
 		return "", false
 	}
 	info, err := os.Lstat(absolute)
 	return absolute, err == nil && info.Mode().IsRegular()
+}
+
+// privateDirectory accepts a directory that is not a link itself. Later joins
+// shorten the path as text, so on Unix its parents are resolved here.
+func privateDirectory(path string) (string, bool) {
+	absolute, err := absolutePath(path)
+	if err != nil {
+		return "", false
+	}
+	info, err := os.Lstat(absolute)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", false
+	}
+	if runtime.GOOS != "windows" {
+		absolute, err = filepath.EvalSymlinks(absolute)
+	}
+	return absolute, err == nil
 }
 
 func binaryMatches(path, expected string) bool {

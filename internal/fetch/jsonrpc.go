@@ -121,6 +121,11 @@ func (c *Client) callResultWithBudget(ctx context.Context, method string, params
 		return nil, callFailure("new request", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	// A peer can close a kept-alive connection just as the next query is sent.
+	// Queries only read, so let net/http send one again on a new connection.
+	// It does this for a POST that has this entry, and omits an empty entry
+	// from the request.
+	req.Header["Idempotency-Key"] = nil
 	// Keep the selected endpoint fixed without mutating the supplied client.
 	// Share its transport, timeout and cookie jar, but refuse every redirect.
 	// ErrUseLastResponse lets the normal status check close the response body

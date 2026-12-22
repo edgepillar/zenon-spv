@@ -221,6 +221,34 @@ func TestScheduleOutputRechecksDestination(t *testing.T) {
 	}
 }
 
+func TestScheduleOutputFollowsParentOfLinkedDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves relative paths against the textual working directory")
+	}
+	dir := t.TempDir()
+	child, link := filepath.Join(dir, "real", "child"), filepath.Join(dir, "link")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(link)
+	for path, parent := range map[string]string{"../schedule.json": filepath.Join(dir, "real"), "schedule.json": child,
+		"./schedule.json": child, link + "/../schedule.json": filepath.Join(dir, "real")} {
+		destination, err := resolveScheduleOutput(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := publishScheduleOutput(destination, []byte(path), defaultScheduleOutputIO()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(parent, "schedule.json")); err != nil || string(got) != path {
+			t.Fatalf("%s was not written to its OS directory: %q %v", path, got, err)
+		}
+	}
+}
+
 func TestScheduleInvalidOutputPrecedesRPC(t *testing.T) {
 	var requests atomic.Int64
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
