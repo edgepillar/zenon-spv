@@ -93,6 +93,44 @@ identically with the same Python and zlib. The published `v0.1.0-rc1` assets
 were rebuilt byte for byte this way. The tool does not sign anything, and
 `SHA256SUMS` does not authenticate the files it lists.
 
+## Rebuild the programs
+
+You can rebuild the released programs and compare every byte. A match shows that
+they come from the source, without trusting the machine that built them. Any host
+works, because Go compiles for other systems too.
+
+Go writes the version from the latest tag into each program, and CI builds before
+the release has its tag. So clone without tags:
+
+```bash
+git clone --no-tags https://github.com/edgepillar/zenon-spv.git rebuild
+cd rebuild
+git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
+TARGET=darwin # or windows
+GOTOOLCHAIN=go1.27.5 GOWORK=off GOFLAGS= CGO_ENABLED=1 \
+  GOOS=$TARGET GOARCH=amd64 GOAMD64=v1 go build -trimpath -o "../rebuilt-$TARGET/" \
+  ./cmd/zenon-spv ./cmd/fetch-bundle ./tools/consume-query-report ./tools/derive-checkpoints \
+  ./tools/derive-producer-schedule ./tools/observe-block ./tools/verify-mainnet-genesis
+cd "../rebuilt-$TARGET"
+```
+
+Then compare them with the `manifest.json` in the release archive, which also names
+the Go release and the revision. Each program must be `OK`. On Linux and in Git Bash
+use `sha256sum -c`:
+
+```bash
+jq -r '.binaries[] | "\(.sha256)  \(.filename)"' "$ARCHIVE_DIRECTORY/manifest.json" |
+  shasum -a 256 -c
+```
+
+These values are for `v0.1.0-rc2`. On 22 December 2026 all 14 macOS and Windows
+programs of that release were rebuilt this way with identical bytes, on Ubuntu,
+Windows Server 2025, and macOS on Intel and Apple Silicon. These were our own runs.
+
+The Linux programs of rc2 cannot be compared, because they contain code from the
+CI machine's C compiler. Later candidates are built with `CGO_ENABLED=0` on every
+platform. For them use that value, and `TARGET=linux` works too.
+
 ## Manifest schema 1
 
 The fixed mode is `offline_synthetic_candidate`. The manifest records native

@@ -53,4 +53,6 @@ It is not provenance for the CI build that compiled the executables. The
 workflow records when the assets were checked, not how they were made. To bind
 an archive to its source and test run, use the CI manifest and
 [the candidate archive checker](candidate-artifacts.md#select-and-check-a-ci-archive).
+To check that the programs come from the source, [rebuild
+them](candidate-artifacts.md#rebuild-the-programs).
 It also does not establish an independent review of the release.

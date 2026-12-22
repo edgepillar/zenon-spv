@@ -151,6 +151,11 @@ finding showed an inclusion accepted without its evidence. On `main`:
 - A peer that adds a resource price to a v1 momentum causes a peer disagreement
   instead of a rejection of the agreed headers.
 - A second SIGINT or SIGTERM ends a `watch` whose output reader stopped reading.
+- The exported programs are built without C. The Linux programs of rc2 need glibc
+  2.34 and do not start on Alpine, RHEL 8, Debian 11 or Ubuntu 20.04. Without C
+  they are static and ran on all of these. Every program can now be
+  [rebuilt and compared](candidate-artifacts.md#rebuild-the-programs); for rc2 this
+  works for the macOS and Windows programs.
 - RPC clients use HTTP/1.1 only. With a peer that offers HTTP/2, a connection that
   stopped answering, for example after a laptop slept, could block every later
   query of a running `watch` to that peer.
@@ -226,7 +231,8 @@ statically linked. In an offline Nehalem guest with Rocky Linux glibc 2.34,
 v2 segment matched all five selected targets and the wrong-target control
 returned `target_mismatch`. A second offline run used the exact Linux
 binaries from `6bf3f84` on the same CPU and libc. It matched the five targets
-and returned the same refusal for the wrong target.
+and returned the same refusal for the wrong target. Candidates after
+`v0.1.0-rc2` contain no C code and need no libc.
 [Baseline CI][linux-baseline-ci] · [Follow-up CI][linux-floor-replay-ci]
 
 The seven Intel macOS binaries from the same source declare macOS 12.0 in

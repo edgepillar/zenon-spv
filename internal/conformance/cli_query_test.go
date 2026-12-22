@@ -290,29 +290,16 @@ func queryCLIEnvironment() []string {
 	return env
 }
 
-func queryCLIBuildEnvironment(goos, goarch string) []string {
+func queryCLIBuildEnvironment() []string {
 	env := append(queryCLIEnvironment(), "GOTOOLCHAIN=local", "GOWORK=off", "GOPROXY=off", "GOSUMDB=off", "GOFLAGS=", "GOENV=off")
-	if goos != "linux" || goarch != "amd64" || os.Getenv(candidateExportEnvironment) == "" {
+	if os.Getenv(candidateExportEnvironment) == "" {
 		return env
 	}
-
-	// A compiler can default to a newer CPU than the Go target. Pin both
-	// instruction-set targets before building the executables we export.
-	env = slices.DeleteFunc(env, func(entry string) bool {
-		name, _, _ := strings.Cut(entry, "=")
-		switch name {
-		case "GOAMD64", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS":
-			return true
-		}
-		return false
-	})
-	return append(env,
-		"GOAMD64=v1",
-		"CGO_CFLAGS=-O2 -g -march=x86-64",
-		"CGO_CPPFLAGS=",
-		"CGO_CXXFLAGS=-O2 -g -march=x86-64",
-		"CGO_LDFLAGS=-O2 -g",
-	)
+	// Build the exported programs without C. A C compiler adds its own code and
+	// CPU target, and a Linux program then needs the build host's libc. Without
+	// it, the source and the Go release decide every byte, so anyone can rebuild
+	// the programs and compare them. os/exec uses the last value of each name.
+	return append(env, "CGO_ENABLED=0", "GOAMD64=v1")
 }
 
 // Fixtures that deliberately change an input or policy must select it once;
@@ -369,7 +356,7 @@ func buildQueryCLIs(t *testing.T, names ...string) map[string]string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(names))*time.Minute)
 	cmd := exec.CommandContext(ctx, goTool, queryCLIBuildArguments(binDir, names)...)
 	cmd.Dir = "../.."
-	cmd.Env = queryCLIBuildEnvironment(runtime.GOOS, runtime.GOARCH)
+	cmd.Env = queryCLIBuildEnvironment()
 	output, err := cmd.CombinedOutput()
 	cancel()
 	if err != nil {

@@ -37,6 +37,11 @@ To use your own go-zenon node, select it by IP address, for example
 `http://localhost:35997` fails too. The public nodes in these guides reported
 v0.0.10 on 22 December 2026.
 
+On Linux, the released programs after `v0.1.0-rc2` look up host names without the
+system's C library. They use `/etc/hosts` and DNS. A name that only another
+service knows, such as a `.local` name, needs an entry in `/etc/hosts` or an IP
+address in the URL.
+
 RPC calls refuse HTTP redirects, including same-origin and relative redirects.
 Select the final endpoint explicitly when a provider moves its RPC service.
 A 301, 302, 303, 307, or 308 response is an HTTP failure; no request is sent to
