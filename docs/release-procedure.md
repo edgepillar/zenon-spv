@@ -78,6 +78,7 @@ permanent public transparency-log entries.
 Update `STATUS.md` and the README with the release. `git grep -n vX.Y.Z-rcN` with
 the previous tag lists the other pages that name the current release: the
 `SECURITY.md` table, `independent-host-evidence.md` with its commands and expected
-results, `public-go-api.md`, `native-roadmap.md`, `release-attestations.md` and
-`docs/README.md`. Sentences about a fix "after" the previous release now belong to
-the new one. Announce the release where reviewers follow the work.
+results, `candidate-artifacts.md` with the commands of the rebuild, `public-go-api.md`,
+`native-roadmap.md`, `release-attestations.md` and `docs/README.md`. Sentences about a
+fix "after" the previous release now belong to the new one. Announce the release where
+reviewers follow the work.

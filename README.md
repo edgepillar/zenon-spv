@@ -110,7 +110,10 @@ go install github.com/edgepillar/zenon-spv/cmd/fetch-bundle@v0.1.0-rc2
 ```
 
 Go checks the source against its public checksum database and puts the programs into
-`$(go env GOPATH)/bin`.
+`$(go env GOPATH)/bin`. The other released programs are below `tools/`, for example
+`github.com/edgepillar/zenon-spv/tools/observe-block@v0.1.0-rc2`. The examples on this
+page start the programs with `./`, as after a build in the checkout. Leave it out for
+installed programs.
 
 To work on the source, build it from a checkout.
 After `make build`, the binaries are at `./zenon-spv` and `./fetch-bundle`.
