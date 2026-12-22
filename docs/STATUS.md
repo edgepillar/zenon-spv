@@ -115,7 +115,10 @@ hash, so a payment check need not parse the bundle a second time.
 the anchor height and a proof-only range that ends at or below it, because a
 state from that anchor cannot use them. On Windows, a retained-only query or
 `spv.LoadTrustedState` no longer makes a concurrent state save fail while it
-has the file open.
+has the file open. We [tested this][windows-save-run] on a hosted Windows Server
+2025 runner with two `inspect-state` and two `--retained-only` loops on one state
+file. With rc2, 789 of 900 saves failed and kept the previous state. On `main`,
+none of 900 failed.
 
 Two internal code reviews of `main` on 22 December 2026, and a later reading of
 the released code that they did not cover, found defects that are also in rc2.
@@ -396,6 +399,7 @@ and [readiness history](typed-query-readiness.md).
 [rc2-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2
 [rc2-source]: https://github.com/edgepillar/zenon-spv/commit/a834515cc011455415b0b4018c30da15d0bf3eba
 [rc2-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/50202213763/attempts/1
+[windows-save-run]: https://github.com/edgepillar/zenon-spv/actions/runs/50982980741
 [rc2-attest]: https://github.com/edgepillar/zenon-spv/actions/runs/50304855992/attempts/1
 [preview-source]: https://github.com/edgepillar/zenon-spv/commit/238c339df4ccbe3e5724210c83a64f08c7727c93
 [preview-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/48603645671/attempts/1
