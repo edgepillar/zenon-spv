@@ -226,11 +226,14 @@ func run(args []string) error {
 	var detailed []fetch.DetailedHeader
 	var selectedTarget *chain.Header
 	var sourceLabel string
+	// Segments reuse this client, and with it the open peer connections.
+	var segmentSource accountBlockFetcher
 	if multi {
 		mc := fetch.NewMultiClient(urls)
 		if *quorum > 0 {
 			mc.Quorum = *quorum
 		}
+		segmentSource = mc
 		if selectedHeights != nil {
 			detailed, err = mc.FetchSelectedDetailed(ctx, selectedHeights)
 			if err != nil {
@@ -255,6 +258,7 @@ func run(args []string) error {
 		sourceLabel = fmt.Sprintf("multi-peer (n=%d, quorum=%d)", len(urls), mc.Quorum)
 	} else {
 		client := fetch.NewClient(*rpcURL)
+		segmentSource = client
 		if selectedHeights != nil {
 			detailed, err = client.FetchSelectedDetailed(ctx, selectedHeights)
 			if err != nil {
@@ -332,7 +336,7 @@ func run(args []string) error {
 	}
 	var totalBlocks int
 	encoded, err := encodeBundleWithSegments(bundle, verify.DefaultMaxBundleBytes, len(segmentSpecs), func(i int) (proof.AccountSegment, error) {
-		segment, err := fetchSegment(ctx, urls, multi, *rpcURL, *quorum, segmentSpecs[i])
+		segment, err := fetchSegment(ctx, segmentSource, segmentSpecs[i])
 		if err != nil {
 			return proof.AccountSegment{}, fmt.Errorf("fetch segment %d: %w", i+1, err)
 		}
@@ -482,19 +486,12 @@ func containsAddress(set []chain.Address, a chain.Address) bool {
 	return false
 }
 
-func fetchSegment(ctx context.Context, peers []string, multi bool, singleRPC string, quorum int, spec segmentSpec) (proof.AccountSegment, error) {
-	var blocks []chain.AccountBlock
-	var err error
-	if multi {
-		mc := fetch.NewMultiClient(peers)
-		if quorum > 0 {
-			mc.Quorum = quorum
-		}
-		blocks, err = mc.FetchAccountBlocksByHeight(ctx, spec.addressBech32, spec.startHeight, spec.count)
-	} else {
-		c := fetch.NewClient(singleRPC)
-		blocks, err = c.FetchAccountBlocksByHeight(ctx, spec.addressBech32, spec.startHeight, spec.count)
-	}
+type accountBlockFetcher interface {
+	FetchAccountBlocksByHeight(ctx context.Context, address string, start, count uint64) ([]chain.AccountBlock, error)
+}
+
+func fetchSegment(ctx context.Context, source accountBlockFetcher, spec segmentSpec) (proof.AccountSegment, error) {
+	blocks, err := source.FetchAccountBlocksByHeight(ctx, spec.addressBech32, spec.startHeight, spec.count)
 	if err != nil {
 		return proof.AccountSegment{}, fmt.Errorf("address %s: %w", spec.addressBech32, err)
 	}

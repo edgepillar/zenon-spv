@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -115,8 +118,12 @@ func TestSegmentEncodingStopsRPCOnOverflowOrSourceFailure(t *testing.T) {
 					limit, count = 1<<20, 10
 				}
 				bundle.Segments = nil // production obtains segments only from RPC
+				var source accountBlockFetcher = fetch.NewClient(a)
+				if multi {
+					source = fetch.NewMultiClient([]string{a, b})
+				}
 				got, err := encodeBundleWithSegments(bundle, limit, count, func(int) (proof.AccountSegment, error) {
-					return fetchSegment(context.Background(), []string{a, b}, multi, a, 2, spec)
+					return fetchSegment(context.Background(), source, spec)
 				})
 				if mode == "exact fit" {
 					if err != nil || !bytes.Equal(got, want) {
@@ -137,10 +144,11 @@ func TestSegmentEncodingStopsRPCOnOverflowOrSourceFailure(t *testing.T) {
 
 func TestSegmentEncodingCancellationDiscardsPrefix(t *testing.T) {
 	peer, spec, _, calls := accountSegmentPeer(t, 0)
+	source := fetch.NewClient(peer)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	got, err := encodeBundleWithSegments(proof.HeaderBundle{Version: proof.WireVersion}, 1<<20, 10, func(i int) (proof.AccountSegment, error) {
-		segment, err := fetchSegment(ctx, nil, false, peer, 0, spec)
+		segment, err := fetchSegment(ctx, source, spec)
 		if i == 0 {
 			cancel()
 		}
@@ -202,5 +210,49 @@ func TestBundleSegmentFetchPublishesOnlyCompleteOutput(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestBundleSegmentsReusePeerConnections(t *testing.T) {
+	t.Setenv("ZENON_SPV_RPC", "")
+	t.Setenv("ZENON_SPV_PEERS", "")
+	const segments = 12
+	for _, multi := range []bool{false, true} {
+		t.Run(fmt.Sprintf("multi=%t", multi), func(t *testing.T) {
+			var urls []string
+			var spec segmentSpec
+			connections := make([]sync.Map, 2)
+			for i := range connections {
+				peer, peerSpec, _, _ := accountSegmentPeer(t, 0)
+				target, err := url.Parse(peer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				forward := httputil.NewSingleHostReverseProxy(target)
+				front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					connections[i].Store(r.RemoteAddr, true)
+					forward.ServeHTTP(w, r)
+				}))
+				t.Cleanup(front.Close)
+				urls, spec = append(urls, front.URL), peerSpec
+			}
+			query := strings.TrimSuffix(strings.Repeat(fmt.Sprintf("%s:%d,", spec.addressBech32, spec.startHeight), segments), ",")
+			args := []string{"--rpc", urls[0], "--height", "1006", "--count", "5", "--segments", query,
+				"--out", filepath.Join(t.TempDir(), "bundle.json")}
+			if multi {
+				args[0], args[1] = "--peers", strings.Join(urls, ",")
+			}
+			if err := run(args); err != nil {
+				t.Fatal(err)
+			}
+			for i := range connections {
+				opened := 0
+				connections[i].Range(func(any, any) bool { opened++; return true })
+				// A few can open before the first one becomes idle.
+				if opened > 3 {
+					t.Errorf("peer %d saw %d connections for %d segments", i, opened, segments)
+				}
+			}
+		})
 	}
 }
