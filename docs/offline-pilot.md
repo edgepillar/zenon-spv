@@ -31,8 +31,9 @@ source fingerprint streams selected Go/module/JSON members through a shared
 32 KiB buffer, retaining the existing sorted, length-prefixed byte encoding.
 The aggregate source payload must fit 64 MiB. Directory discovery reads at most
 64 entries per page and permits at most 32,768 child entries across `cmd`,
-`internal`, and `tools`, counting directories and ignored extensions too.
-Those three roots have depth 1; directory depth must not exceed 32. Entry and
+`examples`, `internal`, and `tools`, counting directories and ignored extensions
+too, and the `.go` files in the repository root. Those four directories have
+depth 1; directory depth must not exceed 32. Entry and
 depth ceilings match the independent exported candidate checker. Selected paths
 are sorted after discovery, preserving the fingerprint encoding. Directory path
 and opened-descriptor checks refuse non-directory roots or replacements; every
@@ -329,11 +330,28 @@ privacy checks apply to the bounded nested observations. See
 [query-consumer resources](query-consumer-resources.md) for
 the input/memory boundary and remaining consumer acceptance gates.
 
-The source fingerprint covers `go.mod`, `go.sum`, and `.go`, `.json`,
-`go.mod`, and `go.sum` files beneath `cmd`, `internal`, and `tools`. Sort
-repository-relative names lexically with `/` separators; for each file hash
-the big-endian uint64 byte length of its name, its name bytes, the big-endian
-uint64 content length, then its content bytes. Symlinked inputs are refused.
+The source fingerprint covers `go.mod`, `go.sum` and the `.go` files in the
+repository root, and `.go`, `.json`, `go.mod`, and `go.sum` files beneath `cmd`,
+`examples`, `internal`, and `tools`. Sort repository-relative names lexically
+with `/` separators; for each file hash the big-endian uint64 byte length of its
+name, its name bytes, the big-endian uint64 content length, then its content
+bytes. Symlinked inputs are refused. This Python program prints the fingerprint
+of a clean checkout in the current directory, without the repository's tools:
+
+```python
+import hashlib, pathlib
+root = pathlib.Path()
+names = ["go.mod", "go.sum"] + [p.name for p in root.glob("*.go")]
+for top in ("cmd", "examples", "internal", "tools"):
+    names += [p.as_posix() for p in root.joinpath(top).rglob("*") if p.is_file()
+              and (p.suffix in (".go", ".json") or p.name in ("go.mod", "go.sum"))]
+digest = hashlib.sha256()
+for name in sorted(names):
+    for part in (name.encode(), root.joinpath(name).read_bytes()):
+        digest.update(len(part).to_bytes(8, "big") + part)
+print(digest.hexdigest())
+```
+
 This includes test/fixture inputs but excludes documentation, CI definitions,
 the module cache, toolchain, environment, and other external build inputs.
 A matching fingerprint is not a signed source attestation.
