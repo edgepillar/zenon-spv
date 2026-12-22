@@ -102,7 +102,7 @@ failing input.
 
 Download the programs for Linux, macOS or Windows on amd64 from the
 [pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2),
-or install them with Go. This also works on arm64, for example on Apple Silicon:
+or install them with Go. This also works on Apple Silicon and arm64 Linux:
 
 ```sh
 go install github.com/edgepillar/zenon-spv/cmd/zenon-spv@v0.1.0-rc2
