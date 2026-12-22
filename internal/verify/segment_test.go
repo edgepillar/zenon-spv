@@ -445,3 +445,98 @@ func TestSegmentResult_WorstSeverityRanking(t *testing.T) {
 		}
 	}
 }
+
+// thirdBlock returns a signed block that extends the fixture segment. Nothing
+// commits to it, so without a failed parent it is REFUSED for a missing proof.
+func thirdBlock(t *testing.T, segment proof.AccountSegment, key ed25519.PrivateKey) chain.AccountBlock {
+	t.Helper()
+	b := segment.Blocks[1]
+	b.Height, b.PreviousHash = 3, segment.Blocks[1].BlockHash
+	b.BlockHash = b.ComputeHash()
+	b.Signature = ed25519.Sign(key, b.BlockHash[:])
+	return b
+}
+
+// A block after one that was not accepted must not be judged on its own.
+func TestVerifySegment_FailedBlockStopsLaterBlocks(t *testing.T) {
+	otherKey := ed25519.NewKeyFromSeed(append(make([]byte, ed25519.SeedSize-1), 1)).Public().(ed25519.PublicKey)
+	for _, tc := range []struct {
+		name   string
+		reason ReasonCode
+		edit   func(*chain.AccountBlock)
+	}{
+		{"other address", ReasonAddressMismatch, func(b *chain.AccountBlock) { b.Address = chain.Address{0, 0xff} }},
+		{"unknown type", ReasonUnsupportedAccountBlockType, func(b *chain.AccountBlock) { b.BlockType = 9 }},
+		{"other network", ReasonChainIDMismatch, func(b *chain.AccountBlock) { b.ChainIdentifier++ }},
+		{"negative amount", ReasonInvalidAmount, func(b *chain.AccountBlock) { b.Amount = big.NewInt(-1) }},
+		{"changed field", ReasonInvalidHash, func(b *chain.AccountBlock) { b.Amount = big.NewInt(9) }},
+		{"no key", ReasonPublicKeyMissing, func(b *chain.AccountBlock) { b.PublicKey = nil }},
+		{"no signature", ReasonSignatureMissing, func(b *chain.AccountBlock) { b.Signature = nil }},
+		{"short key", ReasonInvalidSignature, func(b *chain.AccountBlock) { b.PublicKey = b.PublicKey[:31] }},
+		{"key of another account", ReasonPublicKeyAddressMismatch, func(b *chain.AccountBlock) { b.PublicKey = otherKey }},
+		{"changed signature", ReasonInvalidSignature, func(b *chain.AccountBlock) {
+			b.Signature = append([]byte{}, b.Signature...)
+			b.Signature[0] ^= 1
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, segment, commitments, key := segmentFixture(t)
+			segment.Blocks = append(segment.Blocks, thirdBlock(t, segment, key))
+			tc.edit(&segment.Blocks[0])
+			rows := VerifySegment(state, segment, commitments, segmentFixturePolicy()).Blocks
+			if rows[0].Outcome == OutcomeAccept || rows[0].Reason != tc.reason {
+				t.Fatalf("block 0: got %s, want %s", rows[0], tc.reason)
+			}
+			for i, r := range rows[1:] {
+				if r.Outcome != rows[0].Outcome || r.Reason != ReasonParentNotAccepted {
+					t.Errorf("block %d after %s: got %s", i+1, rows[0], r)
+				}
+			}
+		})
+	}
+	for name, edit := range map[string]func(*chain.AccountBlock){
+		"broken link": func(b *chain.AccountBlock) { b.PreviousHash[0] ^= 1 },
+		"height gap":  func(b *chain.AccountBlock) { b.Height++ },
+	} {
+		t.Run(name, func(t *testing.T) {
+			state, segment, commitments, key := segmentFixture(t)
+			segment.Blocks = append(segment.Blocks, thirdBlock(t, segment, key))
+			b := &segment.Blocks[1]
+			edit(b)
+			b.BlockHash = b.ComputeHash()
+			b.Signature = ed25519.Sign(key, b.BlockHash[:])
+			rows := VerifySegment(state, segment, commitments, segmentFixturePolicy()).Blocks
+			if rows[0].Outcome != OutcomeAccept || rows[1].Outcome != OutcomeReject ||
+				rows[2].Outcome != OutcomeReject || rows[2].Reason != ReasonParentNotAccepted {
+				t.Fatalf("got %s", rows)
+			}
+		})
+	}
+}
+
+func TestVerifySegment_SignedContractBlockStopsLaterBlocks(t *testing.T) {
+	state, segment, commitments := embeddedSegmentFixture(t)
+	next := segment.Blocks[0]
+	next.Height, next.PreviousHash = 2, segment.Blocks[0].BlockHash
+	next.BlockHash = next.ComputeHash()
+	segment.Blocks = append(segment.Blocks, next)
+	segment.Blocks[0].Signature = []byte{1}
+	rows := VerifySegment(state, segment, commitments, segmentFixturePolicy()).Blocks
+	if rows[0].Outcome != OutcomeReject || rows[0].Reason != ReasonEmbeddedMustNotSign ||
+		rows[1].Outcome != OutcomeReject || rows[1].Reason != ReasonParentNotAccepted {
+		t.Fatalf("got %s", rows)
+	}
+}
+
+func TestVerifySegment_BlockLimitIsInclusive(t *testing.T) {
+	state, segment, commitments, _ := segmentFixture(t)
+	policy := segmentFixturePolicy()
+	policy.MaxSegmentBlocks = len(segment.Blocks)
+	if r := VerifySegment(state, segment, commitments, policy); r.Worst() != OutcomeAccept {
+		t.Fatalf("segment at the limit: %s", r.Blocks)
+	}
+	policy.MaxSegmentBlocks--
+	if r := VerifySegment(state, segment, commitments, policy); len(r.Blocks) != 1 || r.Blocks[0].Reason != ReasonOversizedSegment {
+		t.Fatalf("segment above the limit: %s", r.Blocks)
+	}
+}

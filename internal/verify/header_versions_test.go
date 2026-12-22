@@ -53,6 +53,16 @@ func TestVerifyHeaders_UnsupportedVersionWithValidLegacySignature(t *testing.T) 
 	}
 }
 
+// An unknown layout has no fields to compare, so its chain ID decides nothing.
+func TestVerifyHeaders_UnsupportedVersionOfAnotherNetwork(t *testing.T) {
+	genesis, headers, key := buildChain(t, 6)
+	headers[0].Version, headers[0].ChainIdentifier = 3, headers[0].ChainIdentifier+1
+	signLegacyHeaders(headers[:1], key)
+	policy := Policy{W: WindowLow}
+	r, _ := VerifyHeaders(headers, NewHeaderState(genesis, policy), policy)
+	requireUnsupportedHeader(t, r)
+}
+
 func TestVerifyHeaders_UnsupportedRetainedVersionCannotBeEvictedIntoAcceptance(t *testing.T) {
 	for _, index := range []int{0, 3, 5} {
 		t.Run(fmt.Sprint(index), func(t *testing.T) {

@@ -386,3 +386,71 @@ func TestHeaderState_Cover(t *testing.T) {
 		t.Fatal("expected cover to fail on absent height")
 	}
 }
+
+func TestVerifyHeaders_KeyAndSignatureForm(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reason ReasonCode
+		edit   func(*chain.Header)
+	}{
+		{"no key", ReasonPublicKeyMissing, func(h *chain.Header) { h.PublicKey = nil }},
+		{"no signature", ReasonSignatureMissing, func(h *chain.Header) { h.Signature = nil }},
+		{"short key", ReasonInvalidSignature, func(h *chain.Header) { h.PublicKey = h.PublicKey[:31] }},
+		{"long key", ReasonInvalidSignature, func(h *chain.Header) { h.PublicKey = append(slices.Clone(h.PublicKey), 0) }},
+	} {
+		genesis, headers, _ := buildChain(t, 6)
+		tc.edit(&headers[2])
+		policy := Policy{W: WindowLow}
+		r, after := VerifyHeaders(headers, NewHeaderState(genesis, policy), policy)
+		if r.Outcome != OutcomeReject || r.Reason != tc.reason || r.FailedAt != 2 || len(after.RetainedWindow) != 0 {
+			t.Errorf("%s: got %s at %d", tc.name, r, r.FailedAt)
+		}
+	}
+}
+
+// The embedded checkpoints describe mainnet only.
+func TestVerifyHeaders_CheckpointsApplyToMainnetOnly(t *testing.T) {
+	policy := Policy{W: 1}
+	cp := MainnetCheckpoints()[0]
+	for _, tc := range []struct {
+		name            string
+		chainID, height uint64
+		reason          ReasonCode
+	}{
+		{"other network at a checkpoint height", 3, cp.Height, ReasonOK},
+		{"mainnet at a checkpoint height", MainnetChainID, cp.Height, ReasonCheckpointMismatch},
+		{"mainnet between checkpoints", MainnetChainID, cp.Height + 2, ReasonOK},
+	} {
+		anchor := GenesisTrustRoot{ChainID: tc.chainID, Height: tc.height - 1, HeaderHash: chain.Hash{1}}
+		header := boundaryHeader(anchor, tc.height, chain.Hash{2})
+		r, after := VerifyHeaders([]chain.Header{header}, NewHeaderState(anchor, policy), policy)
+		if r.Reason != tc.reason {
+			t.Errorf("%s: got %s", tc.name, r)
+		}
+		if err := after.validateRetainedState(); err != nil {
+			t.Errorf("%s: saved state: %v", tc.name, err)
+		}
+		if relied := slices.Contains(r.TrustAssumptions, TrustCheckpointAnchor); r.Outcome == OutcomeAccept && relied != (tc.chainID == MainnetChainID) {
+			t.Errorf("%s: trust assumptions %v", tc.name, r.TrustAssumptions)
+		}
+	}
+}
+
+// Raw callers can pass a state that no constructor would make.
+func TestVerifyHeaders_RefusesUnusableCapacity(t *testing.T) {
+	genesis, headers, _ := buildChain(t, 6)
+	policy := Policy{W: WindowLow}
+	for name, edit := range map[string]func(*HeaderState, *Policy){
+		"no capacity":        func(s *HeaderState, _ *Policy) { s.Capacity = 0 },
+		"too large":          func(s *HeaderState, _ *Policy) { s.Capacity = MaxPersistedHeaders + 1 },
+		"window above it":    func(s *HeaderState, _ *Policy) { s.RetainedWindow, s.Capacity = headers, len(headers)-1 },
+		"K not above W":      func(_ *HeaderState, p *Policy) { p.RetainHeaders = int(p.W) },
+		"K of another state": func(_ *HeaderState, p *Policy) { p.RetainHeaders = int(p.W) + 5 },
+	} {
+		state, selected := NewHeaderState(genesis, policy), policy
+		edit(&state, &selected)
+		if r, _ := VerifyHeaders(headers, state, selected); r.Outcome != OutcomeRefused || r.Reason != ReasonInvalidRetentionPolicy {
+			t.Errorf("%s: got %s", name, r)
+		}
+	}
+}

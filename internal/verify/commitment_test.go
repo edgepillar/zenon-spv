@@ -130,15 +130,24 @@ func TestVerifyCommitment_InvalidContent(t *testing.T) {
 
 func TestVerifyCommitment_NotMember(t *testing.T) {
 	state, evidence, _ := commitmentFixture(t)
-	// Target is internally well-formed but not in the committed slice.
-	evidence.Target = chain.AccountHeader{
-		Address: chain.Address{0xff},
-		Height:  77,
-		Hash:    chain.Hash{0xfe, 0xed},
-	}
-	res := VerifyCommitment(state, evidence, commitmentFixturePolicy())
-	if res.Outcome != OutcomeReject || res.Reason != ReasonNotMember {
-		t.Fatalf("expected REJECT/NotMember, got %s", res)
+	member := evidence.Target
+	otherAddress, otherHeight, otherHash := member, member, member
+	otherAddress.Address[0] ^= 1
+	otherHeight.Height++
+	otherHash.Hash[0] ^= 1
+	for name, target := range map[string]chain.AccountHeader{
+		// Target is internally well-formed but not in the committed slice.
+		"no common field": {Address: chain.Address{0xff}, Height: 77, Hash: chain.Hash{0xfe, 0xed}},
+		// A committed hash must not vouch for another address or height.
+		"other address": otherAddress,
+		"other height":  otherHeight,
+		"other hash":    otherHash,
+	} {
+		evidence.Target = target
+		res := VerifyCommitment(state, evidence, commitmentFixturePolicy())
+		if res.Outcome != OutcomeReject || res.Reason != ReasonNotMember {
+			t.Errorf("%s: expected REJECT/NotMember, got %s", name, res)
+		}
 	}
 }
 
@@ -260,3 +269,27 @@ func TestAttack_CommitmentWithoutPostWindowRefuses(t *testing.T) {
 // TestFlatContentHash_OrderInvariant tests moved to
 // internal/chain/content_hash_test.go (Branch 7); the canonical
 // content-hash function now lives in that package.
+
+// A batch reuses the content that it checked for the item before. That must not
+// carry over to a momentum with other content.
+func TestCommitmentBatchChecksContentForEachMomentum(t *testing.T) {
+	anchor, headers, _, evidence := delayedSegmentFixture(t)
+	opts := VerifyOptions{Policy: DefaultPolicy()}
+	opts.Policy.W, opts.Policy.RetainHeaders = 2, 10
+	initial, err := NewVerifiedState(anchor, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, state := initial.Extend(headers[:10])
+	if result.Outcome != OutcomeAccept {
+		t.Fatal(result)
+	}
+	moved := evidence[0]
+	moved.Height = evidence[1].Height
+	results := state.VerifyCommitments([]proof.CommitmentEvidence{evidence[0], moved, evidence[0]})
+	for i, want := range []ReasonCode{ReasonOK, ReasonInvalidContent, ReasonOK} {
+		if results[i].Reason != want {
+			t.Errorf("commitment %d: got %s, want %s", i, results[i], want)
+		}
+	}
+}
