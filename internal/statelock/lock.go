@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -45,21 +46,34 @@ func Acquire(path string) (*Lock, error) {
 	if path == "" {
 		return nil, ErrInvalidPath
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil, &operationError{err}
+	// Loading and saving pass the path to the OS unchanged. Unix follows link/..
+	// through the link, so do not clean it here. Windows removes it as text.
+	if runtime.GOOS == "windows" {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, &operationError{err}
+		}
+		path = abs
+	}
+	parent, name := filepath.Split(path)
+	if parent == "" {
+		parent = "."
 	}
 	// Reserve the companion namespace: another state writer must never
 	// atomically replace this writer's lock file as its own state payload.
-	name := filepath.Base(abs)
-	if strings.HasSuffix(strings.ToLower(name), ".lock") || !stateNameSupported(name) {
+	if name == "" || name == "." || name == ".." ||
+		strings.HasSuffix(strings.ToLower(name), ".lock") || !stateNameSupported(name) {
 		return nil, ErrInvalidPath
 	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	parent, err := filepath.EvalSymlinks(parent)
 	if err != nil {
 		return nil, &operationError{err}
 	}
-	canonical := filepath.Join(parent, filepath.Base(abs))
+	parent, err = filepath.Abs(parent)
+	if err != nil {
+		return nil, &operationError{err}
+	}
+	canonical := filepath.Join(parent, name)
 	if info, err := os.Lstat(canonical); err == nil {
 		if !info.Mode().IsRegular() {
 			return nil, ErrInvalidPath

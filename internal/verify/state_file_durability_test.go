@@ -2,6 +2,7 @@ package verify
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,7 +20,7 @@ func TestSaveHeaderState_ParentOpenFailureIsReported(t *testing.T) {
 	path := filepath.Join(dir, "state.json")
 	openErr := errors.New("injected directory open failure")
 	err := saveHeaderState(path, state, func(got string) (*os.File, error) {
-		if got != dir {
+		if filepath.Clean(got) != dir {
 			t.Errorf("directory = %q, want parent directory", got)
 		}
 		return nil, openErr
@@ -82,5 +83,48 @@ func TestSaveHeaderState_ReplacesPathUnderOpenReader(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
 		t.Fatalf("directory entries = %d, want only the state file: %v", len(entries), err)
+	}
+}
+
+// The temporary file and the directory sync must use the directory that the
+// kernel resolves for the state path, not the path with link/.. removed.
+func TestStateSaveFollowsParentTraversalThroughSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows removes link/.. before it follows links")
+	}
+	root := t.TempDir()
+	resolved := filepath.Join(root, "real")
+	if err := os.MkdirAll(filepath.Join(resolved, "child"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(resolved, "child"), filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	var synced string
+	err := writeAtomicStateFile(root+"/link/../state.json", func(w io.Writer) error {
+		staged, err := filepath.Glob(filepath.Join(resolved, ".spv-state-*"))
+		if err != nil || len(staged) != 1 {
+			t.Errorf("temporary file is not beside the state file: %v %v", staged, err)
+		}
+		_, err = io.WriteString(w, "saved")
+		return err
+	}, func(dir string) (*os.File, error) {
+		synced = dir
+		return os.Open(dir)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.Stat(synced)
+	if err != nil || !os.SameFile(want, got) {
+		t.Fatalf("synced %q instead of the state file's directory: %v", synced, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(resolved, "state.json"))
+	if err != nil || string(raw) != "saved" {
+		t.Fatalf("state file: %q %v", raw, err)
 	}
 }

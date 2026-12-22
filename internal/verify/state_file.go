@@ -105,7 +105,9 @@ func writeAtomicStateFile(path string, encode func(io.Writer) error, openDir fun
 	if path == "" {
 		return errors.New("state destination is empty")
 	}
-	dir := filepath.Dir(path)
+	// Do not clean the path: Unix follows link/.. through the link, and the
+	// temporary file and the sync belong in the directory of the final rename.
+	dir, _ := filepath.Split(path)
 	if dir == "" {
 		dir = "."
 	}
