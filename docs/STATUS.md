@@ -115,7 +115,28 @@ hash, so a payment check need not parse the bundle a second time.
 the anchor height and a proof-only range that ends at or below it, because a
 state from that anchor cannot use them. On Windows, a retained-only query or
 `spv.LoadTrustedState` no longer makes a concurrent state save fail while it
-has the file open. None of these changes is in rc2.
+has the file open.
+
+Two internal code reviews of `main` on 22 December 2026 found defects that are
+also in rc2. They were made for this project and do not count as independent
+review. No finding showed an inclusion accepted without its evidence. On
+`main`:
+
+- A header for another chain is `REJECT / ReasonChainIDMismatch` with a
+  protocol profile too. It was `REFUSED / ReasonProtocolProfileMismatch`.
+- A mainnet anchor at an embedded checkpoint height must match that checkpoint.
+- Encoding `spv.VerifiedState` as JSON fails instead of writing `{}`.
+- On Linux and macOS a state path through `symlink/..` locks the directory that
+  the state file is in. Two writers could hold different locks for one file.
+  A path starting with `..` had the same problem in a working directory entered
+  through a link, and `fetch-bundle` could write its output to the wrong parent.
+- A peer that adds a resource price to a v1 momentum causes a peer disagreement
+  instead of a rejection of the agreed headers.
+- A second SIGINT or SIGTERM ends a `watch` whose output reader stopped reading.
+- `fetch-bundle` reuses its peer connections for `--segments`, and RPC clients
+  use the proxy environment variables.
+
+None of the changes after rc2 is in rc2.
 
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI

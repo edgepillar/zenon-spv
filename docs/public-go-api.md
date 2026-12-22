@@ -32,7 +32,11 @@ defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
 
 1. Pass a [wire version 1 JSON bundle](verification-contract.md) with only
    headers to `Extend`. Use the returned state after `ACCEPT`. The first
-   header must link to the current tip. When collecting with `fetch-bundle`,
+   header must link to the current tip. After the extension the window must
+   hold at least `W` headers, so the first bundle from a new anchor needs at
+   least `W`. A smaller one returns `REFUSED` with `ReasonWindowNotMet`, and
+   its headers are not kept. Reopening with a larger `W` has the same effect
+   until one bundle fills the window. When collecting with `fetch-bundle`,
    pass `--genesis-config anchor.json` with the verifier's anchor so the
    bundle claims it; see [headers for a resumed
    state](fetch-bundle.md#headers-for-a-resumed-state).
@@ -79,7 +83,9 @@ local path. Coordinate exclusive writes to each path. `Save` does not take the
 module. Give the application its own checkpoint path instead of saving to one
 that a running `zenon-spv` writer uses. A durability error
 after rename can leave new bytes visible. Keep the previous in-memory state
-and handle the error before consuming the new checkpoint.
+and handle the error before consuming the new checkpoint. Do not store a
+`VerifiedState` with `encoding/json`: after rc2 that returns an error, and in
+`v0.1.0-rc2` it writes an empty object without one.
 
 Use `spv.ContextFingerprint(anchor, opts)` to compute the same settings
 fingerprint as `zenon-spv inspect-config --json`. Build `opts` from the anchor,

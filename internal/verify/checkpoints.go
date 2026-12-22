@@ -2,6 +2,7 @@ package verify
 
 import (
 	"encoding/hex"
+	"fmt"
 	"sort"
 	"strconv"
 
@@ -70,6 +71,19 @@ func CheckpointAtHeight(checkpoints []Checkpoint, h uint64) (Checkpoint, bool) {
 		}
 	}
 	return Checkpoint{}, false
+}
+
+// validateAnchorCheckpoint refuses a mainnet anchor that contradicts the
+// embedded checkpoint at the anchor's own height. Header checks start above the
+// anchor, so they never compare it.
+func validateAnchorCheckpoint(anchor GenesisTrustRoot) error {
+	if anchor.ChainID != MainnetChainID {
+		return nil
+	}
+	if cp, ok := CheckpointAtHeight(mainnetCheckpoints, anchor.Height); ok && cp.HeaderHash != anchor.HeaderHash {
+		return fmt.Errorf("mainnet anchor at height %d differs from the embedded checkpoint", anchor.Height)
+	}
+	return nil
 }
 
 // String renders a checkpoint as "h=N hash=HEX" for diagnostics.

@@ -38,6 +38,11 @@ to an unselected service. A refused peer supplies no quorum response and cannot
 publish a candidate or checkpoint. DNS resolution, a configured proxy, and
 shared operators remain transport and independence assumptions.
 
+`fetch-bundle` and `watch` use the proxy in `HTTPS_PROXY` or `HTTP_PROXY` for a
+matching URL scheme and connect directly to hosts in `NO_PROXY` and to
+localhost. `v0.1.0-rc2` and earlier ignore these variables and always connect
+directly.
+
 Help and usage output omit the values of `ZENON_SPV_RPC` and `ZENON_SPV_PEERS`
 while preserving their runtime defaults. This keeps endpoint credentials out
 of the generated defaults listing; it does not redact shell history, process

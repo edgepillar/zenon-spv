@@ -91,6 +91,7 @@ the profile's activation claims or renew expired coverage.
 | Condition | Verifier outcome |
 | --- | --- |
 | Unknown momentum layout | REFUSED / `ReasonUnsupportedHeaderVersion` |
+| Header chain ID differs from the anchor | REJECT / `ReasonChainIDMismatch` |
 | V2 without a profile | REFUSED / `ReasonProtocolProfileRequired` |
 | Invalid profile or profile/state mismatch | REFUSED / `ReasonInvalidProtocolProfile` or `ReasonProtocolProfileMismatch` |
 | Header outside profile coverage | REFUSED / `ReasonProtocolProfileCoverage` |

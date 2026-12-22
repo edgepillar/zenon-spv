@@ -270,6 +270,9 @@ func freezeStateOptions(anchor GenesisTrustRoot, opts VerifyOptions) (VerifyOpti
 	if err := anchor.Validate(); err != nil {
 		return VerifyOptions{}, fmt.Errorf("%w: %v", ErrInvalidRetainedState, err)
 	}
+	if err := validateAnchorCheckpoint(anchor); err != nil {
+		return VerifyOptions{}, fmt.Errorf("%w: %w", ErrInvalidRetainedState, err)
+	}
 	if err := opts.Policy.ValidateRetention(); err != nil {
 		return VerifyOptions{}, fmt.Errorf("%w: %w", ErrInvalidRetainedState, err)
 	}

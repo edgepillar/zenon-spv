@@ -108,6 +108,9 @@ when an immediate catch-up timer is ready. Cancellation during a running tick
 can still produce that tick's refusal event before shutdown.
 
 A write error or short write stops the loop without replaying the event.
+A closed pipe can end the process through SIGPIPE instead of exit 70, and a
+reader that stops reading blocks the loop. See
+[output delivery](watch-persistence.md#output-delivery).
 Partial output is not a complete record. An earlier completed save is not
 rolled back if its event cannot be delivered, so this stream is not an
 exactly-once journal or an authenticated receipt. An embedder can explicitly

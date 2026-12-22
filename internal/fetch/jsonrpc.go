@@ -50,13 +50,14 @@ type Client struct {
 // transport that disables transparent gzip decompression. Disabling
 // gzip is a defense against decompression-bomb peers (D2): a small
 // gzipped payload could otherwise decompress while reading the response.
-// The transport is otherwise the stdlib default.
+// HTTP_PROXY, HTTPS_PROXY and NO_PROXY apply as in other net/http clients.
 func NewClient(url string) *Client {
 	return &Client{
 		URL: url,
 		HTTP: &http.Client{
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{
+				Proxy:              http.ProxyFromEnvironment,
 				DisableCompression: true,
 			},
 		},

@@ -37,6 +37,15 @@ func resolveOutputDestinations(bundle, checkpoint string) ([]outputDestination, 
 		if parent == "" {
 			parent = "."
 		}
+		if runtime.GOOS != "windows" && !filepath.IsAbs(parent) {
+			// Getwd can return a $PWD that contains links. Join it before they
+			// are resolved, so that ".." leaves the directory the OS is in.
+			wd, err := os.Getwd()
+			if err != nil {
+				return nil, fmt.Errorf("resolve %s output directory: %w", o.label, err)
+			}
+			parent = wd + string(filepath.Separator) + parent
+		}
 		parent, err := filepath.EvalSymlinks(parent)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s output directory: %w", o.label, err)

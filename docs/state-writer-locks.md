@@ -30,7 +30,11 @@ identity are preserved. An unlocked companion left after a crash is reusable.
 Otherwise a new process could lock a different inode at the same name. Protect
 the containing directory and keep state paths and parent directories stable.
 Parent symlinks are resolved for the lock namespace so ordinary parent aliases
-cannot bypass ownership. Stateful writers refuse final state/lock symlinks,
+cannot bypass ownership. On Linux and macOS a path such as
+`link/../state.json` is resolved through the link, as the OS does when the file
+is opened. The same applies to `../state.json` when the working directory was
+entered through a link. `v0.1.0-rc2` and earlier shortened such paths as text
+and could lock a different directory. Stateful writers refuse final state/lock symlinks,
 directories, and other nonregular files. State filenames ending in `.lock`
 (case insensitive) are reserved, preventing one writer from replacing another
 writer's companion as its own state payload.

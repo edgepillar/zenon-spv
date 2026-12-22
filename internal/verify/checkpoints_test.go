@@ -2,6 +2,9 @@ package verify
 
 import (
 	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
@@ -85,6 +88,36 @@ func TestVerifyHeaders_CheckpointEnforcement(t *testing.T) {
 	res, _ := VerifyHeaders(headers, state, policy)
 	if res.Outcome != OutcomeAccept {
 		t.Fatalf("non-mainnet chain should not be checkpoint-checked, got %s", res)
+	}
+}
+
+// Headers start above the anchor, so an anchor at a checkpoint height needs its
+// own comparison. Other networks have no embedded checkpoints.
+func TestAnchorMustMatchEmbeddedCheckpoint(t *testing.T) {
+	for _, cp := range MainnetCheckpoints() {
+		other := cp.HeaderHash
+		other[0] ^= 1
+		for _, tc := range []struct {
+			name   string
+			anchor GenesisTrustRoot
+			ok     bool
+		}{
+			{"matching", GenesisTrustRoot{ChainID: MainnetChainID, Height: cp.Height, HeaderHash: cp.HeaderHash}, true},
+			{"conflicting", GenesisTrustRoot{ChainID: MainnetChainID, Height: cp.Height, HeaderHash: other}, false},
+			{"next height", GenesisTrustRoot{ChainID: MainnetChainID, Height: cp.Height + 1, HeaderHash: other}, true},
+			{"another network", GenesisTrustRoot{ChainID: 3, Height: cp.Height, HeaderHash: other}, true},
+		} {
+			t.Run(fmt.Sprintf("%d/%s", cp.Height, tc.name), func(t *testing.T) {
+				if _, err := NewVerifiedState(tc.anchor, VerifyOptions{Policy: DefaultPolicy()}); (err == nil) != tc.ok ||
+					err != nil && !errors.Is(err, ErrInvalidRetainedState) {
+					t.Fatalf("construct: %v", err)
+				}
+				path := filepath.Join(t.TempDir(), "state.json")
+				if err := SaveHeaderState(path, NewHeaderState(tc.anchor, DefaultPolicy())); (err == nil) != tc.ok {
+					t.Fatalf("save: %v", err)
+				}
+			})
+		}
 	}
 }
 

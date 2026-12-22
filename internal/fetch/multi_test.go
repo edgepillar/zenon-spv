@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -118,6 +119,29 @@ func TestAttack_MultiRefusesSignatureDisagreement(t *testing.T) {
 	_, err := mc.FetchByHeight(context.Background(), 99, 1)
 	if !errors.Is(err, ErrPeerDisagreement) {
 		t.Fatalf("F3: signature mutation not caught; want ErrPeerDisagreement, got %v", err)
+	}
+}
+
+// A v1 hash does not cover the resource prices, and the verifier rejects v1
+// headers that carry one. A peer that adds a price must show up as a
+// disagreement in any position, not as a rejection of the agreed headers.
+func TestMultiClient_V1PriceIsPeerDisagreement(t *testing.T) {
+	for _, field := range []string{"nextFusionPrice", "nextWorkPrice"} {
+		for position := range 3 {
+			t.Run(fmt.Sprintf("%s/%d", field, position), func(t *testing.T) {
+				healthy, priced := twoServers(t, func(m map[string]any) { m[field] = uint64(1000) })
+				urls := []string{healthy + "/a", healthy + "/b", healthy + "/c"}
+				urls[position] = priced
+				mc := NewMultiClient(urls)
+				mc.Quorum = 2
+				if headers, err := mc.FetchByHeight(context.Background(), 99, 1); headers != nil || !errors.Is(err, ErrPeerDisagreement) {
+					t.Fatalf("headers: %+v %v", headers, err)
+				}
+				if detailed, err := mc.FetchByHeightDetailed(context.Background(), 99, 1); detailed != nil || !errors.Is(err, ErrPeerDisagreement) {
+					t.Fatalf("detailed headers: %+v %v", detailed, err)
+				}
+			})
+		}
 	}
 }
 

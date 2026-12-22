@@ -195,6 +195,13 @@ lock through the normal shutdown path; the companion file remains in place.
 The CLI maps returned loop errors to its operational-error exit code, 70.
 An embedder can still set `Out` to nil to explicitly discard output.
 
+A closed stdout or stderr pipe can instead end the CLI through the platform's
+SIGPIPE behavior, without exit 70. A reader that keeps the pipe open but stops
+reading blocks the loop at its next message. The first SIGINT or SIGTERM then
+has no effect until the write returns; a second one ends the process. The OS
+releases the writer lock, and a state save that already finished is kept.
+In `v0.1.0-rc2` and earlier, only SIGKILL ends a watch in this condition.
+
 State saves still precede ACCEPT reporting. If writing an ACCEPT line fails,
 the completed save remains valid and is not rolled back. Restart loads and
 revalidates that saved tip, even when the previous observer did not receive a

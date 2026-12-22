@@ -104,7 +104,7 @@ func TestNodeStaticObservationsPreserveRuntimeBoundaries(t *testing.T) {
 				}
 			}
 			switch row.Name {
-			case "nil", "v2-nonzero-prices/chain":
+			case "nil":
 				want = verify.OutcomeRefused
 			case "baseline/v1-price-fields-not-hashed", "baseline/v2-zero-prices", "v1-empty/prices":
 				want = verify.OutcomeReject
@@ -142,7 +142,7 @@ func TestNodeStaticObservationsPreserveRuntimeBoundaries(t *testing.T) {
 			counts[result.Outcome]++
 		})
 	}
-	if counts[verify.OutcomeAccept] != 19 || counts[verify.OutcomeReject] != 34 || counts[verify.OutcomeRefused] != 2 {
+	if counts[verify.OutcomeAccept] != 19 || counts[verify.OutcomeReject] != 35 || counts[verify.OutcomeRefused] != 1 {
 		t.Fatalf("runtime boundary inventory differs: %v", counts)
 	}
 }

@@ -34,6 +34,15 @@ func TestCompiledCLIRejectsAmbiguousScheduleBeforeState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	otherChain, err := verify.NewProducerSchedule(c.Transition.Anchor.ChainID+1,
+		[]verify.ProducerCoverage{{FromHeight: 2001, ThroughHeight: 2006}}, entries, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRaw, err := json.Marshal(otherChain)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	anchor := writeCLIJSON(t, dir, "anchor.json", c.Transition.Anchor)
 	profile := writeCLIJSON(t, dir, "profile.json", policy.ProtocolProfile)
@@ -50,6 +59,7 @@ func TestCompiledCLIRejectsAmbiguousScheduleBeforeState(t *testing.T) {
 		"replaced producer": strings.Replace(string(raw), `"producing_addr":`, `"producing_addr":"`+strings.Repeat("00", 20)+`","producing_addr":`, 1),
 		"null coverage":     strings.Replace(string(raw), `"from_height":2001`, `"from_height":null`, 1),
 		"unknown field":     `{"PRIVATE_FIELD":"PRIVATE_VALUE",` + string(raw[1:]),
+		"another chain":     string(otherRaw),
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, command := range []string{"verify-headers", "verify-commitment", "verify-segment", "verify-state-value", "inspect-state", "watch"} {

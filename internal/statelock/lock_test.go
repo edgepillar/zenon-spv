@@ -146,6 +146,74 @@ func TestStateLockRejectsUnsafePathsWithoutPrivateDiagnostics(t *testing.T) {
 	}
 }
 
+// Unix resolves link/.. through the link, so removing it as text would lock a
+// different directory from the one the state file is read from and saved to.
+func TestStateLockFollowsParentTraversalThroughSymlink(t *testing.T) {
+	supportedLockPlatform(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows removes link/.. before it follows links")
+	}
+	root := t.TempDir()
+	child := filepath.Join(root, "real", "child")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(child, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	through := root + "/link/../"
+	if err := os.Symlink("state.json", filepath.Join(root, "real", "final.json")); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := Acquire(through + "final.json"); lock != nil || !errors.Is(err, ErrInvalidPath) {
+		_ = lock.Close()
+		t.Fatalf("final symlink acquired through a parent alias: %v", err)
+	}
+	held, err := Acquire(filepath.Join(root, "real", "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	if other, err := Acquire(through + "state.json"); other != nil || !errors.Is(err, ErrBusy) {
+		_ = other.Close()
+		t.Fatalf("parent alias bypassed the held lock: %v", err)
+	}
+	for _, name := range []string{"", ".", ".."} {
+		if lock, err := Acquire(through + name); lock != nil || !errors.Is(err, ErrInvalidPath) {
+			_ = lock.Close()
+			t.Fatalf("path without a file name acquired a lock: %q %v", name, err)
+		}
+	}
+}
+
+// The working directory can itself be reached through a link. Its $PWD name then
+// has another lexical parent than the directory that the OS uses for "..".
+func TestStateLockFollowsParentOfLinkedWorkingDirectory(t *testing.T) {
+	supportedLockPlatform(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows removes link/.. before it follows links")
+	}
+	root := t.TempDir()
+	child := filepath.Join(root, "real", "child")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	held, err := Acquire(filepath.Join(root, "real", "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	t.Chdir(link)
+	if other, err := Acquire("../state.json"); other != nil || !errors.Is(err, ErrBusy) {
+		_ = other.Close()
+		t.Fatalf("relative path bypassed the held lock: %v", err)
+	}
+}
+
 func TestStateLockReleasedOnProcessExitOrKill(t *testing.T) {
 	supportedLockPlatform(t)
 	for _, kill := range []bool{false, true} {
