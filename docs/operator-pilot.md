@@ -73,6 +73,65 @@ be unknown or forged; it is not a hash or signed release attestation. Avoid
 publishing raw Git status, build logs, environment values, or filesystem paths.
 Keep source/binary identity separately from the verification-context pin.
 
+### Trial inputs from public nodes
+
+To see the workflow run before you select trusted inputs, make all three files
+from two public mainnet nodes. This trial shows only that the commands work on
+live data. An anchor and a schedule taken from the nodes being checked say
+nothing about which chain is right, so never keep the trial state for real use.
+
+Start a new `bash` in the repository root, because `set -e` ends the shell at
+the first error. The commands need Go, `curl` and `jq`:
+
+```bash
+set -eu
+umask 077
+go build -trimpath -o zenon-spv ./cmd/zenon-spv
+go build -trimpath -o fetch-bundle ./cmd/fetch-bundle
+SPV="$PWD/zenon-spv" FETCH="$PWD/fetch-bundle"
+PRIVATE=$(mktemp -d)
+RECORDS="$PRIVATE/records" QUORUM=2 SEED_COUNT=200
+PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
+
+# Pick a recent account block and the momentum that contains it.
+rpc() {
+  curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ledger.$1\",\"params\":[$2]}"
+}
+FRONTIER=$(rpc getFrontierMomentum "" | jq -er .result.height)
+TARGET=$(rpc getMomentumsByHeight "$((FRONTIER - 1000)),850" | jq -er '[.result.list[]
+  | .height as $momentum | .content[]? | "\($momentum) \(.address):\(.height)"] | last')
+MOMENTUM=${TARGET%% *} SEGMENTS=${TARGET#* }
+
+# Take the anchor 201 momentums before it. Cover 99 momentums after it.
+"$FETCH" --peers "$PEERS" --height $((MOMENTUM + 99)) --count 300 \
+  --checkpoint "$PRIVATE/anchor.json" > /dev/null
+ANCHOR_HEIGHT=$(jq -er .height "$PRIVATE/anchor.json")
+jq '{version: 1, anchor: ., valid_through: (.height + 100000), v2_from_height: 0,
+  source: "trial: public nodes returned version 1 momentums"}' \
+  "$PRIVATE/anchor.json" > "$PRIVATE/activation.json"
+go run ./tools/derive-producer-schedule --peers "$PEERS" \
+  --from $((ANCHOR_HEIGHT + 1)) --through $((ANCHOR_HEIGHT + 300)) \
+  --out "$PRIVATE/producers.json"
+echo "inputs in $PRIVATE, target $SEGMENTS in momentum $MOMENTUM"
+```
+
+Then run the Bash blocks below in the same shell. Every `.exit` file in
+`$RECORDS` should contain `0`, and `segments.json` should report `ACCEPT`. If a
+node does not answer in time, a command fails and the shell ends, so start
+again. The schedule ends 300 momentums after the anchor, so `watch` refuses
+later headers. Delete `$PRIVATE` when you finish.
+
+To check a block of your own, set `MOMENTUM` to the height of the momentum that
+contains it and `SEGMENTS` to `z1ADDRESS:HEIGHT` instead of picking a block. It
+can be of any age above 100 momentums, about 17 minutes.
+
+The programs from a
+[release archive](https://github.com/edgepillar/zenon-spv/releases) work too. Set
+`SPV` and `FETCH` to them, and run the archive's `derive-producer-schedule`
+instead of `go run`. Stay in a checkout, because the next block records its Git
+revision.
+
 ## Initialize with pinned settings
 
 The examples below use Bash and `jq` (including Git Bash on Windows). Build

@@ -24,6 +24,11 @@ schedule mandatory. Select these inputs independently of evidence providers.
 With the profile omitted, header verification supports v1. With the schedule
 omitted, signature checks do not establish producer eligibility.
 
+To try the API on live data first, make the three files with the operator
+guide's [trial inputs](operator-pilot.md#trial-inputs-from-public-nodes). Pass
+`anchor.json` to `spv.ParseGenesisConfigJSON`, and use `activation.json` and
+`producers.json` as `ProtocolProfileJSON` and `ProducerScheduleJSON`.
+
 `Policy.W` defaults to six accepted successor headers. `Policy.RetainHeaders`
 defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
 [Native resource bounds](resource-bound-measurements.md) apply to every bundle.
@@ -58,6 +63,10 @@ defaults to W+1. Explicit capacity K must satisfy W < K ≤ 4096.
    claims are on the per-item results. Exported labels name possible
    guarantees and assumptions, and only `Proven` identifies the guarantees
    established by that result.
+   Addresses, hashes and token standards are raw byte arrays. With go-zenon's
+   `common/types` package, `types.Address(result.TargetAddress).String()` gives
+   the `z1` form, and `types.Hash` and `types.ZenonTokenStandard` convert the
+   same way.
 4. After rc2, an accepted `VerifySegment` item also carries the block's type,
    recipient, amount, token standard, consumed send hash and data hash in
    `Block`. The verifier recomputed the block hash from these values, so read

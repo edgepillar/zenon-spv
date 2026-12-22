@@ -142,6 +142,8 @@ synthetic evidence limits.
 For a complete read-only operator run, follow the [operator workflow](docs/operator-pilot.md).
 It records explicit trust settings and build identity, initializes protected
 state, runs bounded watch/restart, and verifies collected evidence locally.
+To try it on live mainnet data first, start with its
+[trial inputs](docs/operator-pilot.md#trial-inputs-from-public-nodes).
 The [block observer](docs/block-observer.md#collect-and-observe-from-one-explicit-rpc)
 can collect proof-only evidence from one explicit RPC and run the retained-only
 verifier and query consumer in the same invocation, with pinned child binaries
