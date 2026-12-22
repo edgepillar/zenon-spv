@@ -46,6 +46,47 @@ No mainnet or testnet activation height is hard-coded here. A profile must
 be established by the operator using evidence they explicitly trust. The
 synthetic transition in the conformance corpus is not a network configuration.
 
+## Continue after a network starts v2
+
+Without a profile, `watch` refuses the first v2 header and tries again after each
+interval. The saved state does not change:
+
+```text
+tick: REFUSED ReasonProtocolProfileRequired tip=5026 target=5034 header[4] height=5031: version 2 requires an explicit protocol profile
+```
+
+A profile that requires v1 at that height gives `REJECT` and
+`ReasonHeaderVersionInactive` instead. Both messages name the first v2 height that
+the peers reported. Confirm it with a source other than these peers. The node
+checks each momentum against the state before it, so the first v2 momentum comes
+right after the enforcement height of the network's Dynamic Plasma spork. A node
+that you trust lists sporks and their heights with `embedded.spork.getAll`.
+
+A saved state is bound to its profile, so continue with a new state. Its anchor
+can be the tip of the old state, which you have already verified. Set `V2` to the
+confirmed height and `PEERS` to your peers:
+
+```bash
+./zenon-spv inspect-state --state state.json --genesis-config anchor.json --json \
+  | jq '{chain_id: .verification_context.anchor.chain_id,
+         height: .retained_window.tip.height,
+         header_hash: .retained_window.tip.hash}' > anchor-v2.json
+jq --argjson v2 "$V2" '{version: 1, anchor: ., valid_through: (.height + 1000000),
+  v2_from_height: $v2, source: "say how you confirmed the height"}' \
+  anchor-v2.json > activation-v2.json
+TIP=$(jq .height anchor-v2.json)
+./fetch-bundle --genesis-config anchor-v2.json --peers "$PEERS" \
+  --height $((TIP + 10)) --count 10 --out headers-v2.json
+./zenon-spv verify-headers --genesis-config anchor-v2.json \
+  --protocol-profile activation-v2.json --state state-v2.json headers-v2.json
+```
+
+If the old state used other options, such as `--protocol-profile`, give them to
+`inspect-state` too. Then run `watch` with the three new files. The profile covers
+one million momentums, about 115 days. The new anchor is no more trustworthy than
+the state it comes from. Keep the old files for `--retained-only` queries on the
+old state.
+
 ## Source basis and height semantics
 
 The implementation and corpus pin go-zenon commit
