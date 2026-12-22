@@ -32,6 +32,17 @@ gh attestation verify <asset-file> \
   --signer-workflow edgepillar/zenon-spv/.github/workflows/release-attest.yml
 ```
 
+### Download on macOS
+
+A browser marks each file that it downloads, and `tar` copies this mark to the
+programs in an archive. The programs have no Apple signature, so macOS can
+refuse to start them when they have the mark. `gh` and `curl` do not set it:
+
+```sh
+gh release download v0.1.0-rc2 --repo edgepillar/zenon-spv \
+  --pattern '*darwin*' --pattern SHA256SUMS
+```
+
 ## What it shows
 
 A matching attestation shows that a run of this repository's `release-attest`

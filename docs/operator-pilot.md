@@ -130,7 +130,9 @@ The programs from a
 [release archive](https://github.com/edgepillar/zenon-spv/releases) work too. Set
 `SPV` and `FETCH` to them, and run the archive's `derive-producer-schedule`
 instead of `go run`. Stay in a checkout, because the next block records its Git
-revision.
+revision. On macOS, download the archive
+[with `gh` or `curl`](release-attestations.md#download-on-macos), not with a
+browser.
 
 ## Initialize with pinned settings
 
