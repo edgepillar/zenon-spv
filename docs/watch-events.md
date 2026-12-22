@@ -43,7 +43,7 @@ guarantee and trust arrays use `[]` when empty.
 | `candidate_tip` | Exact candidate `{hash, height}` after an accepted header extension, even if saving fails. Null when no extension was accepted. |
 | `target_height` | Selected and agreed query height; null when frontier selection failed or at startup. |
 | `fetched_count` | Number of headers returned by the tick's range fetch for processing, including a target-binding refusal before verification. Target-selection queries are not counted; zero does not prove that no RPC requests occurred. |
-| `reason` | Tick reason-code token; null at startup. `ReasonOK` is a verification/control-flow result, not a persistence guarantee. |
+| `reason` | Tick [reason code](verification-reports.md#reason-codes); null at startup. `ReasonOK` is a verification/control-flow result, not a persistence guarantee. |
 | `persistence` | `not_attempted`, `saved`, or `failed`, independent of the verification result. |
 | `consecutive_save_failures` | Consecutive failed save attempts. A successful save resets it; rejection/refusal does not. |
 | `error` | Fixed `{stage, category}` for RPC, target-consistency, or save failures; otherwise null. No arbitrary error text is included. |

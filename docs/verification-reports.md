@@ -107,7 +107,7 @@ Each result row contains:
 
 - `reference`: a scope and optional input indices/target described below.
 - `outcome` and `reason`: uppercase outcome and stable `Reason...` tokens,
-  preserving the verifier's tri-state semantics.
+  preserving the verifier's tri-state semantics. See [reason codes](#reason-codes).
 - `failed_at`: the underlying verifier index, or `-1` if not applicable.
 - `proven`, `not_proven`, `trust_assumptions`: explicit arrays, including `[]`
   for empty lists. A missing guarantee is not established. Never combine
@@ -130,6 +130,98 @@ input order, and index zero is explicitly present. Heights, chain IDs, and
 context values can reach the full unsigned 64-bit range. Use a lossless JSON
 integer parser; JavaScript's ordinary `JSON.parse` number representation is
 not sufficient for every valid value.
+
+## Reason codes
+
+`reason` in this report, in [`watch --json` events](watch-events.md) and in
+`Result.Reason` of the [Go API](public-go-api.md) uses the same names. `REJECT`
+means that the input contradicts a rule or your trust inputs. This can be a false
+claim or only the wrong file. `REFUSED` means that the check could not be
+completed, so it says nothing about the claim. Text output adds a message with
+the heights and values. JSON output leaves it out.
+
+### Trust inputs and state
+
+| Reason | Outcome | Meaning | What to do |
+| --- | --- | --- | --- |
+| `ReasonOK` | `ACCEPT` | The check accepted. | Read `proven` to see what it establishes. |
+| `ReasonMissingEvidence` | `REFUSED` | There is nothing to check: a missing or empty array, an index outside the bundle, a segment without blocks, or a state without headers. In `watch`, the peers did not supply the same headers in time. | Collect again. The range must contain the momentum that holds the block. |
+| `ReasonGenesisMismatch` | `REJECT` | `claimed_genesis` in the bundle is not the configured anchor. | Collect with `fetch-bundle --genesis-config` and the same anchor file. |
+| `ReasonChainIDMismatch` | `REJECT` | The bundle, a header or a block has another chain ID than the anchor. | Check the anchor file and the peers. |
+| `ReasonCheckpointMismatch` | `REJECT` | A mainnet header differs from the checkpoint that is built into the program for its height. | Do not continue with this source. |
+| `ReasonProtocolProfileRequired` | `REFUSED` | A version 2 header needs an activation profile. | See [header versions](header-versions.md#continue-after-a-network-starts-v2). |
+| `ReasonInvalidProtocolProfile` | `REFUSED` | The activation profile is not valid. The CLI stops earlier, with exit 70 at `protocol_profile`. | Correct the profile. |
+| `ReasonProtocolProfileMismatch` | `REFUSED` | The state was made with another activation profile. The CLI stops earlier, with exit 70 at `state`. | Use that profile, or start a new state. |
+| `ReasonProtocolProfileCoverage` | `REFUSED` | The height is above `valid_through` in the profile, or not above its anchor. | [Renew the profile](trust-input-lifecycle.md) after a review. |
+| `ReasonHeaderVersionInactive` | `REJECT` | The profile expects the other header version at this height. | Check `v2_from_height`. |
+| `ReasonInvalidRetentionPolicy` | `REFUSED` | The number of retained headers is out of range or does not fit the state. The CLI reports a wrong `--retain-headers` as a usage error with exit 64. | See [retention policy](retention-policy.md). |
+| `ReasonUninitializedState` | `REFUSED` | Go API only: the `VerifiedState` was not created by this package. | Use `NewVerifiedState` or `LoadTrustedState`. |
+
+### Headers
+
+Some of these also apply to the account blocks of a segment.
+
+| Reason | Outcome | Meaning | What to do |
+| --- | --- | --- | --- |
+| `ReasonBrokenLinkage` | `REJECT` | `previous_hash` is not the hash of the header or block before it. | At `failed_at` 0 the bundle usually does not start right after the state's tip, for example because it was used before. Collect the next headers. |
+| `ReasonHeightNonMonotonic` | `REJECT` | The height is not one above the previous height. | As above. |
+| `ReasonInvalidHash` | `REJECT` | The hash calculated from the fields is not the claimed hash. | Do not trust this source. |
+| `ReasonPublicKeyMissing` | `REJECT` | There is no public key. | As above. |
+| `ReasonSignatureMissing` | `REJECT` | There is no signature. | As above. |
+| `ReasonInvalidSignature` | `REJECT` | The key has a wrong length, or the signature does not verify. | As above. |
+| `ReasonInvalidResourcePrice` | `REJECT` | A version 1 header has a resource price, or a version 2 header has one below 1000. | As above. |
+| `ReasonUnsupportedHeaderVersion` | `REFUSED` | The header version is not 1 or 2. | A newer verifier is needed. |
+| `ReasonUnauthorizedProducer` | `REJECT` | The producer schedule lists another producer or another time for this height. | Check where the schedule comes from. |
+| `ReasonProducerSetUnknown` | `REFUSED` | The producer schedule does not cover this height. | Derive and review a schedule that covers it. |
+| `ReasonWindowNotMet` | `REFUSED` | The state would hold fewer than W headers. | Give the first bundle at least W headers. |
+
+### Inclusion
+
+| Reason | Outcome | Meaning | What to do |
+| --- | --- | --- | --- |
+| `ReasonHeightOutOfWindow` | `REFUSED` | The state does not hold the header of this momentum. It is older than the retained headers or above the tip. In `watch`, the peers are behind the oldest retained header. | Retain more headers with `--retain-headers`, or start a state just before the block. |
+| `ReasonInsufficientFinality` | `REFUSED` | Fewer than W headers follow the momentum. | Extend the state and query again. |
+| `ReasonMissingProof` | `REFUSED` | The bundle has no commitment for this block, or the commitment has no content list. | Collect the range that contains the momentum of the block. |
+| `ReasonInvalidContent` | `REJECT` | The content list does not match the content hash in the header. | Do not trust this source. |
+| `ReasonNotMember` | `REJECT` | The block is not in the content of this momentum. | Check the height, the address and the hash. |
+
+### Account blocks
+
+| Reason | Outcome | Meaning | What to do |
+| --- | --- | --- | --- |
+| `ReasonParentNotAccepted` | as the earlier block | An earlier block of the same segment was not accepted. | Look at the first row of the segment that is not `ACCEPT`. |
+| `ReasonAddressMismatch` | `REJECT` | The block belongs to another address than the segment. | Do not trust this source. |
+| `ReasonPublicKeyAddressMismatch` | `REJECT` | The public key does not belong to the address. | As above. |
+| `ReasonEmbeddedMustNotSign` | `REJECT` | A block of an embedded contract has a public key or a signature. | As above. |
+| `ReasonInvalidAmount` | `REJECT` | The amount is negative or needs more than 255 bits. | As above. |
+| `ReasonInvalidAccountBlockEnvelope` | `REJECT` | The chain ID or height is zero, the previous hash does not fit the height, or the block type does not fit the address. | As above. |
+| `ReasonUnsupportedAccountBlockVersion` | `REFUSED` | The verifier does not know this account-block version. | A newer verifier is needed. |
+| `ReasonUnsupportedAccountBlockType` | `REFUSED` | The block type is not 2 to 5. Genesis blocks have type 1. | These blocks cannot be checked. |
+
+### Size limits
+
+All of these are `REFUSED`. Split the query, or see the
+[resource bounds](resource-bound-measurements.md).
+
+| Reason | Over the limit |
+| --- | --- |
+| `ReasonOversizedBundle` | Bytes of the bundle file |
+| `ReasonOversizedHeaders` | Headers |
+| `ReasonOversizedEvidence` | Commitments, or entries in their content lists |
+| `ReasonOversizedSegment` | Segments, their blocks, or the text of an amount |
+| `ReasonOversizedStateProof` | State-value proofs, their nodes, or their bytes |
+
+### `watch` and state values
+
+| Reason | Outcome | Meaning | What to do |
+| --- | --- | --- | --- |
+| `ReasonRetainedHeaderMismatch` | `REFUSED` | The peers agree on a header that differs from the retained one at the same height. | Find out which history is right before you continue. |
+| `ReasonTargetHeaderMismatch` | `REFUSED` | The fetched headers do not end with the header that the peers named first. | `watch` tries again. If it repeats, check the peers. |
+| `ReasonUnsupportedStateCommitment` | `REFUSED` | Version 1 and 2 headers do not commit to account state, so no state value can be accepted. | See the [verification contract](verification-contract.md). |
+| `ReasonMalformedStateProof` | `REFUSED` | A state-value proof has no nodes, an empty node or a repeated node. | As above. |
+| `ReasonInvalidStateProof` | none | Reserved. No current check returns it. | |
+| `ReasonStateKeyMismatch` | none | Reserved. No current check returns it. | |
+| `ReasonStateValueMismatch` | none | Reserved. No current check returns it. | |
 
 ## Privacy and resource boundaries
 

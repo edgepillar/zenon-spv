@@ -81,7 +81,8 @@ check blocks of different ages. An older block otherwise returns `REFUSED` with
 
 A Go error signals a malformed bundle or an API or I/O error. `REFUSED`
 covers missing, pruned, insufficient-depth, unsupported or oversized
-evidence. `REJECT` reports invalid or contradictory evidence. A batch or
+evidence. `REJECT` reports invalid or contradictory evidence. The
+[reason codes](verification-reports.md#reason-codes) explain each `Reason`. A batch or
 segment reports the worst outcome while keeping item results in input
 order. Extending after any failure can start again from the original
 state. Retained header lookup alone makes no claim about depth or freshness.
