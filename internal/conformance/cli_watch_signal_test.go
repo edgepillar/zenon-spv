@@ -55,15 +55,15 @@ func TestCompiledWatchStopsWhileOutputIsBlocked(t *testing.T) {
 	if err := watch.Start(); err != nil {
 		t.Fatal(err)
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- watch.Wait() }()
+	exited := make(chan struct{})
+	go func() { _ = watch.Wait(); close(exited) }() // ProcessState holds the result.
 	for {
 		if _, err := os.Stat(statePath + ".lock"); err == nil {
 			break
 		}
 		select {
-		case err := <-exited:
-			t.Fatalf("watch stopped before taking the lock: %v: %s", err, diagnostics.String())
+		case <-exited:
+			t.Fatalf("watch stopped before taking the lock: %v: %s", watch.ProcessState, diagnostics.String())
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
