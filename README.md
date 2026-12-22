@@ -243,6 +243,10 @@ COMMITTING=$(curl -s -X POST -H "Content-Type: application/json" \
 A successful run prints `ACCEPT ReasonOK` with `CONTENT_INCLUSION` and
 `SIGNATURE_AUTHENTICITY` in `proven:`.
 
+To check blocks in a larger range, add `--retain-headers` to Step 3 with a number
+above `--count`, for example 256. By default the verifier keeps seven headers, and
+a block in an older momentum returns `REFUSED ReasonHeightOutOfWindow`.
+
 Verification cost depends on the selected input, retained history and host.
 Use the [native verification benchmarks](docs/native-benchmarks.md) for
 repeatable local workloads and the [selected-height observer resource
@@ -270,6 +274,9 @@ Optional flags shared across all verify-* subcommands:
   high=360. Default `low`; names are case sensitive. Empty or unknown values
   fail with exit 64 instead of selecting a lower depth. This depth is not a
   consensus finality certificate.
+- `--retain-headers <K>` — number of verified headers to keep, `W < K <= 4096`. The
+  default is `W+1`, so only the momentum exactly `W` below the last header can be
+  checked. See [retention policy](docs/retention-policy.md).
 - `--genesis-config <path>` — override the embedded mainnet anchor with a strict,
   bounded JSON file. Custom networks require this file or a complete anchor
   environment override; see [anchor configuration](docs/anchor-configuration.md).
