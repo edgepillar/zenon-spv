@@ -34,12 +34,14 @@ func validCollectionSelection(c configuration, seen map[string]bool, retention i
 		(endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Fragment != "" {
 		return false
 	}
+	// The collector reads a leading zero as octal and would then fetch another
+	// range than the one checked here. Accept only plain decimal spellings.
 	height, err := strconv.ParseInt(c.collection.height, 10, 64)
-	if err != nil || height <= 0 {
+	if err != nil || height <= 0 || strconv.FormatInt(height, 10) != c.collection.height {
 		return false
 	}
 	count, err := strconv.Atoi(c.collection.count)
-	if err != nil || count < 1 || count > retention || height <= int64(count) {
+	if err != nil || count < 1 || count > retention || height <= int64(count) || strconv.Itoa(count) != c.collection.count {
 		return false
 	}
 	if seen["momentum-heights"] {

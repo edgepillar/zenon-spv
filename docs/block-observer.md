@@ -35,7 +35,9 @@ a mismatch pass. Profile/schedule sources and saved history remain trusted;
 neither the observer nor the consumer authenticates them.
 
 The following Bash example requires those private inputs and reviewed binary
-pins. All paths are explicit; no executable is resolved from `PATH`.
+pins. All paths are explicit; no executable is resolved from `PATH`. On Linux and
+macOS a path through `link/..` selects what the operating system selects: the
+parent of the directory that the link names.
 Use `.exe` names on Windows. The programs emit UTF-8 bytes; preserve them through
 the calling process API rather than recoding JSON through a shell text pipeline.
 
@@ -199,7 +201,8 @@ selection. No bundle path is supplied:
 `verify-segment` requires only `--segments`; `verify-commitment` requires only
 `--commitments` with the collector's comma-separated account addresses. A local
 bundle and RPC collection inputs cannot be combined. Height must be positive
-and exceed count; count must be 1..K. Frontier selection, peer/quorum discovery,
+and exceed count; count must be 1..K. Write both in plain decimal without a sign
+or leading zero. Frontier selection, peer/quorum discovery,
 environment endpoint fallback, checkpoint export and automatic retry are not
 offered. The explicit endpoint can contain credentials, which stay out of the
 summary. It is limited to 4096 bytes; target arguments are limited to 32 KiB.

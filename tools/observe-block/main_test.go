@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -149,6 +150,59 @@ func TestBoundedLocalInputs(t *testing.T) {
 	}
 	if binaryMatches(path, strings.Repeat("0", 64)) {
 		t.Fatal("oversized binary accepted")
+	}
+}
+
+// The observer must select the file and directory that its children would open.
+func TestInputsFollowParentOfLinkedDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves parent paths as text")
+	}
+	dir := t.TempDir()
+	real, link := filepath.Join(dir, "real"), filepath.Join(dir, "link")
+	for _, path := range []string{filepath.Join(real, "child"), filepath.Join(real, "private"), filepath.Join(dir, "private")} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(real, "child"), link); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{filepath.Join(real, "input"): "selected", filepath.Join(dir, "input"): "other"} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.Stat(filepath.Join(real, "private"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(link)
+	for _, parent := range []string{"..", link + "/.."} {
+		path, ok := regularPath(parent + "/input")
+		if !ok || !filepath.IsAbs(path) {
+			t.Fatalf("%s/input was refused", parent)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != "selected" {
+			t.Fatalf("%s/input selected another file: %q %v", parent, got, err)
+		}
+		base, ok := privateDirectory(parent + "/private")
+		if !ok {
+			t.Fatalf("%s/private was refused", parent)
+		}
+		// Later joins shorten the path, so it must no longer depend on links.
+		if got, err := os.Stat(filepath.Join(base, ".")); err != nil || !os.SameFile(got, want) {
+			t.Fatalf("%s/private selected another directory: %v", parent, err)
+		}
+	}
+	for _, path := range []string{link, link + "/", link + "/.", "../input", "../absent"} {
+		if _, ok := privateDirectory(path); ok {
+			t.Fatalf("%s accepted as a private directory", path)
+		}
+	}
+	// The current directory is not a link, even when it was entered through one.
+	if base, ok := privateDirectory("."); !ok || filepath.Base(base) != "child" {
+		t.Fatal("current directory refused")
 	}
 }
 

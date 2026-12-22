@@ -86,6 +86,8 @@ func TestCollectionRequiresCompleteExplicitSelection(t *testing.T) {
 	for _, tc := range []struct{ option, value string }{
 		{"--height", "-1"}, {"--height", "0"}, {"--height", "16"}, {"--height", "9223372036854775808"},
 		{"--count", "0"}, {"--count", "17"}, {"--count", "PRIVATE"}, {"--count", "1.0"},
+		// The collector's flags read a leading zero as octal.
+		{"--height", "0100"}, {"--count", "010"},
 		{"--collector-sha256", strings.Repeat("B", 64)}, {"--rpc", "PRIVATE_RPC"}, {"--rpc", "ws://localhost/PRIVATE"},
 		{"--rpc", "http://localhost/PRIVATE#fragment"}, {"--rpc", "http://:80/PRIVATE"}, {"--rpc", "http://localhost/" + strings.Repeat("x", 4096)},
 		{"--segments", " "}, {"--segments", strings.Repeat("x", (32<<10)+1)},
