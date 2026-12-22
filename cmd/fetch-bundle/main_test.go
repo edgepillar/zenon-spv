@@ -338,3 +338,21 @@ func TestSegmentQueryBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestSegmentSelectionErrors(t *testing.T) {
+	const address = "z1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsggv2f"
+	for spec, want := range map[string]string{
+		address: "missing ':'", "z1invalid:1": "address", address + ":": "height", address + ":x": "height", address + ":0": "positive",
+		address + ":x-2": "start", address + ":1-x": "end", address + ":0-2": "positive", address + ":5-4": "end 4 < start 5",
+		address + ":1," + address: "missing ':'", address + ":-1": "start", address + ":1-18446744073709551616": "end",
+	} {
+		if specs, err := parseSegmentSpecs(spec); err == nil || specs != nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want an error about %q", strings.TrimPrefix(spec, address), err, want)
+		}
+	}
+	for _, empty := range []string{"", " ", ","} {
+		if specs, err := parseSegmentSpecs(empty); err != nil || len(specs) != 0 {
+			t.Errorf("%q: %d segments, %v", empty, len(specs), err)
+		}
+	}
+}
