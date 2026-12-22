@@ -87,6 +87,10 @@ one million momentums, about 115 days. The new anchor is no more trustworthy tha
 the state it comes from. Keep the old files for `--retained-only` queries on the
 old state.
 
+A Go application can do the same. Make a `GenesisTrustRoot` from the height and
+hash that `VerifiedState.Tip` returns, write a profile for that anchor, and pass
+both to `NewVerifiedState`.
+
 ## Source basis and height semantics
 
 The implementation and corpus pin go-zenon commit
