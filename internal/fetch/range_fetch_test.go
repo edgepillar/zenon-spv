@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -187,6 +188,10 @@ func TestUnusableLaterPageDiscardsRangeAndStopsFetching(t *testing.T) {
 				}
 				if count != 0 || !errors.Is(err, cause) || len(requests()) != 2 {
 					t.Fatalf("late failure returned rows, lost cause or fetched another page: n=%d err=%v pages=%v", count, err, requests())
+				}
+				// The second page asks for heights 1034 to 2057.
+				if want := "1023 of 1024 rows; the peer may not have reached height 2057"; failure == "short page" && !strings.Contains(err.Error(), want) {
+					t.Fatalf("short page error %q does not contain %q", err, want)
 				}
 			})
 		}
