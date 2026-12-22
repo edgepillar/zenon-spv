@@ -26,8 +26,8 @@ publication. The Go module resolves each tag to its commit. Both followed the
 rebuilt the rc1 assets byte for byte and packaged rc2 twice with identical
 bytes. Vulnerability reports follow the [security policy](SECURITY.md). CI
 builds macOS executables on the Intel image only. Hosted Apple Silicon runners
-did not take a trial job within GitHub's capacity limits, and the
-`darwin/amd64` executables run on Apple Silicon under Rosetta 2.
+did not take a trial job within GitHub's capacity limits, last on 22 December 2026,
+and the `darwin/amd64` executables run on Apple Silicon under Rosetta 2.
 
 There are no release files for arm64. [`go install`](../README.md#quickstart) builds
 the programs there from the published source. On 22 December 2026 all tests, and the
