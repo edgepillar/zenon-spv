@@ -45,8 +45,10 @@ func ParseGenesisConfigJSON(raw []byte) (GenesisTrustRoot, error) {
 }
 
 // Policy sets required successor depth W and retained capacity K. A zero W
-// selects six successors. Zero RetainHeaders selects W+1. Explicit K requires
-// W < K <= 4096. Native default bundle resource limits always apply.
+// selects six successors. Zero RetainHeaders selects W+1, which leaves only the
+// momentum exactly W below the tip to check. Select a larger K to check blocks
+// of different ages. Explicit K requires W < K <= 4096. Native default bundle
+// resource limits always apply.
 type Policy struct {
 	W             uint64
 	RetainHeaders int

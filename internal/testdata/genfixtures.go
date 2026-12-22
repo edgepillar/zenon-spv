@@ -5,8 +5,9 @@
 //
 //	go run ./internal/testdata/genfixtures.go
 //
-// or via `make fixtures` (if added). The generator uses an all-zero
-// Ed25519 seed so output is bit-stable across runs.
+// or via `make fixtures`. The generator uses an all-zero Ed25519 seed
+// so output is bit-stable across runs. See README.md in this directory
+// before committing its output.
 package main
 
 import (

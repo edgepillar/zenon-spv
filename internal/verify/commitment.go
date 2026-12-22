@@ -68,10 +68,14 @@ type matchedFlatContent struct {
 func verifyCommitmentWithFlatContent(state HeaderState, evidence proof.CommitmentEvidence, policy Policy, previous *matchedFlatContent) Result {
 	header, ok := state.HeaderAtHeight(evidence.Height)
 	if !ok {
+		message := fmt.Sprintf("height %d not in retained window", evidence.Height)
+		if tip, hasTip := state.Tip(); hasTip {
+			message += fmt.Sprintf(" %d..%d", state.RetainedWindow[0].Height, tip.Height)
+		}
 		return Result{
 			Outcome:  OutcomeRefused,
 			Reason:   ReasonHeightOutOfWindow,
-			Message:  fmt.Sprintf("height %d not in retained window", evidence.Height),
+			Message:  message,
 			FailedAt: -1,
 		}
 	}

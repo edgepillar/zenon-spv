@@ -42,7 +42,9 @@ func TestCollectorObservationReleasesCapturedOutput(t *testing.T) {
 		args[slices.Index(args, "--"+name)+1] = path
 	}
 	args[slices.Index(args, "--private-dir")+1] = dir
-	c, ok := parseConfiguration(append(args, "--timeout", "15s"))
+	// The child writes 32 MiB to disk in about a thousand small writes. On a host
+	// with a busy disk that can take over 15 seconds, so allow the longest limit.
+	c, ok := parseConfiguration(append(args, "--timeout", "1m"))
 	if !ok {
 		t.Fatal("cannot select collection fixture")
 	}
