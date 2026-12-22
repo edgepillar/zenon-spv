@@ -116,10 +116,11 @@ go run ./tools/derive-producer-schedule --peers "$PEERS" \
 echo "inputs in $PRIVATE, target $SEGMENTS in momentum $MOMENTUM"
 ```
 
-Then run the Bash blocks below in the same shell. Every `.exit` file in
-`$RECORDS` should contain `0`, and `segments.json` should report `ACCEPT`. The
-schedule ends 300 momentums after the anchor, so `watch` refuses later headers.
-Delete `$PRIVATE` when you finish.
+Then run the Bash blocks below in the same shell. Skip the optional `python3`
+block if you do not have Python 3. Every `.exit` file in `$RECORDS` should contain
+`0`, and `segments.json` should report `ACCEPT`. The schedule ends 300 momentums
+after the anchor, so `watch` refuses later headers. Delete `$PRIVATE` when you
+finish.
 
 If the shell ends early without a message, look in the inputs directory that it
 printed. The newest files show which command failed: `records` holds the reports
@@ -139,9 +140,9 @@ MOMENTUM=$(rpc getAccountBlocksByHeight "\"${SEGMENTS%:*}\",${SEGMENTS#*:},1" | 
 
 The programs from a
 [release archive](https://github.com/edgepillar/zenon-spv/releases) work too. Set
-`SPV` and `FETCH` to them, and run the archive's `derive-producer-schedule`
-instead of `go run`. Stay in a checkout, because the next block records its Git
-revision. On macOS, download the archive
+`SPV` and `FETCH` to them, on Windows with the `.exe` ending. Run the archive's
+`derive-producer-schedule` instead of `go run`. Stay in a checkout, because the
+next block records its Git revision. On macOS, download the archive
 [with `gh` or `curl`](release-attestations.md#download-on-macos), not with a
 browser.
 
