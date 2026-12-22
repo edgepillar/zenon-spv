@@ -86,8 +86,10 @@ For example, 4096 bundle headers plus their checkpoint require five requests
 to each selected peer. Each peer must supply a complete usable range before
 it can contribute to quorum; pages from different incomplete peers are not
 combined.
-`--timeout` must be positive and bounds the overall fetch phase; the underlying
-HTTP client's timeout still applies to each request.
+`--timeout` must be positive and bounds the overall fetch phase. One request may
+use all of it. With a `--quorum` below the number of peers, a peer that is silent for
+30 seconds is left out instead, so that the others can finish. In `v0.1.0-rc2` and
+earlier every request ended after 30 seconds, even with a longer `--timeout`.
 
 Segment queries require positive heights. Each segment is limited to 10000
 blocks, with at most 1000 segments and 100000 blocks in total, matching the

@@ -12,8 +12,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/fetch"
 	"github.com/edgepillar/zenon-spv/internal/proof"
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
@@ -353,6 +355,25 @@ func TestSegmentSelectionErrors(t *testing.T) {
 	for _, empty := range []string{"", " ", ","} {
 		if specs, err := parseSegmentSpecs(empty); err != nil || len(specs) != 0 {
 			t.Errorf("%q: %d segments, %v", empty, len(specs), err)
+		}
+	}
+}
+
+func TestRequestLimitFollowsTimeoutUnlessQuorumCanSpareAPeer(t *testing.T) {
+	usual := fetch.NewClient("http://a.invalid").HTTP.Timeout
+	for _, tc := range []struct {
+		peers, quorum int
+		want          time.Duration
+	}{{1, 1, time.Hour}, {2, 2, time.Hour}, {2, 1, usual}, {3, 2, usual}} {
+		var peers []*fetch.Client
+		for range tc.peers {
+			peers = append(peers, fetch.NewClient("http://a.invalid"))
+		}
+		setRequestLimit(time.Hour, tc.quorum, peers...)
+		for i, p := range peers {
+			if p.HTTP.Timeout != tc.want {
+				t.Errorf("quorum %d of %d: peer %d waits %s, want %s", tc.quorum, tc.peers, i+1, p.HTTP.Timeout, tc.want)
+			}
 		}
 	}
 }
