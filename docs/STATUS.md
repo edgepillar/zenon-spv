@@ -157,6 +157,8 @@ finding showed an inclusion accepted without its evidence. On `main`:
 - `fetch-bundle` reuses its peer connections for `--segments`, and RPC clients
   use the proxy environment variables. A query that finds its reused connection
   closed by the peer is sent again on a new one. It was reported as a failure.
+- `fetch-bundle --timeout` also applies to a single slow request. Every request
+  ended after 30 seconds before.
 - `derive-producer-schedule` records only the scheme and host of each peer in the
   schedule file. It recorded the full URL, as documented, with any password or
   key in it.
