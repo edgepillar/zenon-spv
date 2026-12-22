@@ -152,8 +152,8 @@ finding showed an inclusion accepted without its evidence. On `main`:
   instead of a rejection of the agreed headers.
 - A second SIGINT or SIGTERM ends a `watch` whose output reader stopped reading.
 - The exported programs are built without C. The Linux programs of rc2 need glibc
-  2.34 and do not start on Alpine, RHEL 8, Debian 11 or Ubuntu 20.04. Without C
-  they are static and ran on all of these. Every program can now be
+  2.34 and do not start on Alpine, Rocky Linux 8, Debian 11 or Ubuntu 20.04.
+  Without C they are static and ran on all of these. Every program can now be
   [rebuilt and compared](candidate-artifacts.md#rebuild-the-programs); for rc2 this
   works for the macOS and Windows programs.
 - RPC clients use HTTP/1.1 only. With a peer that offers HTTP/2, a connection that
