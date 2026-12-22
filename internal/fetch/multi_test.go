@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 )
@@ -295,6 +297,43 @@ func TestAccountBlockQuorumComparesHashKeyAndSignature(t *testing.T) {
 		blocks, err := NewMultiClient([]string{serve(base), serve(other)}).FetchAccountBlocksByHeight(context.Background(), zeroQueryAddress, 10, 1)
 		if (err == nil) != (name == "nothing") || (err != nil && (blocks != nil || !errors.Is(err, ErrPeerDisagreement))) {
 			t.Errorf("block with another %s: %v", name, err)
+		}
+	}
+}
+
+// A quorum must also tolerate a peer that never answers, not only one that fails.
+func TestSilentPeerLeavesTimeForTheQuorum(t *testing.T) {
+	var asked atomic.Int64
+	done := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		asked.Add(1)
+		<-done
+	}))
+	defer silent.Close()
+	defer close(done)
+	healthy, _ := twoServers(t, nil)
+	for _, tc := range []struct {
+		quorum   int
+		requests int64
+		limit    time.Duration
+	}{{1, 1, 200 * time.Millisecond}, {2, 3, 400 * time.Millisecond}} {
+		asked.Store(0)
+		mc := NewMultiClient([]string{healthy, silent.URL})
+		mc.Quorum = tc.quorum
+		mc.LimitRequests(400 * time.Millisecond)
+		for _, p := range mc.Peers {
+			if p.HTTP.Timeout != tc.limit {
+				t.Errorf("quorum %d: a request may take %s, want %s", tc.quorum, p.HTTP.Timeout, tc.limit)
+			}
+		}
+		for range 3 {
+			headers, err := mc.FetchByHeight(context.Background(), 99, 1)
+			if tc.quorum == 1 && (err != nil || len(headers) != 1) || tc.quorum == 2 && !errors.Is(err, ErrNotEnoughPeers) {
+				t.Errorf("quorum %d: %d headers, %v", tc.quorum, len(headers), err)
+			}
+		}
+		if got := asked.Load(); got != tc.requests {
+			t.Errorf("quorum %d: silent peer got %d requests, want %d", tc.quorum, got, tc.requests)
 		}
 	}
 }

@@ -182,3 +182,28 @@ func startChangingTargetPeer(t *testing.T, headers []chain.Header, preimages [][
 	t.Cleanup(server.Close)
 	return server.URL
 }
+
+// A silent peer may delay a tick once, not once for each request.
+func TestSilentPeerIsAskedOncePerTick(t *testing.T) {
+	loop, _, _ := persistenceLoop(t)
+	var asked atomic.Int64
+	done := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		asked.Add(1)
+		<-done
+	}))
+	defer silent.Close()
+	defer close(done)
+	loop.Multi = fetch.NewMultiClient([]string{loop.Multi.Peers[0].URL, silent.URL})
+	loop.Multi.Quorum = 1
+	loop.Multi.Peers[1].HTTP.Timeout = 200 * time.Millisecond
+	for tick := range int64(2) {
+		result, err := loop.RunOnce(context.Background())
+		if err != nil || result.Outcome != verify.OutcomeAccept || len(result.FetchedHeights) == 0 {
+			t.Fatalf("tick %d: %s with %d headers, %v", tick+1, result.Outcome, len(result.FetchedHeights), err)
+		}
+		if got := asked.Load(); got != tick+1 {
+			t.Fatalf("after tick %d the silent peer got %d requests", tick+1, got)
+		}
+	}
+}

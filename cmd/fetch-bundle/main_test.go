@@ -12,10 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
-	"github.com/edgepillar/zenon-spv/internal/fetch"
 	"github.com/edgepillar/zenon-spv/internal/proof"
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
@@ -359,21 +357,25 @@ func TestSegmentSelectionErrors(t *testing.T) {
 	}
 }
 
-func TestRequestLimitFollowsTimeoutUnlessQuorumCanSpareAPeer(t *testing.T) {
-	usual := fetch.NewClient("http://a.invalid").HTTP.Timeout
-	for _, tc := range []struct {
-		peers, quorum int
-		want          time.Duration
-	}{{1, 1, time.Hour}, {2, 2, time.Hour}, {2, 1, usual}, {3, 2, usual}} {
-		var peers []*fetch.Client
-		for range tc.peers {
-			peers = append(peers, fetch.NewClient("http://a.invalid"))
-		}
-		setRequestLimit(time.Hour, tc.quorum, peers...)
-		for i, p := range peers {
-			if p.HTTP.Timeout != tc.want {
-				t.Errorf("quorum %d of %d: peer %d waits %s, want %s", tc.quorum, tc.peers, i+1, p.HTTP.Timeout, tc.want)
-			}
+func TestExpiredTimeoutIsNamed(t *testing.T) {
+	done := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-done }))
+	defer silent.Close()
+	defer close(done)
+	broken := httptest.NewServer(http.NotFoundHandler())
+	defer broken.Close()
+	for name, tc := range map[string]struct {
+		peers []string
+		named bool
+	}{
+		"silent peer":      {[]string{"--rpc", silent.URL}, true},
+		"two silent peers": {[]string{"--peers", silent.URL + "/a," + silent.URL + "/b"}, true},
+		"broken peer":      {[]string{"--rpc", broken.URL}, false},
+		"broken peers":     {[]string{"--peers", broken.URL + "/a," + broken.URL + "/b"}, false},
+	} {
+		err := run(append(tc.peers, "--height", "100", "--count", "5", "--timeout", "150ms", "--out", filepath.Join(t.TempDir(), "bundle.json")))
+		if err == nil || strings.Contains(err.Error(), "--timeout 150ms ended this fetch") != tc.named {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

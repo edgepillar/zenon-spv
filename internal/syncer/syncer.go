@@ -305,6 +305,7 @@ func (l *Loop) tick(ctx context.Context, state verify.VerifiedState) (TickResult
 			Message: "watch requires a nonempty verified state"}, state
 	}
 	tip := tipHeader.Height
+	l.Multi.AskAllPeers()
 	targetHeader, err := l.Multi.FetchFrontierAtAgreedHeight(ctx, l.SafetyMargin)
 	if err != nil {
 		return TickResult{Tip: tip, Err: err, Outcome: verify.OutcomeRefused, Reason: verify.ReasonMissingEvidence,

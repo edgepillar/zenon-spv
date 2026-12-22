@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 )
@@ -55,6 +56,31 @@ func NewMultiClient(urls []string) *MultiClient {
 	}
 	return &MultiClient{Peers: peers, Quorum: len(urls)}
 }
+
+// AskAllPeers starts a run of several requests. If the others can reach the quorum
+// alone, a peer that lets a request run out of time is not asked again until the
+// next call, so that it delays the run only once.
+func (m *MultiClient) AskAllPeers() {
+	for _, p := range m.Peers {
+		p.leaveSilent = m.canSpareAPeer()
+		p.silent.Store(false)
+	}
+}
+
+// LimitRequests divides the time of a run that must end after total. If every
+// peer is needed, one request may use all of it. Otherwise a peer gets half, so
+// that the others can use the rest if it stays silent.
+func (m *MultiClient) LimitRequests(total time.Duration) {
+	if m.canSpareAPeer() {
+		total /= 2
+	}
+	for _, p := range m.Peers {
+		p.HTTP.Timeout = total
+	}
+	m.AskAllPeers()
+}
+
+func (m *MultiClient) canSpareAPeer() bool { return m.Quorum > 0 && m.Quorum < len(m.Peers) }
 
 // Validate checks the local peer configuration without making requests or
 // changing the caller's quorum. Configured URLs that net/http requests
