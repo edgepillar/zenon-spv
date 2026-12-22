@@ -188,11 +188,14 @@ not_proven:
   - CANONICALITY
   - STATE_TRANSITION
   - PRODUCER_AUTHORIZATION
+trust_assumptions:
+  - TRUST_CONFIGURED_ANCHOR
 CAVEAT: producer-set authorization is not enforced. ACCEPT means local consistency
 under the configured trust root and checkpoints, not full Zenon chain validity. ...
 ```
 
-(A mainnet bundle additionally lists `trust_assumptions:` with `TRUST_CHECKPOINT_ANCHOR`; the testnet-shaped fixture above is checkpoint-free by design.)
+A mainnet bundle also lists `TRUST_CHECKPOINT_ANCHOR`. The test data above uses
+another chain ID, and only mainnet has embedded checkpoints.
 
 Exit codes: **0** = ACCEPT, **1** = REJECT, **2** = REFUSED.
 
@@ -312,7 +315,7 @@ fetch; see [single-step watch](docs/watch-persistence.md#single-step-watch).
 
 ## What ACCEPT actually proves
 
-After this PR set, every ACCEPT result carries machine-readable lists:
+Every ACCEPT result carries machine-readable lists:
 
 ```
 proven:                    ← what this verifier path actually established
