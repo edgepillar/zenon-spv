@@ -369,6 +369,31 @@ func TestPublicContextFingerprintChecksSelectedSettings(t *testing.T) {
 	}
 }
 
+// An unusable trust input must never leave a state that ignores it.
+func TestPublicStateRefusesUnusableTrustInputs(t *testing.T) {
+	anchor, opts, _, _ := publicFixture(t)
+	otherAnchor := anchor
+	otherAnchor.HeaderHash[0] ^= 1
+	for _, test := range []struct {
+		name   string
+		anchor spv.GenesisTrustRoot
+		opts   spv.VerifyOptions
+	}{
+		{"zero anchor", spv.GenesisTrustRoot{}, spv.VerifyOptions{}},
+		{"K not above W", anchor, spv.VerifyOptions{Policy: spv.Policy{RetainHeaders: 6}}},
+		{"malformed profile", anchor, spv.VerifyOptions{ProtocolProfileJSON: []byte("{")}},
+		{"profile without fields", anchor, spv.VerifyOptions{ProtocolProfileJSON: []byte("{}")}},
+		{"too long profile", anchor, spv.VerifyOptions{ProtocolProfileJSON: append(bytes.Repeat([]byte(" "), 16<<10), opts.ProtocolProfileJSON...)}},
+		{"profile of another anchor", otherAnchor, opts},
+		{"malformed schedule", anchor, spv.VerifyOptions{ProducerScheduleJSON: []byte("{")}},
+		{"schedule without fields", anchor, spv.VerifyOptions{ProducerScheduleJSON: []byte("{}")}},
+	} {
+		if state, err := spv.NewVerifiedState(test.anchor, test.opts); err == nil || state != (spv.VerifiedState{}) {
+			t.Errorf("%s: %v", test.name, err)
+		}
+	}
+}
+
 func TestPublicResumeRequiresContextAndExistingState(t *testing.T) {
 	anchor, opts, headers, proofs := publicFixture(t)
 	var profile verify.ProtocolProfile

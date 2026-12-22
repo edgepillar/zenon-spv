@@ -45,6 +45,24 @@ func TestNewVerifiedStateRefusesUnusableProducerInputs(t *testing.T) {
 	}
 }
 
+func TestNewVerifiedStateRefusesUnusableProfile(t *testing.T) {
+	anchor, _, _ := buildChain(t, 0)
+	for name, edit := range map[string]func(*ProtocolProfile){
+		"valid": func(*ProtocolProfile) {}, "other chain": func(p *ProtocolProfile) { p.Anchor.ChainID++ },
+		"other height": func(p *ProtocolProfile) { p.Anchor.Height-- }, "other hash": func(p *ProtocolProfile) { p.Anchor.HeaderHash[0] ^= 1 },
+		"no source": func(p *ProtocolProfile) { p.Source = "" },
+	} {
+		p := fixtureProfile()
+		p.Anchor = anchor
+		edit(&p)
+		opts := VerifyOptions{Policy: DefaultPolicy()}
+		opts.Policy.ProtocolProfile = &p
+		if _, err := NewVerifiedState(anchor, opts); (err == nil) != (name == "valid") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // Only a schedule that an operator attests is an external trust input.
 func TestProducerSourceDecidesTheReportedTrust(t *testing.T) {
 	anchor, headers, _ := buildChain(t, 6)
@@ -175,7 +193,9 @@ func TestStateAndPolicyMustMatch(t *testing.T) {
 	policy := Policy{W: WindowLow}
 	state := NewHeaderState(anchor, policy)
 	policy.ProtocolProfile = &p
-	if r, _ := VerifyHeaders(headers, state, policy); r.Outcome != OutcomeRefused || r.Reason != ReasonProtocolProfileMismatch {
+	// A result that accepts nothing also relies on nothing.
+	if r, _ := VerifyHeaders(headers, state, policy); r.Outcome != OutcomeRefused || r.Reason != ReasonProtocolProfileMismatch ||
+		len(withProtocolTrust(r, &p).TrustAssumptions) != 0 {
 		t.Errorf("other profile: %s", r)
 	}
 	for name, edit := range map[string]func(*HeaderState){

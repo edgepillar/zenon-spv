@@ -17,6 +17,19 @@ import (
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
+// Without a header there is nothing to extend, so no peer may be asked.
+func TestTickRefusesEmptyState(t *testing.T) {
+	genesis, _, _ := chainFixtureRPC(t, 0)
+	state, err := verify.NewVerifiedState(genesis, verify.VerifyOptions{Policy: verify.Policy{W: 6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loop Loop // no peers
+	if r, _ := loop.tick(context.Background(), state); r.Outcome != verify.OutcomeRefused || r.Reason != verify.ReasonMissingEvidence || r.Err != nil {
+		t.Fatalf("empty state: %+v", r)
+	}
+}
+
 func TestSameSignedHeaderComparesEveryField(t *testing.T) {
 	a := chain.Header{Height: 7, HeaderHash: chain.Hash{1}, PublicKey: []byte{2}, Signature: []byte{3}}
 	if !sameSignedHeader(a, a) {
