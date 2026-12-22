@@ -32,7 +32,9 @@ did not take a trial job within GitHub's capacity limits, and the
 There are no release files for arm64. [`go install`](../README.md#quickstart) builds
 the programs there from the published source. On 22 December 2026 all tests, and the
 commands of the operator, consumer and observer guides with live nodes, passed on a
-hosted Linux arm64 runner at `b753d57`. This was our own run.
+hosted Linux arm64 runner at `b753d57`. This was our own run. CI now also runs the
+native qualification on Linux arm64 and exports a tested candidate there. Whether a
+release includes it is decided for each release.
 
 The preview source is [`238c339`][preview-source], the merge
 of PR #543. Its [main CI][preview-ci] passed full Linux amd64, macOS amd64

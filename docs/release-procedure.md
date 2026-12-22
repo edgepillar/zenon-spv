@@ -41,8 +41,8 @@ MODULE=$(GOPROXY=https://proxy.golang.org go mod download -json \
 diff -r "$MODULE" .
 ```
 
-[Rebuild the programs](candidate-artifacts.md#rebuild-the-programs) for all three
-platforms on a machine other than CI, and compare them with the manifests.
+[Rebuild the programs](candidate-artifacts.md#rebuild-the-programs) for every
+platform on a machine other than CI, and compare them with the candidates.
 
 ## 3. Package
 
