@@ -83,7 +83,7 @@ func main() {
 	}
 }
 
-func run(args []string) error {
+func run(args []string) (failure error) {
 	fs := flag.NewFlagSet("fetch-bundle", flag.ContinueOnError)
 	// flag syntax errors include untrusted names and values; keep them private.
 	fs.SetOutput(io.Discard)
@@ -222,6 +222,12 @@ func run(args []string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+	// A failed request cannot tell which limit ended it, so name the option here.
+	defer func() {
+		if ctx.Err() != nil && (errors.Is(failure, context.DeadlineExceeded) || errors.Is(failure, fetch.ErrNotEnoughPeers)) {
+			failure = fmt.Errorf("%w\n--timeout %s ended this fetch; a longer one gives the peers more time", failure, *timeout)
+		}
+	}()
 
 	var detailed []fetch.DetailedHeader
 	var selectedTarget *chain.Header

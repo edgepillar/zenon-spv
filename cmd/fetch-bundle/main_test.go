@@ -377,3 +377,26 @@ func TestRequestLimitFollowsTimeoutUnlessQuorumCanSpareAPeer(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiredTimeoutIsNamed(t *testing.T) {
+	done := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-done }))
+	defer silent.Close()
+	defer close(done)
+	broken := httptest.NewServer(http.NotFoundHandler())
+	defer broken.Close()
+	for name, tc := range map[string]struct {
+		peers []string
+		named bool
+	}{
+		"silent peer":      {[]string{"--rpc", silent.URL}, true},
+		"two silent peers": {[]string{"--peers", silent.URL + "/a," + silent.URL + "/b"}, true},
+		"broken peer":      {[]string{"--rpc", broken.URL}, false},
+		"broken peers":     {[]string{"--peers", broken.URL + "/a," + broken.URL + "/b"}, false},
+	} {
+		err := run(append(tc.peers, "--height", "100", "--count", "5", "--timeout", "150ms", "--out", filepath.Join(t.TempDir(), "bundle.json")))
+		if err == nil || strings.Contains(err.Error(), "--timeout 150ms ended this fetch") != tc.named {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
