@@ -69,10 +69,8 @@ func Acquire(path string) (*Lock, error) {
 	if err != nil {
 		return nil, &operationError{err}
 	}
-	parent, err = filepath.Abs(parent)
-	if err != nil {
-		return nil, &operationError{err}
-	}
+	// Keep a relative parent relative. Abs would join it to $PWD, whose lexical
+	// parent differs from ".." when the working directory was entered by a link.
 	canonical := filepath.Join(parent, name)
 	if info, err := os.Lstat(canonical); err == nil {
 		if !info.Mode().IsRegular() {

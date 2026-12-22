@@ -126,6 +126,35 @@ func TestOutputPathPreservesSymlinkParentTraversal(t *testing.T) {
 	}
 }
 
+// A relative output path belongs to the OS working directory, whose parent can
+// differ from the lexical parent of $PWD.
+func TestOutputPathFollowsParentOfLinkedWorkingDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves relative paths against the textual working directory")
+	}
+	dir := t.TempDir()
+	child := filepath.Join(dir, "real", "child")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(child, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(dir, "link"))
+	for path, parent := range map[string]string{"../bundle.json": filepath.Join(dir, "real"), "bundle.json": child, "./bundle.json": child} {
+		outputs, err := resolveOutputDestinations(path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := publishOutputs(outputs, [][]byte{[]byte(path)}, io.Discard, defaultOutputIO()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(parent, "bundle.json")); err != nil || string(got) != path {
+			t.Fatalf("%s was not written to its OS directory: %q %v", path, got, err)
+		}
+	}
+}
+
 type outputWriterFunc func([]byte) (int, error)
 
 func (f outputWriterFunc) Write(p []byte) (int, error) { return f(p) }

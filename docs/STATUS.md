@@ -128,6 +128,8 @@ review. No finding showed an inclusion accepted without its evidence. On
 - Encoding `spv.VerifiedState` as JSON fails instead of writing `{}`.
 - On Linux and macOS a state path through `symlink/..` locks the directory that
   the state file is in. Two writers could hold different locks for one file.
+  A path starting with `..` had the same problem in a working directory entered
+  through a link, and `fetch-bundle` could write its output to the wrong parent.
 - A peer that adds a resource price to a v1 momentum causes a peer disagreement
   instead of a rejection of the agreed headers.
 - A second SIGINT or SIGTERM ends a `watch` whose output reader stopped reading.
