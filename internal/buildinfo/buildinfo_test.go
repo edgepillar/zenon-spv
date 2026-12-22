@@ -68,6 +68,28 @@ func TestSourceMetadataPrivacyAndUnknowns(t *testing.T) {
 	}
 }
 
+func TestModuleVersionNamesOnlyPublishedVersions(t *testing.T) {
+	main := func(path, version string) *debug.BuildInfo {
+		return &debug.BuildInfo{Main: debug.Module{Path: path, Version: version}}
+	}
+	for _, version := range []string{"v0.1.0", "v0.1.0-rc2", "v0.1.0-rc2.0.20261222183509-8211280a9c38"} {
+		if got := moduleVersion(main(modulePath, version)); got != version {
+			t.Errorf("published version %s reported as %q", version, got)
+		}
+	}
+	replaced := main(modulePath, "v0.1.0")
+	replaced.Main.Replace = &debug.Module{Path: "/PRIVATE/checkout"}
+	for name, info := range map[string]*debug.BuildInfo{
+		"nothing": nil, "no module": {}, "replacement": replaced, "other module": main("PRIVATE.example/fork", "v0.1.0"),
+		"checkout": main(modulePath, "(devel)"), "changed checkout": main(modulePath, "v0.1.0-rc2+dirty"),
+		"text": main(modulePath, "v0.1.0 PRIVATE"), "long": main(modulePath, "v0.1.0-"+strings.Repeat("a", 65)),
+	} {
+		if got := moduleVersion(info); got != "" {
+			t.Errorf("%s reported as %q", name, got)
+		}
+	}
+}
+
 func TestCustomToolchainDetailsAreOmitted(t *testing.T) {
 	for _, version := range []string{"go1.25", "go1.25.14", "go1.26rc2", "go1.27beta1"} {
 		if safeGoVersion(version) != version {

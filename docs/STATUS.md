@@ -29,6 +29,11 @@ builds macOS executables on the Intel image only. Hosted Apple Silicon runners
 did not take a trial job within GitHub's capacity limits, and the
 `darwin/amd64` executables run on Apple Silicon under Rosetta 2.
 
+There are no release files for arm64. [`go install`](../README.md#quickstart) builds
+the programs there from the published source. On 22 December 2026 all tests, and the
+commands of the operator, consumer and observer guides with live nodes, passed on a
+hosted Linux arm64 runner at `b753d57`. This was our own run.
+
 The preview source is [`238c339`][preview-source], the merge
 of PR #543. Its [main CI][preview-ci] passed full Linux amd64, macOS amd64
 and Windows amd64 qualification. All 40 run archives matched their GitHub

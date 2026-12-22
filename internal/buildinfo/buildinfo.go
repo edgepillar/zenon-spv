@@ -76,6 +76,19 @@ func sourceInfo(info *debug.BuildInfo) *Source {
 	return &Source{VCS: "git", Revision: values["vcs.revision"], Modified: modified == "true"}
 }
 
+const modulePath = "github.com/edgepillar/zenon-spv"
+
+var publishedVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]{1,64})?$`)
+
+// moduleVersion names the version that "go install" fetched. Such a build has
+// no Git metadata. Any other path or version can be private and is left out.
+func moduleVersion(info *debug.BuildInfo) string {
+	if info == nil || info.Main.Path != modulePath || info.Main.Replace != nil || !publishedVersion.MatchString(info.Main.Version) {
+		return ""
+	}
+	return info.Main.Version
+}
+
 func validRevision(revision string) bool {
 	if len(revision) != 40 && len(revision) != 64 {
 		return false
@@ -118,7 +131,10 @@ func Run(command string, args []string, stdout, stderr io.Writer) int {
 	} else {
 		var text bytes.Buffer
 		fmt.Fprintln(&text, report.Command)
-		if report.Source == nil {
+		info, _ := debug.ReadBuildInfo()
+		if version := moduleVersion(info); report.Source == nil && version != "" {
+			fmt.Fprintf(&text, "source: module %s\n", version)
+		} else if report.Source == nil {
 			fmt.Fprintln(&text, "source: unavailable")
 		} else {
 			status := "unmodified"
