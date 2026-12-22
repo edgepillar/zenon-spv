@@ -96,8 +96,8 @@ were rebuilt byte for byte this way. The tool does not sign anything, and
 ## Rebuild the programs
 
 You can rebuild the released programs and compare every byte. A match shows that
-they come from the source, without trusting the machine that built them. Any host
-works, because Go compiles for other systems too.
+they come from the source. You then trust the Go release, but not the machine that
+built the programs. Any host works, because Go compiles for other systems too.
 
 Go writes the version from the latest tag into each program, and CI builds before
 the release has its tag. So clone without tags:
@@ -114,13 +114,14 @@ GOTOOLCHAIN=go1.27.5 GOWORK=off GOFLAGS= CGO_ENABLED=1 \
 cd "../rebuilt-$TARGET"
 ```
 
-Then compare them with the `manifest.json` in the release archive, which also names
-the Go release and the revision. Each program must be `OK`. On Linux and in Git Bash
-use `sha256sum -c`:
+Then compare them with the programs in the unpacked release archive. Its
+`manifest.json` names the Go release and the revision. This must print `same` for
+all seven programs:
 
 ```bash
-jq -r '.binaries[] | "\(.sha256)  \(.filename)"' "$ARCHIVE_DIRECTORY/manifest.json" |
-  shasum -a 256 -c
+for program in *; do
+  cmp "$program" "$ARCHIVE_DIRECTORY/$program" && echo "$program: same"
+done
 ```
 
 These values are for `v0.1.0-rc2`. On 22 December 2026 all 14 macOS and Windows
