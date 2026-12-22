@@ -27,10 +27,19 @@ module consumer, so that is a separate decision for a release.
 Before the run's artifacts expire after 14 days, download each
 `tested-candidate-*` ZIP. Check each one against the SHA-256 that GitHub records
 for the artifact. Compute the input fingerprint from a clean checkout of the
-selected commit and check every candidate with
+selected commit with the [documented program](offline-pilot.md#report-schema-2-and-historical-compatibility),
+not from the candidates' own claims. Check every candidate with
 [`tools/check-candidate-archive.py`](candidate-artifacts.md#select-and-check-a-ci-archive),
-run from that checkout. Resolve the commit through `proxy.golang.org` and
-compare the module ZIP with the Git tree.
+run from that checkout.
+
+Resolve the commit through the Go proxy and compare the module with the checkout.
+Only `.git` and the nested modules below `tools` may be missing from it:
+
+```bash
+MODULE=$(GOPROXY=https://proxy.golang.org go mod download -json \
+  github.com/edgepillar/zenon-spv@"$SOURCE_REVISION" | jq -er .Dir)
+diff -r "$MODULE" .
+```
 
 ## 3. Package
 
@@ -63,5 +72,9 @@ permanent public transparency-log entries.
 
 ## 7. Record
 
-Update `STATUS.md` and the README with the release, and announce it where
-reviewers follow the work.
+Update `STATUS.md` and the README with the release. `git grep -n vX.Y.Z-rcN` with
+the previous tag lists the other pages that name the current release: the
+`SECURITY.md` table, `independent-host-evidence.md` with its commands and expected
+results, `public-go-api.md`, `native-roadmap.md`, `release-attestations.md` and
+`docs/README.md`. Sentences about a fix "after" the previous release now belong to
+the new one. Announce the release where reviewers follow the work.
