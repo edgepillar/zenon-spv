@@ -64,6 +64,8 @@ For commitments, use `command: "verify-commitment"`, `scope: "commitment"`,
 the zero-based commitment `index`, and `momentum_height`; omit `block_index`.
 For segments, include the zero-based segment `index` and `block_index`; omit
 `momentum_height`. Account identity always includes address, height and hash.
+The address is the raw form of the `z1` address. [This block](#try-it-on-the-trial-report)
+converts one with `jq`.
 Index zero is required explicitly. Heights and other unsigned integers are
 decoded as `uint64`, including values above JavaScript's exact number range.
 
@@ -138,6 +140,46 @@ operation failed. Check the consumer's actual exit status too: an output error
 can leave a partial summary. The summary omits references, chain identities,
 fingerprints, file paths, raw errors and private report caveats. The input
 files still contain sensitive query and trust information and remain private.
+
+### Try it on the trial report
+
+After the operator guide's [trial](operator-pilot.md#trial-inputs-from-public-nodes),
+this block checks its `segments.json` in the same shell. It takes the tip from
+`state.json` and the block hash from a node. That node also supplied the evidence,
+so a match shows only that the programs work together:
+
+```bash
+ADDRESS=${SEGMENTS%:*} HEIGHT=${SEGMENTS#*:}
+# The 32 characters after "z1" are the raw address in base 32. Convert them to hex.
+RAW=$(jq -rn --arg z1 "$ADDRESS" '
+  [$z1[2:34] | split("")[] as $c | "qpzry9x8gf2tvdw0s3jn54khce6mua7l" | index($c)]
+  | [range(0; 32; 8) as $i | reduce .[$i:$i + 8][] as $v (0; . * 32 + $v)
+     | . as $n | range(9; -1; -1) as $d | ($n / pow(16; $d) | floor) % 16]
+  | map("0123456789abcdef"[.:. + 1]) | add')
+HASH=$(rpc getAccountBlocksByHeight "\"$ADDRESS\",$HEIGHT,1" | jq -er '.result.list[0].hash')
+jq --arg pin "$PIN" --arg raw "$RAW" --argjson height "$HEIGHT" --arg hash "$HASH" '{
+  schema_version: 1, command: "verify-segment", context_fingerprint: $pin,
+  verification_tip: (.retained_window.tip | {hash, height}),
+  targets: [{scope: "segment", index: 0, block_index: 0,
+    account_header: {address: $raw, height: $height, hash: $hash}}],
+  required_guarantees: ["CONTENT_INCLUSION"],
+  allowed_trust_assumptions: ["TRUST_CONFIGURED_ANCHOR", "TRUST_PERSISTED_STATE",
+    "TRUST_EXTERNAL_PROTOCOL_PROFILE", "TRUST_EXTERNAL_PRODUCER_SCHEDULE",
+    "TRUST_RETAINED_WINDOW_DEPTH"]
+}' "$RECORDS/state.json" > "$PRIVATE/expectations.json"
+
+CONSUME="$PRIVATE_RUN/consume-query-report$EXE"
+go build -trimpath -o "$CONSUME" ./tools/consume-query-report
+"$CONSUME" --report "$RECORDS/segments.json" --expectations "$PRIVATE/expectations.json" \
+  --verifier-exit-code "$(cat "$RECORDS/segments.json.exit")"
+```
+
+It prints the `matched` line shown above. If you change the hash, a height or the tip
+in `expectations.json`, it prints `not_matched` and exits 2. The conversion does not
+check the address checksum. `fetch-bundle` checked it when it collected the block.
+
+The [block observer](block-observer.md#try-it-with-the-trial-inputs) can use the same
+expectations.
 
 ## Parsing and evidence limits
 

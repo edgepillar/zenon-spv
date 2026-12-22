@@ -62,6 +62,24 @@ depth W and be at most 4096. Missing profiles/schedules cannot silently select
 legacy fallback behavior. A changed retention policy still requires the saved
 context pin and full state compatibility checks.
 
+### Try it with the trial inputs
+
+After the consumer page's [trial](query-report-consumer.md#try-it-on-the-trial-report),
+set the remaining variables in the same shell:
+
+```bash
+OBSERVE="$PRIVATE_RUN/observe-block$EXE"
+go build -trimpath -o "$OBSERVE" ./tools/observe-block
+sha256() { { sha256sum "$1" 2> /dev/null || shasum -a 256 "$1"; } | cut -d ' ' -f 1; }
+SPV_SHA256=$(sha256 "$SPV") CONSUME_SHA256=$(sha256 "$CONSUME")
+FETCH_SHA256=$(sha256 "$FETCH") RPC=${PEERS%%,*}
+```
+
+Then run the example above, or the one that
+[collects from one RPC](#collect-and-observe-from-one-explicit-rpc), as it is. Each
+writes `"status":"matched"` to `observation.json`. Hashing your own build here
+replaces the review of the programs only for this trial.
+
 ## Process and file boundary
 
 In local file mode, the observer checks both supplied executable hashes before

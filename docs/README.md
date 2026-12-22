@@ -4,6 +4,20 @@ This folder mixes current operator guidance with historical review
 artifacts. Start with the current docs below; use the review files as
 audit history.
 
+## Start here
+
+- **Try it on live data:** the operator guide's
+  [trial](operator-pilot.md#trial-inputs-from-public-nodes), and then the
+  [query consumer](query-report-consumer.md#try-it-on-the-trial-report).
+- **Use it in a program:** the [Go API](public-go-api.md), or the
+  [CLI workflow](operator-pilot.md).
+- **Understand a result:** [what `ACCEPT` proves](trust-model.md), and the fields
+  and reason codes in [JSON reports](verification-reports.md).
+- **Check the release:** the [host recipe](independent-host-evidence.md) and the
+  [attestations](release-attestations.md).
+- **Report a problem:** [`SECURITY.md`](SECURITY.md) for a vulnerability, and an
+  issue for everything else.
+
 ## Current guidance
 
 - [`SECURITY.md`](SECURITY.md) — supported versions and how to report a

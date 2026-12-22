@@ -86,9 +86,10 @@ the first error. The commands need Go, `curl` and `jq`:
 ```bash
 set -eu
 umask 077
-go build -trimpath -o zenon-spv ./cmd/zenon-spv
-go build -trimpath -o fetch-bundle ./cmd/fetch-bundle
-SPV="$PWD/zenon-spv" FETCH="$PWD/fetch-bundle"
+EXE=$(go env GOEXE) # ".exe" on Windows, otherwise empty
+go build -trimpath -o "zenon-spv$EXE" ./cmd/zenon-spv
+go build -trimpath -o "fetch-bundle$EXE" ./cmd/fetch-bundle
+SPV="$PWD/zenon-spv$EXE" FETCH="$PWD/fetch-bundle$EXE"
 PRIVATE=$(mktemp -d)
 RECORDS="$PRIVATE/records" QUORUM=2 SEED_COUNT=200
 PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
@@ -119,8 +120,9 @@ echo "inputs in $PRIVATE, target $SEGMENTS in momentum $MOMENTUM"
 Then run the Bash blocks below in the same shell. Skip the optional `python3`
 block if you do not have Python 3. Every `.exit` file in `$RECORDS` should contain
 `0`, and `segments.json` should report `ACCEPT`. The schedule ends 300 momentums
-after the anchor, so `watch` refuses later headers. Delete `$PRIVATE` when you
-finish.
+after the anchor, so `watch` refuses later headers. The same shell can then try the
+[query consumer](query-report-consumer.md#try-it-on-the-trial-report) on this
+report. Delete `$PRIVATE` when you finish.
 
 If the shell ends early without a message, look in the inputs directory that it
 printed. The newest files show which command failed: `records` holds the reports
