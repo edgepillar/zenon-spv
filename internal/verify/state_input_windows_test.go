@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -21,8 +22,13 @@ func TestSaveHeaderState_BlockedReplacementKeepsPriorState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = reader.Close() }()
-	if err := SaveHeaderState(path, signedRetainedState(t, 5, 6)); err == nil {
+	err = SaveHeaderState(path, signedRetainedState(t, 5, 6))
+	if err == nil {
 		t.Fatal("save reported success under a reader that withholds delete sharing")
+	}
+	// Both attempts failed, and the second one can name another cause.
+	if !strings.Contains(err.Error(), "(second attempt: ") {
+		t.Fatalf("save hides why the second attempt failed: %v", err)
 	}
 	if loaded, err := LoadHeaderState(path); err != nil || !reflect.DeepEqual(loaded, older) {
 		t.Fatalf("blocked save changed the previous state: %v", err)

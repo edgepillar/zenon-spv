@@ -17,6 +17,35 @@ import (
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
+// Without a header there is nothing to extend, so no peer may be asked.
+func TestTickRefusesEmptyState(t *testing.T) {
+	genesis, _, _ := chainFixtureRPC(t, 0)
+	state, err := verify.NewVerifiedState(genesis, verify.VerifyOptions{Policy: verify.Policy{W: 6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loop Loop // no peers
+	if r, _ := loop.tick(context.Background(), state); r.Outcome != verify.OutcomeRefused || r.Reason != verify.ReasonMissingEvidence || r.Err != nil {
+		t.Fatalf("empty state: %+v", r)
+	}
+}
+
+func TestSameSignedHeaderComparesEveryField(t *testing.T) {
+	a := chain.Header{Height: 7, HeaderHash: chain.Hash{1}, PublicKey: []byte{2}, Signature: []byte{3}}
+	if !sameSignedHeader(a, a) {
+		t.Fatal("a header differs from itself")
+	}
+	for name, edit := range map[string]func(*chain.Header){
+		"height": func(h *chain.Header) { h.Height++ }, "hash": func(h *chain.Header) { h.HeaderHash[0]++ },
+		"key": func(h *chain.Header) { h.PublicKey = []byte{9} }, "signature": func(h *chain.Header) { h.Signature = []byte{9} },
+	} {
+		b := a
+		if edit(&b); sameSignedHeader(a, b) {
+			t.Errorf("another %s was not noticed", name)
+		}
+	}
+}
+
 func TestWatchBindsCompletedBatchToSelectedTarget(t *testing.T) {
 	for _, mode := range []string{"same target", "changed hash", "changed signer", "changed signature", "single header changed", "partial batch", "matching invalid signature"} {
 		t.Run(mode, func(t *testing.T) {

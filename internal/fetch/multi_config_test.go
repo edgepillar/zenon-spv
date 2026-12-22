@@ -81,6 +81,8 @@ func TestEquivalentPeerURLSpellingsCannotSupplyQuorum(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"https://node.example", "http://node.example"},
 		{"https://node.example", "https://node.example:8443"},
+		{"http://node.example", "http://node.example:443"},
+		{"https://node.example", "https://node.example:80"},
 		{"https://node.example/a", "https://node.example/b"},
 		{"https://node.example/rpc", "https://node.example/rpc/"},
 		{"https://node.example/?a=1", "https://node.example/?a=2"},

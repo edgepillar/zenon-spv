@@ -23,6 +23,20 @@ func signedRetainedState(t *testing.T, n int, window uint64) HeaderState {
 	return state
 }
 
+// resign recomputes hash, link and signature from header i on, so that only the
+// edited rule can fail. The link of header i itself stays as edited.
+func resign(s *HeaderState, i int) {
+	key := ed25519.NewKeyFromSeed(fixtureSeed)
+	for first := i; i < len(s.RetainedWindow); i++ {
+		h := &s.RetainedWindow[i]
+		if i > first {
+			h.PreviousHash = s.RetainedWindow[i-1].HeaderHash
+		}
+		h.HeaderHash = h.ComputeHash()
+		h.Signature = ed25519.Sign(key, h.HeaderHash[:])
+	}
+}
+
 func writeUncheckedState(t *testing.T, path string, state HeaderState) []byte {
 	t.Helper()
 	raw, err := json.Marshal(persistedState{Version: stateFileVersion, Genesis: state.Genesis,
@@ -44,6 +58,20 @@ func TestLoadOrInit_ValidatesRetainedStateBeforeTruncation(t *testing.T) {
 		{"first-hash", func(s *HeaderState) { s.RetainedWindow[0].HeaderHash[0] ^= 1 }},
 		{"middle-signature", func(s *HeaderState) { s.RetainedWindow[2].Signature[0] ^= 1 }},
 		{"tip-data", func(s *HeaderState) { s.RetainedWindow[5].DataHash[0] ^= 1 }},
+		{"tip-hash", func(s *HeaderState) { s.RetainedWindow[5].HeaderHash[0] ^= 1 }},
+		{"signed-other-network", func(s *HeaderState) {
+			for i := range s.RetainedWindow {
+				s.RetainedWindow[i].ChainIdentifier++
+			}
+			resign(s, 0)
+		}},
+		{"signed-broken-link", func(s *HeaderState) { s.RetainedWindow[3].PreviousHash[0] ^= 1; resign(s, 3) }},
+		{"signed-height-gap", func(s *HeaderState) {
+			for i := range s.RetainedWindow[2:] {
+				s.RetainedWindow[2+i].Height++
+			}
+			resign(s, 2)
+		}},
 		{"missing-key", func(s *HeaderState) { s.RetainedWindow[1].PublicKey = nil }},
 		{"wrong-network", func(s *HeaderState) { s.RetainedWindow[0].ChainIdentifier++ }},
 		{"broken-link", func(s *HeaderState) { s.RetainedWindow[3].PreviousHash[0] ^= 1 }},
@@ -162,5 +190,34 @@ func TestLoadHeaderState_RechecksEmbeddedCheckpoint(t *testing.T) {
 	writeUncheckedState(t, path, state)
 	if _, err := LoadHeaderState(path); !errors.Is(err, ErrInvalidRetainedState) || !strings.Contains(err.Error(), "checkpoint mismatch") {
 		t.Fatalf("self-consistent wrong checkpoint accepted: %v", err)
+	}
+}
+
+func TestValidateRetainedStateSettings(t *testing.T) {
+	valid := signedRetainedState(t, 9, 2) // the headers next to the anchor are evicted
+	if err := valid.validateRetainedState(); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*HeaderState){
+		"zero anchor hash":        func(s *HeaderState) { s.Genesis.HeaderHash = chain.Hash{} },
+		"capacity above the cap":  func(s *HeaderState) { s.Capacity = MaxPersistedHeaders + 1 },
+		"negative retention":      func(s *HeaderState) { s.RetainHeaders = -1 },
+		"retention above the cap": func(s *HeaderState) { s.RetainHeaders, s.Capacity = MaxRetainHeaders+1, MaxRetainHeaders+1 },
+		"retention not capacity":  func(s *HeaderState) { s.RetainHeaders = s.Capacity + 1 },
+	} {
+		state := valid
+		edit(&state)
+		if err := state.validateRetainedState(); !errors.Is(err, ErrInvalidRetainedState) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, edit := range map[string]func(*HeaderState){
+		"no window at zero capacity": func(s *HeaderState) { s.RetainedWindow, s.Capacity = nil, 0 },
+	} {
+		state := valid
+		edit(&state)
+		if err := state.validateRetainedState(); !errors.Is(err, ErrInvalidRetainedState) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

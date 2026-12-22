@@ -65,3 +65,38 @@ func TestDecodeZenonAddress_Errors(t *testing.T) {
 		})
 	}
 }
+
+// encodeBech32 returns text with a valid checksum, so only its payload can be wrong.
+func encodeBech32(hrp string, values []byte) string {
+	sum := bech32Polymod(bech32HrpExpand(hrp), values, make([]byte, 6)) ^ 1
+	text := []byte(hrp + "1")
+	for _, v := range values {
+		text = append(text, bech32Charset[v])
+	}
+	for shift := 25; shift >= 0; shift -= 5 {
+		text = append(text, bech32Charset[sum>>shift&31])
+	}
+	return string(text)
+}
+
+func TestBech32PayloadLength(t *testing.T) {
+	address := func(s string) error { _, err := DecodeZenonAddress(s); return err }
+	token := func(s string) error { _, err := decodeZTS(s); return err }
+	for _, tc := range []struct {
+		hrp    string
+		decode func(string) error
+		length int
+	}{{"z", address, 32}, {"zts", token, 16}} {
+		for _, n := range []int{0, 8, 16, 24, 31, 32, 33, 40} {
+			if err := tc.decode(encodeBech32(tc.hrp, make([]byte, n))); (err == nil) != (n == tc.length) {
+				t.Errorf("%s with %d characters: %v", tc.hrp, n, err)
+			}
+		}
+	}
+	// A peer can send any character. It must not reach the lookup table.
+	for _, s := range []string{"z1\u00e9qqqqqqqq", "z1qqqqqqq\xff", "z1qqqqqqqb"} {
+		if address(s) == nil {
+			t.Errorf("%q accepted", s)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package verify
 
 import (
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -204,5 +205,36 @@ func TestCheckpointMatchPasses(t *testing.T) {
 	res, _ := VerifyHeaders(headers, state, policy)
 	if res.Outcome != OutcomeAccept {
 		t.Fatalf("expected ACCEPT (checkpoint matched), got %s", res)
+	}
+}
+
+// The signed mainnet momentum at the newest embedded checkpoint, as two public
+// nodes returned it. The embedded hash must be the one that its fields give.
+const mainnetCheckpointHeader = `{"version": 1, "chainIdentifier": 1, "hash": "00d55c7d5a49ea85fb8d0949f064b909a806afbefbb5fd93811815afa34fa528",
+	"previousHash": "38992f6e974d522cc3fc1c1af67c2790d6e06dfd51b32f765ece0ecaeeccdf01",
+	"height": 13000000, "timestamp": 1776024330,
+	"dataHash": "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
+	"contentHash": "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
+	"changesHash": "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
+	"publicKey": "kFIgzLCIMS5j5ZmRnTuOzzyFAZpfvXD+iXbfIyqUPAA=",
+	"signature": "29LUazRBBapyeDtUvMlaZ1PWUvX7AJP1JEpq00GeJ1wMGMfM6O5mz5EY77zVCaOgAtxPqL6ChJSL4cUBSSXCCw=="}`
+
+func TestMainnetHeaderMatchesNewestCheckpoint(t *testing.T) {
+	var h chain.Header
+	if err := json.Unmarshal([]byte(mainnetCheckpointHeader), &h); err != nil {
+		t.Fatal(err)
+	}
+	checkpoints := MainnetCheckpoints()
+	if cp := checkpoints[len(checkpoints)-1]; cp.Height != h.Height || cp.HeaderHash != h.ComputeHash() {
+		t.Fatalf("newest checkpoint %s is not the header at %d", cp, h.Height)
+	}
+	anchor := GenesisTrustRoot{ChainID: MainnetChainID, Height: h.Height - 1, HeaderHash: h.PreviousHash}
+	policy := Policy{W: 1}
+	r, state := VerifyHeaders([]chain.Header{h}, NewHeaderState(anchor, policy), policy)
+	if r.Outcome != OutcomeAccept {
+		t.Fatalf("real header: %s", r)
+	}
+	if err := state.validateRetainedState(); err != nil {
+		t.Fatalf("saved state with the real header: %v", err)
 	}
 }
