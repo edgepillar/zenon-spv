@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
@@ -41,9 +40,12 @@ var ErrInvalidPeerConfiguration = errors.New("invalid multi-peer configuration")
 //
 // The fan-out is concurrent. Every peer is awaited, bounded by ctx and each
 // client's HTTP timeout, before reconciling; no failure cancels the others.
+// AskAllPeers and LimitRequests shorten the wait for peers beyond the quorum.
 type MultiClient struct {
 	Peers  []*Client
 	Quorum int // K; 0 means unanimous, otherwise must be 1..len(Peers).
+
+	patience time.Duration // see AskAllPeers; zero waits for every peer
 }
 
 // NewMultiClient builds a MultiClient with the given URLs. The default
@@ -57,30 +59,74 @@ func NewMultiClient(urls []string) *MultiClient {
 	return &MultiClient{Peers: peers, Quorum: len(urls)}
 }
 
-// AskAllPeers starts a run of several requests. If the others can reach the quorum
-// alone, a peer that lets a request run out of time is not asked again until the
-// next call, so that it delays the run only once.
+// AskAllPeers starts a run of several requests that should not wait long for a
+// peer it can do without. When the others have reached the quorum, a request to
+// all peers waits for the rest only until 30 seconds have passed since it began.
+// A peer that is still silent then is not asked again until the next call.
 func (m *MultiClient) AskAllPeers() {
+	m.patience = usualRequestLimit
 	for _, p := range m.Peers {
-		p.leaveSilent = m.canSpareAPeer()
 		p.silent.Store(false)
 	}
 }
 
-// LimitRequests divides the time of a run that must end after total. If every
-// peer is needed, one request may use all of it. Otherwise a peer gets half, so
-// that the others can use the rest if it stays silent.
+// LimitRequests starts such a run for work that must end after total. One request
+// may use all of it. A peer that the quorum can do without may use half of it, so
+// that the others have time for the rest of the work.
 func (m *MultiClient) LimitRequests(total time.Duration) {
-	if m.canSpareAPeer() {
-		total /= 2
-	}
+	m.AskAllPeers()
+	m.patience = min(total/2, usualRequestLimit)
 	for _, p := range m.Peers {
 		p.HTTP.Timeout = total
 	}
-	m.AskAllPeers()
 }
 
-func (m *MultiClient) canSpareAPeer() bool { return m.Quorum > 0 && m.Quorum < len(m.Peers) }
+// askPeers calls ask for every peer at the same time and returns when all calls
+// have ended. It waits for all answers, because a late one can still disagree. See
+// AskAllPeers for the only exception.
+func (m *MultiClient) askPeers(ctx context.Context, q int, ask func(ctx context.Context, i int, p *Client) error) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	type answer struct {
+		peer int
+		err  error
+	}
+	answers := make(chan answer, len(m.Peers))
+	for i, p := range m.Peers {
+		go func() { answers <- answer{i, ask(ctx, i, p)} }()
+	}
+	canSpare := m.patience > 0 && q < len(m.Peers)
+	var impatient <-chan time.Time
+	if canSpare {
+		timer := time.NewTimer(m.patience)
+		defer timer.Stop()
+		impatient = timer.C
+	}
+	usable, waitedEnough := 0, false
+	ended := make([]bool, len(m.Peers))
+	for left := len(m.Peers); left > 0; {
+		select {
+		case a := <-answers:
+			left--
+			ended[a.peer] = true
+			if a.err == nil {
+				usable++
+			} else if canSpare && errors.Is(a.err, context.DeadlineExceeded) {
+				m.Peers[a.peer].silent.Store(true)
+			}
+		case <-impatient:
+			waitedEnough = true
+		}
+		if waitedEnough && usable >= q {
+			for i, p := range m.Peers {
+				if !ended[i] {
+					p.silent.Store(true)
+				}
+			}
+			stop()
+		}
+	}
+}
 
 // Validate checks the local peer configuration without making requests or
 // changing the caller's quorum. Configured URLs that net/http requests
@@ -188,16 +234,11 @@ func (m *MultiClient) FetchByHeightDetailed(ctx context.Context, start, count ui
 	}
 
 	results := make([]peerDetailedResult, len(m.Peers))
-	var wg sync.WaitGroup
-	for i, p := range m.Peers {
-		wg.Add(1)
-		go func(i int, p *Client) {
-			defer wg.Done()
-			d, err := p.FetchByHeightDetailed(ctx, start, count)
-			results[i] = peerDetailedResult{label: PeerLabel(i), detailed: d, err: err}
-		}(i, p)
-	}
-	wg.Wait()
+	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
+		d, err := p.FetchByHeightDetailed(ctx, start, count)
+		results[i] = peerDetailedResult{label: PeerLabel(i), detailed: d, err: err}
+		return err
+	})
 
 	return reconcileDetailed(results, q)
 }
@@ -216,16 +257,11 @@ func (m *MultiClient) FetchByHeight(ctx context.Context, start, count uint64) ([
 	}
 
 	results := make([]peerResult, len(m.Peers))
-	var wg sync.WaitGroup
-	for i, p := range m.Peers {
-		wg.Add(1)
-		go func(i int, p *Client) {
-			defer wg.Done()
-			h, err := p.FetchByHeight(ctx, start, count)
-			results[i] = peerResult{label: PeerLabel(i), headers: h, err: err}
-		}(i, p)
-	}
-	wg.Wait()
+	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
+		h, err := p.FetchByHeight(ctx, start, count)
+		results[i] = peerResult{label: PeerLabel(i), headers: h, err: err}
+		return err
+	})
 
 	return reconcileByHeight(results, q)
 }
@@ -247,20 +283,11 @@ func (m *MultiClient) FetchFrontierAtAgreedHeight(ctx context.Context, safetyMar
 	}
 	heights := make([]uint64, len(m.Peers))
 	errs := make([]error, len(m.Peers))
-	var wg sync.WaitGroup
-	for i, p := range m.Peers {
-		wg.Add(1)
-		go func(i int, p *Client) {
-			defer wg.Done()
-			h, err := p.FetchFrontier(ctx)
-			if err != nil {
-				errs[i] = err
-				return
-			}
-			heights[i] = h.Height
-		}(i, p)
-	}
-	wg.Wait()
+	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
+		h, err := p.FetchFrontier(ctx)
+		heights[i], errs[i] = h.Height, err
+		return err
+	})
 
 	usable := make([]uint64, 0, len(m.Peers))
 	for i, h := range heights {
@@ -386,16 +413,11 @@ func (m *MultiClient) FetchAccountBlocksByHeight(ctx context.Context, addressBec
 		err    error
 	}
 	results := make([]peerBlocksResult, len(m.Peers))
-	var wg sync.WaitGroup
-	for i, p := range m.Peers {
-		wg.Add(1)
-		go func(i int, p *Client) {
-			defer wg.Done()
-			b, err := p.FetchAccountBlocksByHeight(ctx, addressBech32, start, count)
-			results[i] = peerBlocksResult{label: PeerLabel(i), blocks: b, err: err}
-		}(i, p)
-	}
-	wg.Wait()
+	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
+		b, err := p.FetchAccountBlocksByHeight(ctx, addressBech32, start, count)
+		results[i] = peerBlocksResult{label: PeerLabel(i), blocks: b, err: err}
+		return err
+	})
 
 	good := make([]peerBlocksResult, 0, len(results))
 	var firstErrs []string

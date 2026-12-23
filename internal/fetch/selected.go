@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 // MaxSelectedMomentumHeights bounds explicit evidence selection and its RPC
@@ -83,15 +82,10 @@ func (m *MultiClient) FetchSelectedDetailed(ctx context.Context, heights []uint6
 		return nil, err
 	}
 	results := make([]peerDetailedResult, len(m.Peers))
-	var wg sync.WaitGroup
-	for i, p := range m.Peers {
-		wg.Add(1)
-		go func(i int, p *Client) {
-			defer wg.Done()
-			d, err := p.FetchSelectedDetailed(ctx, heights)
-			results[i] = peerDetailedResult{label: PeerLabel(i), detailed: d, err: err}
-		}(i, p)
-	}
-	wg.Wait()
+	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
+		d, err := p.FetchSelectedDetailed(ctx, heights)
+		results[i] = peerDetailedResult{label: PeerLabel(i), detailed: d, err: err}
+		return err
+	})
 	return reconcileDetailed(results, q)
 }
