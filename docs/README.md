@@ -16,6 +16,10 @@ audit history.
   [CLI workflow](operator-pilot.md).
 - **Understand a result:** [what `ACCEPT` proves](trust-model.md), and the fields
   and reason codes in [JSON reports](verification-reports.md).
+- **Go on after a stop:** [when a payment does not
+  arrive](accept-payments.md#when-a-payment-does-not-arrive), when the nodes [contradict
+  the state](anchor-configuration.md#start-again-from-an-older-momentum), and when the
+  network [starts version 2 momentums](header-versions.md#continue-after-a-network-starts-v2).
 - **Check the release**, in three independent steps of a few minutes each:
   [files and attestation](release-attestations.md#verify-the-release-files),
   [rebuild the programs](candidate-artifacts.md#rebuild-the-programs), and
