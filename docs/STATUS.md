@@ -121,7 +121,8 @@ hash, so a payment check need not parse the bundle a second time.
 `spv.VerifyAccountBlock` [checks one block](public-go-api.md#check-a-payment) that the
 caller names, and refuses evidence for any other block. Four functions read and write
 addresses and token standards as `z1…` and `zts1…` text, and the reason codes have
-constants.
+constants. `TimeAtHeight` and `inspect-state` give the time of a retained momentum. A
+program can record when a payment was made, and notice nodes that stand still.
 With `--known-producers`, or `KnownProducersJSON` in the Go package, a block is accepted
 only in a momentum that at least ten
 [known producers](producer-set-verification.md#11-known-producers) support. This needs no

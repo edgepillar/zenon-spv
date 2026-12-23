@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/statelock"
@@ -64,6 +65,7 @@ func TestInspectStateNodeWindowIsReadOnly(t *testing.T) {
 		w := r.Window
 		if r.Status != "inspected" || r.Reason != nil || r.Error != nil || w == nil || w.Count != 7 ||
 			w.Oldest.Height != 4003 || w.Tip.Height != 4009 || w.Oldest.Hash != f.headers[2].HeaderHash || w.Tip.Hash != f.headers[8].HeaderHash ||
+			w.OldestTimestampUnix != f.headers[2].TimestampUnix || w.TipTimestampUnix != f.headers[8].TimestampUnix || r.Momentum != nil ||
 			r.Context.Anchor != f.anchor || r.Context.ProtocolProfile == nil || len(r.Caveats) < 3 ||
 			!slices.Contains(r.StateTrust, verify.TrustPersistedState) || !slices.Contains(r.StateTrust, verify.TrustExternalProtocolProfile) {
 			t.Fatalf("node-derived inspection or provenance mismatch: %+v", r)
@@ -295,6 +297,62 @@ func TestInspectStateReportsKnownProducerSupport(t *testing.T) {
 	}
 }
 
+// The time of a payment is the time of its momentum, so a user asks for that height.
+func TestInspectStateReportsOneMomentum(t *testing.T) {
+	f := inspectionFixture(t, true)
+	check := unchangedQueryFile(t, f.statePath)
+	with := func(args ...string) []string { return append(slices.Clone(f.args), args...) }
+	for i, raw := range map[int]string{2: "4003", 5: "4006", 8: "0004009"} { // decimal, also with leading zeros
+		h := f.headers[i]
+		want := verify.RetainedMomentum{Hash: h.HeaderHash, Height: h.Height, TimestampUnix: h.TimestampUnix}
+		r := inspectionJSON(t, with("--height", raw), 0)
+		if r.Momentum == nil || *r.Momentum != want || r.Window == nil || r.Window.Count != 7 {
+			t.Errorf("%s: %+v", raw, r.Momentum)
+		}
+		var out, diagnostics bytes.Buffer
+		line := "\nmomentum: " + momentumText(h.Height, h.HeaderHash, h.TimestampUnix) + "\n"
+		if code := runInspectState(with("--height", raw), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 || strings.Count(out.String(), line) != 1 {
+			t.Errorf("%s: exit %d: %s%s", raw, code, &out, &diagnostics)
+		}
+	}
+	var plain bytes.Buffer
+	if runInspectState(append([]string{"--json"}, f.args...), &plain, io.Discard) != 0 || strings.Contains(plain.String(), `"momentum"`) {
+		t.Errorf("the report changed without the option: %s", &plain)
+	}
+	for _, raw := range []string{"0", "4002", "4010", "18446744073709551615"} {
+		r := inspectionJSON(t, with("--height", raw), 2)
+		if r.Status != "refused" || r.Reason == nil || *r.Reason != "ReasonHeightOutOfWindow" || r.Error != nil || r.Momentum != nil {
+			t.Errorf("%s: %+v", raw, r)
+		}
+		var out, diagnostics bytes.Buffer
+		const text = "inspect-state: refused ReasonHeightOutOfWindow: the state holds the momentums from 4003 to 4009\n"
+		if code := runInspectState(with("--height", raw), &out, &diagnostics); code != 2 || out.Len() != 0 || diagnostics.String() != text {
+			t.Errorf("%s: exit %d: %s%s", raw, code, &out, &diagnostics)
+		}
+	}
+	for _, args := range [][]string{
+		with("--height", ""), with("--height="), with("--height", "PRIVATE"), with("--height", "-1"), with("--height", "+4003"), with("--height", "0xfa3"),
+		with("--height", "4_003"), with("--height", "18446744073709551616"), with("--height", "4003", "--height", "4003"), with("--height"),
+	} {
+		if r := inspectionJSON(t, args, 64); r.Error == nil || r.Error.Stage != "arguments" {
+			t.Errorf("%v: %+v", args[len(f.args):], r.Error)
+		}
+	}
+	check(t)
+}
+
+// A made-up momentum can have a time that no text format can write.
+func TestMomentumTextWithAnImpossibleTime(t *testing.T) {
+	for unix, want := range map[uint64]string{
+		1700000000: "7 " + strings.Repeat("00", 32) + " 2023-11-14T22:13:20Z",
+		1<<64 - 1:  "7 " + strings.Repeat("00", 32) + " timestamp 18446744073709551615",
+	} {
+		if got := momentumText(7, chain.Hash{}, unix); got != want {
+			t.Errorf("%d: %s", unix, got)
+		}
+	}
+}
+
 func TestInspectStateDoesNotPersistSmallerWindow(t *testing.T) {
 	f := inspectionFixture(t, false)
 	policy := verify.DefaultPolicy()
@@ -378,8 +436,8 @@ func TestInspectStateTextAndOutputFailures(t *testing.T) {
 		t.Fatal("text inspection became a proof result or changed with --json=false")
 	}
 	for _, want := range []string{
-		"oldest: 4003 " + hex.EncodeToString(f.headers[2].HeaderHash[:]) + "\n",
-		"tip: 4009 " + hex.EncodeToString(f.headers[8].HeaderHash[:]) + "\n",
+		"oldest: 4003 " + hex.EncodeToString(f.headers[2].HeaderHash[:]) + " " + time.Unix(int64(f.headers[2].TimestampUnix), 0).UTC().Format(time.RFC3339) + "\n",
+		"tip: 4009 " + hex.EncodeToString(f.headers[8].HeaderHash[:]) + " " + time.Unix(int64(f.headers[8].TimestampUnix), 0).UTC().Format(time.RFC3339) + "\n",
 	} {
 		if !strings.Contains(plain.String(), want) {
 			t.Fatal("text inspection did not render a full hexadecimal header identity")

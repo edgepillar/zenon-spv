@@ -155,8 +155,8 @@ func TestCompiledCLIStateInspection(t *testing.T) {
 		t.Fatal("text inspection did not complete successfully")
 	}
 	for _, want := range []string{
-		"oldest: 4003 " + hex.EncodeToString(seed.Headers[2].HeaderHash[:]) + "\n",
-		"tip: 4009 " + hex.EncodeToString(seed.Headers[8].HeaderHash[:]) + "\n",
+		"oldest: 4003 " + hex.EncodeToString(seed.Headers[2].HeaderHash[:]) + " " + time.Unix(int64(seed.Headers[2].TimestampUnix), 0).UTC().Format(time.RFC3339) + "\n",
+		"tip: 4009 " + hex.EncodeToString(seed.Headers[8].HeaderHash[:]) + " " + time.Unix(int64(seed.Headers[8].TimestampUnix), 0).UTC().Format(time.RFC3339) + "\n",
 	} {
 		if !bytes.Contains(text.stdout, []byte(want)) {
 			t.Fatal("compiled text report did not render full hexadecimal header identities")

@@ -29,7 +29,9 @@ settings in every event. `--show-context` adds no separate line in this mode.
 There is deliberately no top-level `ACCEPT` field. In particular, an accepted
 `verification` inside `save_failed` does not mean the service saved progress.
 `caught_up` describes the configured peers' target, not network freshness,
-independent finality, or a newly verified header batch.
+independent finality, or a newly verified header batch. If all peers stand still, every
+tick is `caught_up`. To notice this, compare the [time of the
+tip](state-inspection.md#json-schema-1) with the clock.
 
 ## Fields
 

@@ -126,6 +126,9 @@ def checkable():
     """Follow the chain by up to 1,000 momentums. Returns the first and the last momentum that can be checked."""
     run("zenon-spv", "watch", "--once", *STATE, *PEERS, "--batch-size", "1000")
     state = json.loads(run("zenon-spv", "inspect-state", *STATE, *PRODUCERS, "--json"))
+    minutes = int(time.time() - state["retained_window"]["tip_timestamp_unix"]) // 60
+    if minutes > 10:
+        print(f"the newest momentum is {minutes} minutes old, so new payments wait")
     span = state["retained_window"]["depth_eligible"]
     last = span["through_height"]
     if PRODUCERS:
@@ -137,14 +140,15 @@ def checkable():
 
 
 def verified(payer, height, momentum):
-    """The block of a payment, after the nodes agreed on it and the verifier accepted it."""
+    """The block of a payment and the time of its momentum, if the nodes agree and the verifier accepts it."""
     with tempfile.TemporaryDirectory() as folder:  # each check needs a file of its own
         bundle = folder + "/bundle.json"
         run("fetch-bundle", *PEERS, *ANCHOR, "--proof-only", "--height", str(momentum), "--count", "1",
             "--segments", f"{payer}:{height}", "--out", bundle)
         run("zenon-spv", "verify-segment", "--retained-only", *STATE, *PRODUCERS, bundle)
+        state = json.loads(run("zenon-spv", "inspect-state", *STATE, "--height", str(momentum), "--json"))
         with open(bundle) as file:
-            return json.load(file)["segments"][0]["blocks"][0]
+            return json.load(file)["segments"][0]["blocks"][0], state["momentum"]["timestamp_unix"]
 
 
 reported = set()
@@ -161,15 +165,15 @@ def check_payments(db):
             reported.add(name)
             continue
         try:
-            block = verified(payer, height, momentum)
+            block, paid_at = verified(payer, height, momentum)
         except Exception as error:
             print(f"block {height} of {payer}:", error)
             continue
         ours = block["toAddress"] == raw(SHOP) and block["tokenStandard"] == raw(TOKEN) and block["blockType"] in (2, 4)
         amount = block["amount"] if ours else 0
         with db:  # one transaction, so settle the order here as well
-            new = db.execute("INSERT OR IGNORE INTO payments VALUES (?, ?, ?, ?)",
-                             (block["hash"], amount, momentum, block["dataHash"])).rowcount
+            new = db.execute("INSERT OR IGNORE INTO payments VALUES (?, ?, ?, ?, ?)",
+                             (block["hash"], amount, momentum, paid_at, block["dataHash"])).rowcount
         if new and amount:
             print("paid:", amount, "by", payer, "in block", block["hash"])
 
@@ -177,7 +181,7 @@ def check_payments(db):
 if __name__ == "__main__":
     raw(SHOP), raw(TOKEN)  # stops here if one of them is mistyped
     db = sqlite3.connect("shop.db")
-    db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, data_hash TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, time INTEGER, data_hash TEXT)")
     while True:
         try:
             check_payments(db)
@@ -195,8 +199,8 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   Python `hashlib.sha3_256(b"order 1234").hexdigest()`.
 - Do not accept the hash of a block as proof that this customer paid. Everybody can copy
   it from an explorer.
-- Ignore a payment that is older than the order. Compare its `momentum` with the height of
-  the chain at the time of the order.
+- Ignore a payment that is older than the order. `time` is the time of its momentum, in
+  seconds since 1970. Allow ten minutes for a wrong clock.
 - Mark the order as paid in the transaction that records the payment. Then a crash
   cannot separate the two.
 - Calculate prices with integers or `Decimal`. `1.1 * 10**8` is 110000000.00000001, and an
@@ -208,6 +212,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | The program prints | Meaning |
 | --- | --- |
 | nothing | It is too early, or the payment went to another address. |
+| `the newest momentum is … minutes old` | The nodes stand still or are far behind, or the clock of this computer is wrong. After a pause the program is still catching up. The payments count when the state reaches them. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
 | `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |

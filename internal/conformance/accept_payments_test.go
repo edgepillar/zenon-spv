@@ -86,6 +86,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	replace(`"--retain-headers", "4096"]`, `"--retain-headers", "4096", "--protocol-profile", "profile.json"]`)
 	replace(`"--min-known-producers", "10"]`, `"--min-known-producers", "1"]`) // one key signed all recorded momentums
 	replace("        time.sleep(30)\n", "        break\n")
+	replace("time.time()", "1700000300") // the recorded momentums are from this hour
 	run := func() (string, error) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, "shop.py"), []byte(program), 0o600); err != nil {
@@ -123,10 +124,25 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if strings.Count(out, "\n") != 2 {
 		t.Errorf("unexpected output: %s", out)
 	}
+	query := exec.Command(python, "-c", "import sqlite3; print(*sqlite3.connect('shop.db').execute('SELECT momentum, time, amount FROM payments ORDER BY momentum'))")
+	query.Dir = dir
+	if rows, err := query.CombinedOutput(); err != nil || strings.TrimSpace(string(rows)) != "(5003, 1700000020, 1000) (5007, 1700000060, 2000)" {
+		t.Errorf("recorded payments: %s %v", rows, err)
+	}
 	// A new process does not count them again.
 	if out := pass(); out != "" {
 		t.Errorf("second pass: %s", out)
 	}
+	// Nodes that stand still give no error. The newest momentum, 5013, is from 1700000120.
+	replace("1700000300", "1700000779")
+	if out := pass(); out != "" {
+		t.Errorf("a momentum of ten minutes ago: %s", out)
+	}
+	replace("1700000779", "1700000780")
+	if out := pass(); strings.TrimSpace(out) != "the newest momentum is 11 minutes old, so new payments wait" {
+		t.Errorf("a momentum of eleven minutes ago: %s", out)
+	}
+	replace("1700000780", "1700000300")
 	// The same payments are not for this shop if it has another address or token.
 	const token, otherToken = "zts1znnxxxxxxxxxxxxx9z4ulx", "zts1qsrxxxxxxxxxxxxxmrhjll"
 	for _, change := range [][2]string{{shop, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}} {

@@ -4,7 +4,7 @@
 //
 //	zenon-spv version            [--json]
 //	zenon-spv inspect-config     [--genesis-config ...] [--window ...] [--protocol-profile ...] [--schedule ...] [--json]
-//	zenon-spv inspect-state      --state <path> [--genesis-config ...] [--window ...] [--protocol-profile ...] [--schedule ...] [--json]
+//	zenon-spv inspect-state      --state <path> [--genesis-config ...] [--window ...] [--protocol-profile ...] [--schedule ...] [--height <momentum>] [--json]
 //	zenon-spv inspect-experimental-batch-config --config <path>
 //	zenon-spv query-experimental-batch-entry --config <path> --request <path> --expect-header-context <64-hex> --expect-query-context <64-hex> [--compare-gateway] <bundle.json>
 //	zenon-spv verify-headers     [--window {low|medium|high}] [--genesis-config <path>] [--state <path>] <bundle.json>
@@ -95,7 +95,7 @@ const usage = `zenon-spv — resource-bounded Zenon SPV verifier
 Usage:
   zenon-spv version            [--json]
   zenon-spv inspect-config     [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--json]
-  zenon-spv inspect-state      --state <path> [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--json]
+  zenon-spv inspect-state      --state <path> [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--height <momentum>] [--json]
   zenon-spv inspect-experimental-batch-config --config <path>
   zenon-spv query-experimental-batch-entry --config <path> --request <path> --expect-header-context <64-hex> --expect-query-context <64-hex> [--compare-gateway] <bundle.json>
   zenon-spv inspect-experimental-batch-context-config --config <path>
@@ -219,6 +219,8 @@ still below the peer-relative target; this is not a full catch-up guarantee.
 
 inspect-state --json emits a separate inspection report with the effective
 retained range, depth-eligible heights, settings, and external trust inputs.
+The time of the tip tells how old the state is, and --height <momentum> adds the
+hash and the time of one retained momentum.
 No bundle is accepted or proof outcome reported. A missing/empty state exits 2.
 See docs/state-inspection.md for interpretation and read-only boundaries.
 

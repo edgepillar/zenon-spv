@@ -212,6 +212,9 @@ func sequenceCheckState(t *testing.T, f sequenceFixture, m sequenceModel, state 
 			summary.Tip == nil || *summary.Tip != (chain.HashHeight{Hash: last.HeaderHash, Height: last.Height}) {
 			t.Fatal("retained summary identities differ from model")
 		}
+		if summary.OldestTimestampUnix != first.TimestampUnix || summary.TipTimestampUnix != last.TimestampUnix {
+			t.Fatal("retained summary times differ from model")
+		}
 		var eligible *RetainedDepthRange
 		if uint64(len(m.indices)) > m.w {
 			eligible = &RetainedDepthRange{FromHeight: first.Height, ThroughHeight: last.Height - m.w}

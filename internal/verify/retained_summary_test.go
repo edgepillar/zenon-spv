@@ -64,6 +64,16 @@ func TestRetainedSummaryMatchesProofDepthAtHeightBoundaries(t *testing.T) {
 				t.Fatal("oldest retained header ignored eviction")
 			}
 			for _, header := range headers {
+				momentum, ok := state.RetainedMomentum(header.Height)
+				want := RetainedMomentum{}
+				if header.Height >= first.Height {
+					want = RetainedMomentum{header.HeaderHash, header.Height, header.TimestampUnix}
+				}
+				if ok != (header.Height >= first.Height) || momentum != want {
+					t.Fatalf("retained momentum %d: %+v %v", header.Height, momentum, ok)
+				}
+			}
+			for _, header := range headers {
 				eligible := summary.DepthEligible != nil && header.Height >= summary.DepthEligible.FromHeight && header.Height <= summary.DepthEligible.ThroughHeight
 				r := state.VerifyCommitment(proof.CommitmentEvidence{Height: header.Height, Target: member,
 					Flat: &proof.FlatContentEvidence{SortedHeaders: flat}})

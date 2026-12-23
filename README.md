@@ -339,7 +339,8 @@ bundle or RPC refresh:
 
 Supply the matching anchor/profile for non-default state. See
 [state inspection](docs/state-inspection.md) for effective window/depth ranges
-and the distinction between successful inspection and proof verification.
+and the distinction between successful inspection and proof verification. The time of the
+`tip` shows whether `watch` still follows the chain.
 
 ## Subcommand cheatsheet
 
