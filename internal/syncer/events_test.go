@@ -100,7 +100,7 @@ func TestWatchJSONEventsRespectVerificationAndPersistence(t *testing.T) {
 						stored, err := verify.LoadHeaderState(loop.StatePath)
 						if err != nil {
 							t.Error(err)
-						} else if tip, _ := stored.Tip(); tip.Height != event.StateTip.Height || tip.HeaderHash != event.StateTip.Hash {
+						} else if tip, _ := stored.Tip(); tip.Height != event.StateTip.Height || tip.HeaderHash != event.StateTip.Hash || tip.TimestampUnix != event.StateTipTimestampUnix {
 							t.Error("saved event did not follow persistence of its exact tip")
 						}
 					}

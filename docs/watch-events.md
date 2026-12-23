@@ -30,8 +30,8 @@ There is deliberately no top-level `ACCEPT` field. In particular, an accepted
 `verification` inside `save_failed` does not mean the service saved progress.
 `caught_up` describes the configured peers' target, not network freshness,
 independent finality, or a newly verified header batch. If all peers stand still, every
-tick is `caught_up`. To notice this, compare the [time of the
-tip](state-inspection.md#json-schema-1) with the clock.
+tick is `caught_up`. To notice this, compare `state_tip_timestamp_unix` with the clock.
+It is usually one to three minutes in the past.
 
 ## Fields
 
@@ -41,6 +41,7 @@ guarantee and trust arrays use `[]` when empty.
 | Field | Meaning |
 | --- | --- |
 | `state_tip` | `{hash, height}` of the loop's retained in-memory state at reporting time. |
+| `state_tip_timestamp_unix` | The time of this momentum, as its producer signed it, in seconds since 1970. `v0.1.0-rc2` does not have this field. |
 | `previous_tip_height` | Tip before the tick; null at startup. |
 | `candidate_tip` | Exact candidate `{hash, height}` after an accepted header extension, even if saving fails. Null when no extension was accepted. |
 | `target_height` | Selected and agreed query height; null when frontier selection failed or at startup. |
