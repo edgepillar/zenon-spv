@@ -144,11 +144,13 @@ changes in the six Go files outside the tests and reported no correctness issues
 Their one suggestion is on `main`: a Windows save that fails twice now reports both
 errors. The review does not cover Windows at run time or later changes.
 
-Files from rc2 stay usable. rc2 and `main` at `9cf1d3f` gave the same result in 144
-of 153 comparisons of state files, context fingerprints, bundles, producer
-schedules, JSON reports and exit codes, also when each version continued a state
-file of the other. In the other nine, a text refusal names the retained range or
-`version` names its own revision.
+Files from rc2 stay usable. On 23 December 2026, rc2 and `main` at `b4cfe54` gave the
+same result in 563 of 567 comparisons of JSON reports, exit codes, context fingerprints
+and state files, also when each version continued a state file of the other. In text
+mode, 197 of 200 runs gave the same outcomes and reasons. All seven differences are one
+change in the list below: a header for another chain is `REJECT` with a protocol profile
+too. Bundles and checkpoints from live nodes were identical, and producer schedules had
+the same `schedule_hash`. A state file of rc2 also works with `--known-producers`.
 
 Internal code reviews of `main` on 22 and 23 December 2026, a reading of the released
 code that they did not cover, trials by AI agents in the role of new users, and trials
