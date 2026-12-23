@@ -333,6 +333,26 @@ func (s VerifiedState) VerifyAccountBlock(proofs HeaderBundle, account [20]byte,
 		fmt.Sprintf("the bundle does not contain block %d of %s", height, FormatAddress(account))), nil
 }
 
+// SupportedThrough returns the last retained momentum that at least minimum different
+// known producers have signed, either this momentum or a later one. Every earlier
+// retained momentum is supported too. ok is false if there is none.
+//
+// Without a producer schedule, a header with any key is accepted, so whoever supplies
+// the headers can make up momentums. They cannot reach the minimum without the keys of
+// that many known producers. Before relying on a block, check that its MomentumHeight is
+// not above the returned height.
+//
+// knownProducersJSON is a producer schedule file. Only the producers in it count, not its
+// heights, so a file from an earlier time still works for later momentums. The caller is
+// responsible for a trustworthy list.
+func (s VerifiedState) SupportedThrough(knownProducersJSON []byte, minimum int) (height uint64, ok bool, err error) {
+	schedule, err := verify.DecodeProducerScheduleJSON(knownProducersJSON)
+	if err != nil {
+		return 0, false, err
+	}
+	return s.state.SupportedThrough(verify.KnownProducersIn(schedule), minimum)
+}
+
 // Save atomically replaces the given local checkpoint. The caller coordinates
 // exclusive writes to the path and protects the resulting file's provenance.
 func (s VerifiedState) Save(path string) error {

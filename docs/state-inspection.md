@@ -55,6 +55,7 @@ inspection accepts no positional input at all.
 | `persistence` | Always `read_only`. |
 | `verification_context` | Captured [settings and fingerprint](verification-context.md) after successful loading and authorization; otherwise `null`. |
 | `retained_window` | Effective `count`, `capacity`, oldest/tip hash-height references, and optional `depth_eligible` range; otherwise `null`. |
+| `known_producers` | Only with `--known-producers`: the `schedule_hash` of the list, how many producers are `listed` and `required`, and `through_height`, the last momentum with this support, or `null`. |
 | `state_trust` | External trust inputs for the inspected state; empty on failure. |
 | `caveats` | Explicit limitations; these are not proof guarantees. |
 
@@ -66,6 +67,12 @@ For example, heights 4003 through 4009 with `W=6` have one depth-eligible
 height, 4003. Inspecting that same file with `W=60` still succeeds, but reports
 no depth-eligible height. A proof query must independently satisfy every other
 verification requirement.
+
+`--known-producers <path>` reads the producers from a schedule file, and
+`--min-known-producers <N>` sets how many different ones must support a momentum. It is 5
+by default. A momentum above `through_height` can be made up by the nodes that supplied
+it. This changes no other field, exit code or saved state. See [known
+producers](producer-set-verification.md#11-known-producers).
 
 Missing and initialized-but-empty files return `refused` with
 `ReasonMissingEvidence`; they are never created or populated. A producer

@@ -232,6 +232,83 @@ func TestInspectStateReauthorizesProducerSchedule(t *testing.T) {
 	}
 }
 
+// All recorded headers have one producer, so only a minimum of one can be reached.
+func TestInspectStateReportsKnownProducerSupport(t *testing.T) {
+	f := inspectionFixture(t, true)
+	real := chain.PubKeyToAddress(f.headers[0].PublicKey)
+	other := real
+	other[5] ^= 1
+	// The listed heights are earlier than the retained ones, which must not matter.
+	list := func(name string, chainID uint64, producers ...chain.Address) (string, chain.Hash) {
+		var entries []verify.ProducerEntry
+		for i, producer := range producers {
+			entries = append(entries, verify.ProducerEntry{Height: 2 + uint64(i), TimestampUnix: 10 + uint64(i), ProducingAddr: producer})
+		}
+		schedule, err := verify.NewProducerSchedule(chainID, []verify.ProducerCoverage{{FromHeight: 2, ThroughHeight: 1 + uint64(len(producers))}}, entries, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "PRIVATE_"+name+".json")
+		writeQueryJSON(t, path, schedule)
+		return path, schedule.ScheduleHash
+	}
+	both, bothHash := list("BOTH", f.anchor.ChainID, real, other, real)
+	unknown, _ := list("UNKNOWN", f.anchor.ChainID, other)
+	elsewhere, _ := list("ELSEWHERE", f.anchor.ChainID+1, real)
+	with := func(args ...string) []string { return append(slices.Clone(f.args), args...) }
+
+	r := inspectionJSON(t, with("--known-producers", both, "--min-known-producers", "1"), 0)
+	if k := r.Known; k == nil || k.ScheduleHash != bothHash || k.Listed != 2 || k.Required != 1 || k.ThroughHeight == nil || *k.ThroughHeight != r.Window.Tip.Height {
+		t.Errorf("one known producer: %+v", r.Known)
+	}
+	for _, args := range [][]string{with("--known-producers", both, "--min-known-producers", "2"), with("--known-producers", unknown, "--min-known-producers", "1")} {
+		if r := inspectionJSON(t, args, 0); r.Known == nil || r.Known.ThroughHeight != nil {
+			t.Errorf("%v: %+v", args[len(f.args):], r.Known)
+		}
+	}
+	text := func(args []string, code int) string {
+		var out, diagnostics bytes.Buffer
+		if got := runInspectState(args, &out, &diagnostics); got != code || code == 0 && diagnostics.Len() != 0 || code != 0 && out.Len() != 0 {
+			t.Fatalf("exit %d, want %d: %s%s", got, code, &out, &diagnostics)
+		}
+		return out.String() + diagnostics.String()
+	}
+	if got := text(with("--known-producers", both, "--min-known-producers", "1"), 0); !strings.Contains(got, "\nheights supported by 1 of 2 known producers: up to 4009\n") {
+		t.Error(got)
+	}
+	if got := text(with("--known-producers", unknown, "--min-known-producers", "1"), 0); !strings.Contains(got, "\nheights supported by 1 of 1 known producers: none\n") {
+		t.Error(got)
+	}
+	var plain bytes.Buffer
+	if runInspectState(append([]string{"--json"}, f.args...), &plain, io.Discard) != 0 || strings.Contains(plain.String(), "known_producers") {
+		t.Errorf("the report changed without the option: %s", &plain)
+	}
+
+	const hint = ": the list of known producers cannot be read, is for another chain, or names fewer producers than required\n"
+	for name, args := range map[string][]string{
+		"no file": with("--known-producers", "PRIVATE_MISSING"),
+		// The default minimum is five.
+		"too few": with("--known-producers", both),
+		"chain":   with("--known-producers", elsewhere, "--min-known-producers", "1"),
+	} {
+		if r := inspectionJSON(t, args, 70); r.Error == nil || r.Error.Stage != "known_producers" || r.Known != nil {
+			t.Errorf("%s: %+v", name, r.Error)
+		}
+		if got := text(args, 70); !strings.HasSuffix(got, hint) || strings.Contains(got, "PRIVATE") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	for _, args := range [][]string{
+		with("--known-producers", ""), with("--min-known-producers", "1"),
+		with("--known-producers", both, "--min-known-producers", "0"), with("--known-producers", both, "--min-known-producers", "x"),
+		with("--known-producers", both, "--known-producers", both),
+	} {
+		if r := inspectionJSON(t, args, 64); r.Error == nil || r.Error.Stage != "arguments" {
+			t.Errorf("%v: %+v", args[len(f.args):], r.Error)
+		}
+	}
+}
+
 func TestInspectStateDoesNotPersistSmallerWindow(t *testing.T) {
 	f := inspectionFixture(t, false)
 	policy := verify.DefaultPolicy()

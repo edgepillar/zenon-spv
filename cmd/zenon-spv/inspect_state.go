@@ -12,7 +12,11 @@ import (
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
-const inspectStateUsage = "Usage: zenon-spv inspect-state --state <path> [--genesis-config <path>] [--window {low|medium|high}] [--retain-headers <K>] [--protocol-profile <path>] [--schedule <path>] [--expect-context <64-hex>] [--json]\n"
+const inspectStateUsage = "Usage: zenon-spv inspect-state --state <path> [--genesis-config <path>] [--window {low|medium|high}] [--retain-headers <K>] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--min-known-producers <N>] [--expect-context <64-hex>] [--json]\n"
+
+// Five producers have signed soon after almost every mainnet momentum. The numbers are
+// in docs/producer-set-verification.md.
+const defaultMinKnownProducers = 5
 
 // Inspection deliberately has no ACCEPT outcome or proven guarantees. It
 // describes a trusted local snapshot under explicitly selected settings.
@@ -26,10 +30,20 @@ type stateInspectionReport struct {
 	Persistence   string                      `json:"persistence"`
 	Context       *verify.VerificationContext `json:"verification_context"`
 	Window        *verify.RetainedSummary     `json:"retained_window"`
+	Known         *knownProducersReport       `json:"known_producers,omitempty"`
 	StateTrust    []verify.TrustAssumption    `json:"state_trust"`
 	Caveats       []string                    `json:"caveats"`
 	noState       bool
 	stateHint     string
+}
+
+// knownProducersReport is only present if --known-producers is. ThroughHeight is null
+// if no retained momentum has the required support.
+type knownProducersReport struct {
+	ScheduleHash  chain.Hash `json:"schedule_hash"`
+	Listed        int        `json:"listed"`
+	Required      int        `json:"required"`
+	ThroughHeight *uint64    `json:"through_height"`
 }
 
 // inspectionHints name the usual causes of an error in the text reports of
@@ -40,6 +54,7 @@ var inspectionHints = map[string]string{
 	"genesis":          "the anchor cannot be read or is invalid",
 	"protocol_profile": "the activation profile cannot be read or does not fit the anchor",
 	"schedule":         "the producer schedule cannot be read or is for another chain",
+	"known_producers":  "the list of known producers cannot be read, is for another chain, or names fewer producers than required",
 	"configuration":    "the anchor differs from the built-in checkpoint at its height",
 	"state":            "the file is unreadable or damaged",
 	"context_pin":      "the settings do not have the expected fingerprint",
@@ -73,14 +88,24 @@ func runInspectState(args []string, stdout, stderr io.Writer) int {
 	genesisPath := fs.String("genesis-config", "", "explicit genesis trust root")
 	profilePath := fs.String("protocol-profile", "", "operator-attested activation profile")
 	schedulePath := fs.String("schedule", "", "operator-attested producer schedule")
+	knownPath := fs.String("known-producers", "", "producer schedule file whose producers are known to be real")
+	knownMinimum := fs.Int("min-known-producers", defaultMinKnownProducers, "different known producers that must support a momentum")
 	tier := fs.String("window", "low", "policy window: low | medium | high")
 	retainHeaders := fs.String("retain-headers", "", "explicit retained header capacity K (W < K <= 4096)")
 	jsonOutput := fs.Bool("json", false, "emit a versioned inspection report")
 	expectedContext := registerContextPin(fs)
 	selections := registerSelectionGuards(fs)
+	// An empty path or a number without a list must not turn this check off silently.
+	knownIncomplete := func() bool {
+		selected := false
+		fs.Visit(func(f *flag.Flag) {
+			selected = selected || f.Name == "known-producers" || f.Name == "min-known-producers"
+		})
+		return selected && (*knownPath == "" || *knownMinimum < 1)
+	}
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return writeInspectionOutput(stdout, stderr, []byte(inspectStateUsage), 0)
-	} else if err != nil || selections() != nil || fs.NArg() != 0 || *statePath == "" {
+	} else if err != nil || selections() != nil || fs.NArg() != 0 || *statePath == "" || knownIncomplete() {
 		report.Error = &reportError{Stage: "arguments", Category: "usage"}
 		return finishInspection(report, 64, *jsonOutput, stdout, stderr)
 	}
@@ -97,11 +122,11 @@ func runInspectState(args []string, stdout, stderr io.Writer) int {
 		report.Error = &reportError{Stage: "arguments", Category: "usage"}
 		return finishInspection(report, 64, *jsonOutput, stdout, stderr)
 	}
-	code := inspectTrustedState(&report, *statePath, *genesisPath, *profilePath, *schedulePath, policy, pin)
+	code := inspectTrustedState(&report, *statePath, *genesisPath, *profilePath, *schedulePath, *knownPath, *knownMinimum, policy, pin)
 	return finishInspection(report, code, *jsonOutput, stdout, stderr)
 }
 
-func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, profilePath, schedulePath string, policy verify.Policy, pin *chain.Hash) int {
+func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, profilePath, schedulePath, knownPath string, knownMinimum int, policy verify.Policy, pin *chain.Hash) int {
 	fail := func(stage string) int {
 		report.Error = &reportError{Stage: stage, Category: "operational"}
 		return 70
@@ -124,6 +149,12 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 	}
 	if _, err := verify.NewVerifiedState(anchor, opts); err != nil {
 		return fail("configuration")
+	}
+	var known *verify.ProducerSchedule
+	if knownPath != "" {
+		if known, err = verify.LoadProducerSchedule(knownPath); err != nil {
+			return fail("known_producers")
+		}
 	}
 	state, err := verify.LoadTrustedState(statePath, anchor, opts)
 	if err != nil {
@@ -153,6 +184,17 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 	window, err := state.RetainedSummary()
 	if err != nil {
 		return fail("state")
+	}
+	if known != nil {
+		producers := verify.KnownProducersIn(known)
+		height, ok, err := state.SupportedThrough(producers, knownMinimum)
+		if err != nil {
+			return fail("known_producers")
+		}
+		report.Known = &knownProducersReport{ScheduleHash: known.ScheduleHash, Listed: producers.Count(), Required: knownMinimum}
+		if ok {
+			report.Known.ThroughHeight = &height
+		}
 	}
 	report.Context, report.Window = &context, &window
 	report.StateTrust = append(report.StateTrust, state.TrustAssumptions()...)
@@ -210,6 +252,13 @@ func finishInspection(report stateInspectionReport, code int, jsonOutput bool, s
 		fmt.Fprintf(&text, "depth-eligible heights: %d..%d\n", w.DepthEligible.FromHeight, w.DepthEligible.ThroughHeight)
 	}
 	fmt.Fprintf(&text, "required depth: %d\nproducer authorization: %s\n", report.Context.Policy.W, report.Context.Producer.Mode)
+	if k := report.Known; k != nil {
+		through := "none"
+		if k.ThroughHeight != nil {
+			through = fmt.Sprintf("up to %d", *k.ThroughHeight)
+		}
+		fmt.Fprintf(&text, "heights supported by %d of %d known producers: %s\n", k.Required, k.Listed, through)
+	}
 	for _, caveat := range report.Caveats {
 		fmt.Fprintln(&text, caveat)
 	}

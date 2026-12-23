@@ -66,6 +66,11 @@ The exact proof depends on the verifier path that returned `ACCEPT`.
      embedded contracts, which have no signature. Required schedule
      matching restricts accepted signers relative to an additional
      externally trusted input.
+   - **With known producers**: `inspect-state --known-producers` and
+     `SupportedThrough` in the Go package tell how far at least five real
+     producers support the headers. Made-up headers after that point do not
+     count. The list has to be right, but it can be old. See
+     [known producers](producer-set-verification.md#11-known-producers).
    - **With `--schedule`**: each header's
      `(height, TimestampUnix, PubKeyToAddress(PublicKey))` triple
      must match the operator-attested schedule. The CLI prints

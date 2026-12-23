@@ -221,6 +221,48 @@ func TestAccountBlockMustBeTheSelectedOne(t *testing.T) {
 	}
 }
 
+// All headers of the fixture have one producer.
+func TestPublicSupportedThrough(t *testing.T) {
+	anchor, opts, headers, _ := publicFixture(t)
+	state := extendFixture(t, anchor, opts, wire(t, headers))
+	list := func(chainID uint64, producer chain.Address) []byte {
+		t.Helper()
+		schedule, err := verify.NewProducerSchedule(chainID, []verify.ProducerCoverage{{FromHeight: 7, ThroughHeight: 7}},
+			[]verify.ProducerEntry{{Height: 7, TimestampUnix: 70, ProducingAddr: producer}}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(schedule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	producer := chain.PubKeyToAddress(headers.Headers[0].PublicKey)
+	known := list(anchor.ChainID, producer)
+	if height, ok, err := state.SupportedThrough(known, 1); err != nil || !ok || height != 5017 {
+		t.Errorf("known producer: %d %v %v", height, ok, err)
+	}
+	producer[3] ^= 1
+	if height, ok, err := state.SupportedThrough(list(anchor.ChainID, producer), 1); err != nil || ok || height != 0 {
+		t.Errorf("unknown producer: %d %v %v", height, ok, err)
+	}
+	for name, call := range map[string]func() (uint64, bool, error){
+		"minimum above the list": func() (uint64, bool, error) { return state.SupportedThrough(known, 2) },
+		"no minimum":             func() (uint64, bool, error) { return state.SupportedThrough(known, 0) },
+		"no list":                func() (uint64, bool, error) { return state.SupportedThrough(nil, 1) },
+		"a changed list": func() (uint64, bool, error) {
+			return state.SupportedThrough(bytes.Replace(known, []byte("70"), []byte("71"), 1), 1)
+		},
+		"another chain": func() (uint64, bool, error) { return state.SupportedThrough(list(1, producer), 1) },
+		"zero state":    func() (uint64, bool, error) { return spv.VerifiedState{}.SupportedThrough(known, 1) },
+	} {
+		if height, ok, err := call(); err == nil || ok || height != 0 {
+			t.Errorf("%s: %d %v %v", name, height, ok, err)
+		}
+	}
+}
+
 func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {
 	anchor, opts, headers, proofs := publicFixture(t)
 	state := extendFixture(t, anchor, opts, wire(t, headers))
