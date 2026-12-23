@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -335,6 +336,25 @@ func TestPublicKnownProducers(t *testing.T) {
 			t.Errorf("%s: %v, %v", name, err, fingerprint)
 		}
 	}
+}
+
+// os.ReadFile gives an empty slice for an empty file. That must not switch the producer
+// check off. Only nil means that there is no schedule.
+func TestEmptyProducerScheduleIsAnError(t *testing.T) {
+	anchor, opts, headers, _ := publicFixture(t)
+	opts.ProducerScheduleJSON = []byte{}
+	if _, err := spv.NewVerifiedState(anchor, opts); err == nil {
+		t.Error("NewVerifiedState took an empty schedule")
+	}
+	if _, err := spv.ContextFingerprint(anchor, opts); err == nil {
+		t.Error("ContextFingerprint took an empty schedule")
+	}
+	opts.ExpectedContext = &[32]byte{1}
+	if _, err := spv.LoadTrustedState(filepath.Join(t.TempDir(), "state.json"), anchor, opts); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("LoadTrustedState took an empty schedule: %v", err)
+	}
+	opts.ProducerScheduleJSON, opts.ExpectedContext = nil, nil
+	extendFixture(t, anchor, opts, wire(t, headers))
 }
 
 func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {

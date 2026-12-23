@@ -11,6 +11,17 @@ type selectionOption struct {
 	supplied bool
 	repeated bool
 	invalid  bool
+	empty    bool
+}
+
+// needsPath is true for the options that select a file. An unset shell variable makes them
+// empty. Without an error, a required check would then be off, or a state not saved.
+func needsPath(name string) bool {
+	switch name {
+	case "genesis-config", "protocol-profile", "schedule", "known-producers", "state":
+		return true
+	}
+	return false
 }
 
 func (o *selectionOption) String() string {
@@ -33,6 +44,7 @@ func (o *selectionOption) Set(raw string) error {
 		return nil
 	}
 	o.supplied = true
+	o.empty = raw == ""
 	o.invalid = o.value.Set(raw) != nil
 	return nil
 }
@@ -64,7 +76,7 @@ func registerSelectionGuards(fs *flag.FlagSet) func() error {
 		usage()
 	}
 	return func() error {
-		var repeated, invalid string
+		var repeated, invalid, empty string
 		for _, o := range guarded {
 			o.flag.Value = o.value
 			if o.repeated && repeated == "" {
@@ -73,12 +85,18 @@ func registerSelectionGuards(fs *flag.FlagSet) func() error {
 			if o.invalid && invalid == "" {
 				invalid = o.flag.Name
 			}
+			if o.empty && needsPath(o.flag.Name) && empty == "" {
+				empty = o.flag.Name
+			}
 		}
 		if repeated != "" {
 			return fmt.Errorf("--%s must occur at most once", repeated)
 		}
 		if invalid != "" {
 			return fmt.Errorf("--%s has an invalid value", invalid)
+		}
+		if empty != "" {
+			return fmt.Errorf("--%s needs a path, but the given one is empty", empty)
 		}
 		return nil
 	}

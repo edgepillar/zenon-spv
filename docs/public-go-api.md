@@ -131,7 +131,8 @@ authenticate the file.
 Provide `ProtocolProfileJSON` for v2 using the same [anchor-bound activation
 profile](header-versions.md) as the CLI.
 `ProducerScheduleJSON` makes authorization under a finite, operator-attested
-schedule mandatory. Select these inputs independently of evidence providers.
+schedule mandatory. Leave it nil without a schedule. An empty file is an error.
+Select these inputs independently of evidence providers.
 With the profile omitted, header verification supports v1.
 
 Without a schedule, headers signed by any key are accepted. Whoever supplies the

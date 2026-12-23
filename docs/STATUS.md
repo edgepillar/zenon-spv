@@ -128,6 +128,11 @@ only in a momentum that at least ten
 schedule for new momentums, and the nodes cannot make up such a block without the keys of
 ten producers. The setting is off by default, and it has its own
 [context schema](verification-context.md#fingerprint-encodings).
+An empty path for `--schedule`, `--state`, `--genesis-config` or `--protocol-profile` is
+now a usage error. Before, also in rc2, a script with an unset variable, such as
+`--schedule "$SCHEDULE"`, ran without the producer check and could end in `ACCEPT`. An
+empty `ProducerScheduleJSON` that is not nil had the same effect in the Go package.
+A pinned fingerprint already noticed both.
 `fetch-bundle --genesis-config` now refuses a header window that starts below
 the anchor height and a proof-only range that ends at or below it, because a
 state from that anchor cannot use them. On Windows, a retained-only query or

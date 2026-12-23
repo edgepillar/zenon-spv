@@ -175,6 +175,9 @@ including identical repeats or mixed single/double-dash spellings. A repeated
 --retained-only cannot disable read-only mode, and a repeated watch --once
 cannot start a continuous loop. Repeats exit 64 before files, writer locks or
 RPC. --json and --show-context retain their ordinary presentation semantics.
+An empty path for --genesis-config, --protocol-profile, --schedule,
+--known-producers or --state also exits 64, so an unset shell variable cannot turn
+a check off.
 
 --retain-headers <K> selects retained capacity independently of depth W.
 Available on verify-*, inspect-config, inspect-state, and watch. Requires
