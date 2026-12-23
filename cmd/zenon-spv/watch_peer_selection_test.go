@@ -24,6 +24,9 @@ func TestWatchPeerSelectionPrecedesConfiguration(t *testing.T) {
 		{"explicit peers win", []string{"--rpc", "http://ignored.invalid", "--peers", "http://a.invalid,http://b.invalid", "--quorum", "2"}, 70, "genesis:"},
 		{"explicit empty peers", []string{"--peers", "", "--quorum", "2"}, 64, "--quorum must be"},
 		{"environment peers", []string{"--quorum", "2"}, 70, "genesis:"},
+		// An unset variable in "$NODE1,$NODE2" must not leave one node to decide alone.
+		{"empty peer", []string{"--peers", "http://a.invalid,"}, 64, "watch: invalid multi-peer configuration: peer[2] in a list of 2 is empty"},
+		{"empty peer with --json", []string{"--json", "--peers", ",http://a.invalid"}, 64, "peer[1] in a list of 2 is empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -33,5 +36,22 @@ func TestWatchPeerSelectionPrecedesConfiguration(t *testing.T) {
 				t.Fatalf("watch selected the wrong peer configuration: exit=%d", code)
 			}
 		})
+	}
+}
+
+func TestWatchRefusesAnEmptyPeerInTheEnvironment(t *testing.T) {
+	t.Setenv("ZENON_SPV_PEERS", "http://PRIVATE_ENV_PEER_A.invalid,")
+	t.Setenv("ZENON_SPV_RPC", "")
+	missing := filepath.Join(t.TempDir(), "absent.json")
+	base := []string{"--state", missing, "--genesis-config", missing}
+	for want, args := range map[string][]string{
+		"peer[2] in a list of 2 is empty": base,
+		// Another selection does not read this list.
+		"genesis:": append(base[:4:4], "--rpc", "http://selected.invalid"),
+	} {
+		code, out, diagnostics := captureSetupRun(t, func() int { return runWatch(args) })
+		if code == 0 || out != "" || !strings.Contains(diagnostics, want) || strings.Contains(diagnostics, "PRIVATE_ENV") {
+			t.Errorf("exit %d, %q, want %q", code, diagnostics, want)
+		}
 	}
 }

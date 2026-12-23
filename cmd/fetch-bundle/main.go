@@ -176,14 +176,17 @@ func run(args []string) (failure error) {
 		requestedCount = uint64(len(selectedHeights))
 	}
 
-	urls := splitPeers(*peersFlag)
 	var rpcSet, peersSet bool
 	fs.Visit(func(f *flag.Flag) {
 		rpcSet = rpcSet || f.Name == "rpc"
 		peersSet = peersSet || f.Name == "peers"
 	})
 	if rpcSet && !peersSet {
-		urls = nil // An explicit RPC selection overrides an environment peer list.
+		*peersFlag = "" // An explicit RPC selection overrides an environment peer list.
+	}
+	urls, err := fetch.ParsePeers(*peersFlag)
+	if err != nil {
+		return err
 	}
 	if len(urls) == 0 && strings.TrimSpace(*rpcURL) != "" {
 		urls = []string{strings.TrimSpace(*rpcURL)}
@@ -442,10 +445,10 @@ func parseSegmentSpecs(s string) ([]segmentSpec, error) {
 	parts := strings.Split(s, ",")
 	out := make([]segmentSpec, 0, len(parts))
 	var totalBlocks uint64
-	for _, p := range parts {
+	for i, p := range parts {
 		p = strings.TrimSpace(p)
 		if p == "" {
-			continue
+			return nil, fmt.Errorf("--segments: entry %d of %d is empty", i+1, len(parts))
 		}
 		colon := strings.Index(p, ":")
 		if colon < 0 {
@@ -525,17 +528,18 @@ func fetchSegment(ctx context.Context, source accountBlockFetcher, spec segmentS
 }
 
 // decodeTargetAddresses parses --commitments flag input. Empty input
-// is allowed and disables commitment emission entirely.
+// is allowed and disables commitment emission entirely. An empty entry in a
+// list is an error, because the bundle would lack evidence without a word.
 func decodeTargetAddresses(s string) ([]chain.Address, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil
 	}
 	parts := strings.Split(s, ",")
 	out := make([]chain.Address, 0, len(parts))
-	for _, p := range parts {
+	for i, p := range parts {
 		p = strings.TrimSpace(p)
 		if p == "" {
-			continue
+			return nil, fmt.Errorf("--commitments: entry %d of %d is empty", i+1, len(parts))
 		}
 		raw, err := fetch.DecodeZenonAddress(p)
 		if err != nil {
@@ -603,21 +607,6 @@ func buildCommitments(details []fetch.DetailedHeader, targets []chain.Address) (
 		}
 	}
 	return out, nil
-}
-
-func splitPeers(s string) []string {
-	if s == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := parts[:0]
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 func resolveEndHeaderMulti(ctx context.Context, mc *fetch.MultiClient, requested int64, safety uint64) (chain.Header, error) {

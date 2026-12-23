@@ -107,7 +107,10 @@ func runWithOutput(args []string, stdout, diagnostics io.Writer) error {
 		}
 		anchor = custom
 	}
-	urls := splitPeers(*peersFlag)
+	urls, err := fetch.ParsePeers(*peersFlag)
+	if err != nil {
+		return err
+	}
 	if len(urls) < 2 {
 		return errors.New("at least two --peers required (single-peer means no cross-check)")
 	}
@@ -171,18 +174,3 @@ type genesisOutputError struct{ cause error }
 
 func (e *genesisOutputError) Error() string { return "genesis report failed; stdout may be incomplete" }
 func (e *genesisOutputError) Unwrap() error { return e.cause }
-
-func splitPeers(s string) []string {
-	if s == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := parts[:0]
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}

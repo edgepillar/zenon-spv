@@ -537,7 +537,7 @@ func TestProofOnlyInvalidOptionsDoNotFetchOrPublish(t *testing.T) {
 				args := []string{"--proof-only", "--rpc", peer, "--out", paths[0]}
 				switch mode {
 				case "empty targets":
-					args = append(args, "--commitments", " , , ", "--segments", " , ")
+					args = append(args, "--commitments", "  ", "--segments", "")
 				case "checkpoint file", "checkpoint stdout":
 					destination := paths[1]
 					if mode == "checkpoint stdout" {
