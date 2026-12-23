@@ -330,9 +330,11 @@ func run(args []string) (failure error) {
 		}
 	}
 
+	// These are the verifier's default limits. It would refuse a larger bundle.
+	const lessEvidence = "choose a smaller --count or request fewer proofs"
 	commitments, err := buildCommitments(bundleDetailed, targetAddresses)
 	if err != nil {
-		return fmt.Errorf("build commitments: %w", err)
+		return fmt.Errorf("build commitments: %w; %s", err, lessEvidence)
 	}
 
 	bundle := proof.HeaderBundle{
@@ -351,6 +353,9 @@ func run(args []string) (failure error) {
 		totalBlocks += len(segment.Blocks)
 		return segment, nil
 	})
+	if errors.Is(err, proof.ErrBundleTooLarge) {
+		err = fmt.Errorf("%w of %d bytes; %s", err, verify.DefaultMaxBundleBytes, lessEvidence)
+	}
 	if err != nil {
 		return fmt.Errorf("encode bundle: %w", err)
 	}

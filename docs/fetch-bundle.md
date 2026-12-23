@@ -127,7 +127,9 @@ wire or verifier cost. The command checks these limits before copying content
 or fetching account segments and returns no partial evidence on refusal.
 
 The emitted bundle uses compact JSON with a final newline, capped at 64 MiB
-including that newline. Encoding proceeds by individual headers, commitments,
+including that newline. In December 2026, 100000 mainnet headers took 67,100,124 of
+these 67,108,864 bytes, so a bundle that also carries proofs needs a smaller
+`--count`. Encoding proceeds by individual headers, commitments,
 and account blocks so repeated flat evidence cannot create an unbounded
 whole-bundle JSON scratch buffer. Headers and commitments are encoded before
 account queries begin. Each fetched segment is encoded immediately, then its
