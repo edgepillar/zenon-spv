@@ -28,6 +28,18 @@ type stateInspectionReport struct {
 	Window        *verify.RetainedSummary     `json:"retained_window"`
 	StateTrust    []verify.TrustAssumption    `json:"state_trust"`
 	Caveats       []string                    `json:"caveats"`
+	noState       bool
+}
+
+// inspectionHints name the usual causes of an error in the text report. The error
+// itself can contain a path or another private value.
+var inspectionHints = map[string]string{
+	"arguments":        "see --help",
+	"genesis":          "the anchor cannot be read or is invalid",
+	"protocol_profile": "the activation profile cannot be read or does not fit the anchor",
+	"schedule":         "the producer schedule cannot be read or is for another chain",
+	"state":            "the file is unreadable or damaged, or it was saved with another anchor or activation profile",
+	"context_pin":      "the settings do not have the expected fingerprint",
 }
 
 func runInspectState(args []string, stdout, stderr io.Writer) int {
@@ -110,7 +122,7 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 	}
 	if state.Empty() {
 		reason := verify.ReasonMissingEvidence.String()
-		report.Reason = &reason
+		report.Reason, report.noState = &reason, true
 		return 2
 	}
 	context, err := state.VerificationContext()
@@ -152,8 +164,14 @@ func finishInspection(report stateInspectionReport, code int, jsonOutput bool, s
 		if report.Reason != nil {
 			fmt.Fprintf(&text, " %s", *report.Reason)
 		}
+		if report.noState {
+			fmt.Fprint(&text, ": there is no state at this path")
+		}
 		if report.Error != nil {
 			fmt.Fprintf(&text, " at %s (%s)", report.Error.Stage, report.Error.Category)
+			if hint := inspectionHints[report.Error.Stage]; hint != "" {
+				fmt.Fprintf(&text, ": %s", hint)
+			}
 		}
 		fmt.Fprintln(&text)
 		return writeInspectionOutput(stderr, stderr, text.Bytes(), code)

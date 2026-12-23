@@ -2,6 +2,16 @@
 
 A resource-bounded SPV (Simplified Payment Verifier) for the Zenon Network of Momentum.
 
+`fetch-bundle` downloads headers and proofs from public Zenon nodes, and `zenon-spv`
+checks them offline. A *momentum* is a block of the main chain. An *account block* is
+an entry in an account's own chain, and a momentum lists the account blocks that it
+confirms. A result of `ACCEPT` covers only what it lists under `proven`. It says
+nothing about balances or finality.
+
+**New here?** [Start here](docs/README.md#start-here) shows the shortest way to try the
+programs, use them in your own, or check the release. The
+[quickstart](#quickstart) takes a few minutes.
+
 This module is the implementation. The [verification contract](docs/verification-contract.md) defines current guarantees; the sibling [`zenon-spv-vault`](https://github.com/0x3639/zenon-spv-vault) provides design history and upstream context. See the [development roadmap](docs/native-roadmap.md) for the staged product and research tracks.
 
 The native verifier checks offline v1/v2 header and account-block inclusion.
@@ -69,14 +79,19 @@ and checkpoint reuse.
 ## Build
 
 ```bash
-make build      # builds ./zenon-spv and ./fetch-bundle
-make test-fast  # short Go suite across native core packages
-make test       # full test suite
-make bench      # repeated local verification benchmarks
-make vet        # go vet
-make lint       # golangci-lint v2.16.0
-make cover      # coverage report
+make build
 ```
+
+This builds `./zenon-spv` and `./fetch-bundle`. Other targets:
+
+| Command | Purpose |
+|---|---|
+| `make test-fast` | short Go suite across the native core packages |
+| `make test` | full test suite |
+| `make bench` | repeated local verification benchmarks |
+| `make vet` | `go vet` |
+| `make lint` | golangci-lint v2.16.0 |
+| `make cover` | coverage report |
 
 Requires Go 1.25+; CI and the native preview build with Go 1.27.5. Use `GOWORK=off` to build this repository independently of an ambient Go workspace.
 
@@ -107,7 +122,9 @@ failing input.
 
 Download the programs for Linux, macOS or Windows on amd64 from the
 [pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2),
-or install them with Go. This also works on Apple Silicon and arm64 Linux:
+or install them with Go. This also works on Apple Silicon and arm64 Linux. On macOS,
+download an archive [with `gh` or `curl`](docs/release-attestations.md#download-on-macos),
+not with a browser:
 
 ```sh
 go install github.com/edgepillar/zenon-spv/cmd/zenon-spv@v0.1.0-rc2
@@ -129,11 +146,104 @@ go build -o zenon-spv ./cmd/zenon-spv
 go build -o fetch-bundle ./cmd/fetch-bundle
 ```
 
-Print the CLI surface:
+First run a smoke test with recorded data. It needs no network:
 
 ```bash
-./zenon-spv help
+./zenon-spv verify-headers \
+  --genesis-config internal/testdata/genesis_test.json \
+  internal/testdata/headers_valid.json
 ```
+
+Expected output:
+
+```
+ACCEPT ReasonOK
+proven:
+  - HEADER_CHAIN_INTEGRITY
+  - SIGNATURE_AUTHENTICITY
+not_proven:
+  - CONTENT_INCLUSION
+  - CANONICALITY
+  - STATE_TRANSITION
+  - PRODUCER_AUTHORIZATION
+trust_assumptions:
+  - TRUST_CONFIGURED_ANCHOR
+CAVEAT: producer-set authorization is not enforced. ACCEPT means local consistency
+under the configured trust root and checkpoints, not full Zenon chain validity. ...
+```
+
+A mainnet bundle also lists `TRUST_CHECKPOINT_ANCHOR`. The test data above uses
+another chain ID, and only mainnet has embedded checkpoints.
+
+Exit codes: **0** = ACCEPT, **1** = REJECT, **2** = REFUSED. Two more mean that there
+is no result: **64** for wrong options, and **70** for an operational failure such as
+an unreadable file.
+
+Exit code 0 establishes only the guarantees listed under `proven:`. Without
+`--schedule`, PRODUCER_AUTHORIZATION stays unproven, and no mode proves
+CANONICALITY.
+
+`./zenon-spv help` prints all commands and options.
+
+## Try it against live mainnet
+
+`fetch-bundle` collects headers and a proof from two public nodes, and `zenon-spv`
+verifies them offline. Pick an account block first. This one is used in the example
+traces of the repository:
+
+```bash
+ADDR=z1qrztagl9rukq3ltdflnvg4zrvpfp84mydfejk9 HEIGHT=1466
+PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
+```
+
+**Step 1.** Ask a node which momentum confirmed the block. This only locates the
+momentum and proves nothing:
+
+```bash
+MOMENTUM=$(curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
+  -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ledger.getAccountBlocksByHeight\",\"params\":[\"$ADDR\",$HEIGHT,1]}" \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['result']['list'][0]['confirmationDetail']['momentumHeight'])")
+echo "confirmed by momentum $MOMENTUM"
+```
+
+**Step 2.** Fetch a bundle that both nodes agree on. The verifier needs six headers
+after that momentum, the default of `Policy.W`:
+
+```bash
+./fetch-bundle --peers "$PEERS" --height $((MOMENTUM + 6)) --count 7 \
+  --segments "$ADDR:$HEIGHT" \
+  --checkpoint /tmp/anchor.json --out /tmp/bundle.json
+```
+
+**Step 3.** Verify it offline. `verify-segment` checks the headers, the proof that the
+momentum lists the block, and the block itself:
+
+```bash
+./zenon-spv verify-segment --genesis-config /tmp/anchor.json /tmp/bundle.json
+```
+
+A successful run prints `ACCEPT ReasonOK` twice, for the headers and for the block.
+The block has `CONTENT_INCLUSION` and `SIGNATURE_AUTHENTICITY` in `proven:`. The
+output shows the address as raw bytes, `00c4bea3…`, instead of its `z1` form, and `at`
+is the position of the block in the list.
+
+`/tmp/anchor.json` comes from the nodes that you check, so this run shows only that
+their data is consistent. For an anchor that does not come from them,
+[start from a built-in checkpoint](docs/anchor-configuration.md#start-from-a-built-in-checkpoint).
+See [bundle fetching](docs/fetch-bundle.md) for peer selection and input limits.
+
+To check blocks in a larger range, add `--retain-headers` to Step 3 with a number
+above `--count`, for example 256. By default the verifier keeps seven headers, and
+a block in an older momentum returns `REFUSED ReasonHeightOutOfWindow`.
+
+Verification cost depends on the selected input, retained history and host.
+Use the [native verification benchmarks](docs/native-benchmarks.md) for
+repeatable local workloads and the [selected-height observer resource
+observations](docs/selected-observer-resources.md) for a measured
+collector/verifier/consumer workflow. Each guide records its measurement
+boundary and source context.
+
+## Operator workflows
 
 Record the running tools' build metadata without loading state or contacting
 peers:
@@ -147,7 +257,8 @@ See [build identity](docs/build-identity.md) for unknown source metadata,
 modified builds, and the distinction from an authenticated binary digest.
 
 Run the selected offline pilot and record its source, tested executable
-hashes, scenario results, and skipped checks:
+hashes, scenario results, and skipped checks. It takes a few minutes and prints
+nothing meanwhile:
 
 ```sh
 go run ./tools/offline-pilot > ../offline-pilot.json
@@ -179,7 +290,8 @@ to require the same configuration on later verification, inspection, and watch
 commands. A matching fingerprint is configuration consistency, not independent
 authentication of the anchor, profile, schedule, peers, or binary.
 
-Inspect an existing trusted local state without a bundle or RPC refresh:
+After a run with `--state state.json`, inspect this trusted local state without a
+bundle or RPC refresh:
 
 ```sh
 ./zenon-spv inspect-state --state state.json --json
@@ -188,92 +300,6 @@ Inspect an existing trusted local state without a bundle or RPC refresh:
 Supply the matching anchor/profile for non-default state. See
 [state inspection](docs/state-inspection.md) for effective window/depth ranges
 and the distinction between successful inspection and proof verification.
-
-Run a fixture-based smoke test (no network required):
-
-```bash
-./zenon-spv verify-headers \
-  --genesis-config internal/testdata/genesis_test.json \
-  internal/testdata/headers_valid.json
-```
-
-Expected output:
-
-```
-ACCEPT ReasonOK
-proven:
-  - HEADER_CHAIN_INTEGRITY
-  - SIGNATURE_AUTHENTICITY
-not_proven:
-  - CONTENT_INCLUSION
-  - CANONICALITY
-  - STATE_TRANSITION
-  - PRODUCER_AUTHORIZATION
-trust_assumptions:
-  - TRUST_CONFIGURED_ANCHOR
-CAVEAT: producer-set authorization is not enforced. ACCEPT means local consistency
-under the configured trust root and checkpoints, not full Zenon chain validity. ...
-```
-
-A mainnet bundle also lists `TRUST_CHECKPOINT_ANCHOR`. The test data above uses
-another chain ID, and only mainnet has embedded checkpoints.
-
-Exit codes: **0** = ACCEPT, **1** = REJECT, **2** = REFUSED.
-
-Exit code 0 establishes only the guarantees listed under `proven:`. Without
-`--schedule`, PRODUCER_AUTHORIZATION stays unproven, and no mode proves
-CANONICALITY.
-
-## Try it against live mainnet
-
-The `fetch-bundle` tool builds a multi-peer HeaderBundle JSON that `zenon-spv` then verifies offline. Two-step flow:
-
-The generated checkpoint comes from the selected peers. Authenticate its
-provenance independently before treating it as a trust root. See
-[bundle fetching](docs/fetch-bundle.md) for peer selection and input limits.
-
-```bash
-# Pick an address + block to verify. The address below is used in the
-# repo's example traces.
-ADDR="z1qrztagl9rukq3ltdflnvg4zrvpfp84mydfejk9"
-HEIGHT=1466
-
-# Step 1: ask the network which momentum committed that account block.
-# This RPC metadata only locates a candidate committing momentum.
-COMMITTING=$(curl -s -X POST -H "Content-Type: application/json" \
-  --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ledger.getAccountBlocksByHeight\",\"params\":[\"$ADDR\",$HEIGHT,1]}" \
-  https://my.hc1node.com:35997 \
-  | python3 -c "import json,sys; print(json.load(sys.stdin)['result']['list'][0]['confirmationDetail']['momentumHeight'])")
-
-# Step 2: fetch a multi-peer bundle. The verifier needs `Policy.W` (default 6)
-# headers PAST the committing momentum, so anchor at committing+W.
-./fetch-bundle \
-  --peers "https://my.hc1node.com:35997,https://node.zenonhub.io:35997" \
-  --height $((COMMITTING + 6)) --count 7 \
-  --segments "$ADDR:$HEIGHT" \
-  --checkpoint /tmp/anchor.json \
-  --out /tmp/bundle.json \
-  --timeout 60s
-
-# Step 3: verify the bundle offline. Each verify-* subcommand exercises
-# a different layer; verify-segment runs the full stack (headers +
-# commitments + segment).
-./zenon-spv verify-segment --genesis-config /tmp/anchor.json /tmp/bundle.json
-```
-
-A successful run prints `ACCEPT ReasonOK` with `CONTENT_INCLUSION` and
-`SIGNATURE_AUTHENTICITY` in `proven:`.
-
-To check blocks in a larger range, add `--retain-headers` to Step 3 with a number
-above `--count`, for example 256. By default the verifier keeps seven headers, and
-a block in an older momentum returns `REFUSED ReasonHeightOutOfWindow`.
-
-Verification cost depends on the selected input, retained history and host.
-Use the [native verification benchmarks](docs/native-benchmarks.md) for
-repeatable local workloads and the [selected-height observer resource
-observations](docs/selected-observer-resources.md) for a measured
-collector/verifier/consumer workflow. Each guide records its measurement
-boundary and source context.
 
 ## Subcommand cheatsheet
 

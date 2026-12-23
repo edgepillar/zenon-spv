@@ -149,7 +149,7 @@ the heights and values. JSON output leaves it out.
 | --- | --- | --- | --- |
 | `ReasonOK` | `ACCEPT` | The check accepted. | Read `proven` to see what it establishes. |
 | `ReasonMissingEvidence` | `REFUSED` | There is nothing to check: a missing or empty array, an index outside the bundle, a segment without blocks, or a state without headers. In `watch`, the peers did not supply the same headers in time. | Collect again. The range must contain the momentum that holds the block. |
-| `ReasonGenesisMismatch` | `REJECT` | `claimed_genesis` in the bundle is not the configured anchor. | Collect with `fetch-bundle --genesis-config` and the same anchor file. |
+| `ReasonGenesisMismatch` | `REJECT` | `claimed_genesis` in the bundle is not the configured anchor. | Pass the file that `fetch-bundle --checkpoint` wrote with `--genesis-config`. To keep your own anchor, collect with `fetch-bundle --genesis-config` and that file. |
 | `ReasonChainIDMismatch` | `REJECT` | The bundle, a header or a block has another chain ID than the anchor. | Check the anchor file and the peers. |
 | `ReasonCheckpointMismatch` | `REJECT` | A mainnet header differs from the checkpoint that is built into the program for its height. | Do not continue with this source. |
 | `ReasonProtocolProfileRequired` | `REFUSED` | A version 2 header needs an activation profile. | See [header versions](header-versions.md#continue-after-a-network-starts-v2). |

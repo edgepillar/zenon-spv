@@ -1,8 +1,10 @@
 # Independent host evidence for the v0.1.0-rc2 preview
 
 [Issue #527](https://github.com/edgepillar/zenon-spv/issues/527) asks for
-independent target-host evidence, especially on Windows amd64, for
-the [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2) preview source
+independent target-host evidence. Its
+[current list](https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7930898555)
+says what is still missing: Windows amd64, and macOS on Intel or Apple Silicon. This
+page is about the [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2) preview source
 [`a834515`](https://github.com/edgepillar/zenon-spv/tree/a834515cc011455415b0b4018c30da15d0bf3eba).
 For `v0.1.0-rc1`, use the
 [rc1 version of this page](https://github.com/edgepillar/zenon-spv/blob/a834515cc011455415b0b4018c30da15d0bf3eba/docs/independent-host-evidence.md).
@@ -27,26 +29,38 @@ observations, not signed attestations.
 ## Linux and macOS
 
 ```bash
-git clone https://github.com/edgepillar/zenon-spv.git
-cd zenon-spv
+git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc2
+cd zenon-spv-rc2
 git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
 export GOTOOLCHAIN=local GOWORK=off GOFLAGS=
 go version
 go mod download
 go mod verify
+```
 
+The pilot runs for a few minutes. It writes to files, so the terminal stays silent:
+
+```bash
 work="$(mktemp -d)"
 candidate="$work/candidate"
 go run ./tools/offline-pilot --export-binaries "$candidate" > "$work/report.json" 2> "$work/pilot.stderr"
 echo "pilot exit $?"
+```
 
+Check the exported programs and print the summary:
+
+```bash
 python3 -I -B tools/check-exported-candidate.py --require-skip-ledger --directory "$candidate" \
   --expect-revision a834515cc011455415b0b4018c30da15d0bf3eba \
   --expect-os "$(go env GOOS)" --expect-architecture "$(go env GOARCH)"
 echo "checker exit $?"
 
 python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); s=m["source"]; print(json.dumps({"go":m["go_version"],"os":m["os"],"architecture":m["architecture"],"test_status":m["test_status"],"revision":s["revision"],"modified":s["modified"],"inputs_sha256":s["inputs_sha256"]}))' "$candidate/manifest.json"
+```
 
+The last step contacts two public nodes and is optional:
+
+```bash
 "$candidate/verify-mainnet-genesis" --timeout 60s \
   --peers https://my.hc1node.com:35997,https://node.zenonhub.io:35997
 echo "genesis exit $?"
@@ -56,9 +70,12 @@ echo "genesis exit $?"
 
 ## Windows amd64
 
+In this block, `go run ./tools/offline-pilot` takes a few minutes. It writes to files,
+so the terminal stays silent.
+
 ```powershell
-git clone https://github.com/edgepillar/zenon-spv.git
-Set-Location zenon-spv
+git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc2
+Set-Location zenon-spv-rc2
 git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
 $env:GOTOOLCHAIN = 'local'; $env:GOWORK = 'off'; $env:GOFLAGS = ''
 go version
@@ -122,6 +139,7 @@ Reply on [issue #527](https://github.com/edgepillar/zenon-spv/issues/527) with:
 - the checker line and the manifest summary;
 - what you reviewed, and what you did not.
 
-Keep local paths, usernames, `pilot.stderr`, endpoints you chose and raw
-diagnostics private; they can contain machine details. Report failures and
-unexpected output as observed rather than only successful runs.
+A failure or unexpected output is a useful result too. Then also share the last lines of
+`pilot.stderr`, after you have removed paths and names. Otherwise keep that file, local
+paths, usernames, endpoints you chose and raw diagnostics private, because they can
+contain machine details.

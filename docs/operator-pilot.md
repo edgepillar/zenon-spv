@@ -80,31 +80,45 @@ from two public mainnet nodes. This trial shows only that the commands work on
 live data. An anchor and a schedule taken from the nodes being checked say
 nothing about which chain is right, so never keep the trial state for real use.
 
-Start a new `bash` in the repository root, because `set -e` ends the shell at
-the first error. The commands need Go, `curl` and `jq`:
+The commands need Go, `curl` and `jq`. Start a new shell in the repository root,
+because `set -e` ends the shell at the first error. On macOS start it with `zsh -f`,
+because the old `bash` of macOS garbles long pasted blocks. Use `bash` elsewhere.
+
+First build the programs and select the nodes:
 
 ```bash
-set -eu
+set -euo pipefail
 umask 077
-EXE=$(go env GOEXE) # ".exe" on Windows, otherwise empty
+EXE=$(go env GOEXE)
 go build -trimpath -o "zenon-spv$EXE" ./cmd/zenon-spv
 go build -trimpath -o "fetch-bundle$EXE" ./cmd/fetch-bundle
 SPV="$PWD/zenon-spv$EXE" FETCH="$PWD/fetch-bundle$EXE"
 PRIVATE=$(mktemp -d)
 RECORDS="$PRIVATE/records" QUORUM=2 SEED_COUNT=200
 PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
-
-# Pick a recent account block and the momentum that contains it.
 rpc() {
   curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
     -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ledger.$1\",\"params\":[$2]}"
 }
+```
+
+Then pick a recent account block and the momentum that contains it. The filter leaves
+out the blocks of the built-in contracts, because they carry no signature:
+
+```bash
 FRONTIER=$(rpc getFrontierMomentum "" | jq -er .result.height)
 TARGET=$(rpc getMomentumsByHeight "$((FRONTIER - 1000)),850" | jq -er '[.result.list[]
-  | .height as $momentum | .content[]? | "\($momentum) \(.address):\(.height)"] | last')
+  | .height as $momentum | .content[]?
+  | select(.address | startswith("z1qxemdeddedx") | not)
+  | "\($momentum) \(.address):\(.height)"] | last')
 MOMENTUM=${TARGET%% *} SEGMENTS=${TARGET#* }
+echo "target $SEGMENTS in momentum $MOMENTUM"
+```
 
-# Take the anchor 201 momentums before it. Cover 99 momentums after it.
+Take the anchor 201 momentums before the target, and cover 99 momentums after it. A
+warning about fewer than 3 peers is expected here:
+
+```bash
 "$FETCH" --peers "$PEERS" --height $((MOMENTUM + 99)) --count 300 \
   --checkpoint "$PRIVATE/anchor.json" > /dev/null
 ANCHOR_HEIGHT=$(jq -er .height "$PRIVATE/anchor.json")
@@ -114,24 +128,25 @@ jq '{version: 1, anchor: ., valid_through: (.height + 100000), v2_from_height: 0
 go run ./tools/derive-producer-schedule --peers "$PEERS" \
   --from $((ANCHOR_HEIGHT + 1)) --through $((ANCHOR_HEIGHT + 300)) \
   --out "$PRIVATE/producers.json"
-echo "inputs in $PRIVATE, target $SEGMENTS in momentum $MOMENTUM"
+echo "inputs in $PRIVATE"
 ```
 
-Then run the Bash blocks below in the same shell. Skip the optional `python3`
-block if you do not have Python 3. Every `.exit` file in `$RECORDS` should contain
-`0`, and `segments.json` should report `ACCEPT`. The schedule ends 300 momentums
-after the anchor, so `watch` refuses later headers. The same shell can then try the
+Now every variable is set. In the same shell, run the blocks of the next three
+sections in their order: [initialize](#initialize-with-pinned-settings),
+[advance and inspect](#advance-restart-and-inspect) and
+[collect and verify](#collect-and-verify-a-retained-target). You can skip the optional
+`python3` block. Each command prints its name and exit code, and the last block shows
+the result. The schedule ends 300 momentums after the anchor, so `watch` refuses later
+headers. The same shell can then try the
 [query consumer](query-report-consumer.md#try-it-on-the-trial-report) on this
 report. Delete `$PRIVATE` when you finish.
 
-If the shell ends early without a message, look in the inputs directory that it
-printed. The newest files show which command failed: `records` holds the reports
-and exit codes, and `run.*` holds the error output. The
-[reason codes](verification-reports.md#reason-codes) explain a report that is not
-`ACCEPT`. If a node did not answer in time, start again.
+If the shell ends early, its last lines name the command that failed and the files with
+its output. The [reason codes](verification-reports.md#reason-codes) explain a report
+that is not `ACCEPT`. If a node did not answer in time, start again in a new shell.
 
-To check a block of your own, put these lines in place of the ones from
-`FRONTIER=` to `MOMENTUM=`. The block must be at least 100 momentums old. In
+To check a block of your own, start again and replace the second block, the one that
+picks the target, by this one. The block must be at least 100 momentums old. In
 December 2026 that was about 25 minutes, because mainnet missed some of its
 10-second slots.
 
@@ -144,14 +159,14 @@ MOMENTUM=$(rpc getAccountBlocksByHeight "\"${SEGMENTS%:*}\",${SEGMENTS#*:},1" | 
 The programs from a
 [release archive](https://github.com/edgepillar/zenon-spv/releases) work too. Set
 `SPV` and `FETCH` to them, on Windows with the `.exe` ending. Run the archive's
-`derive-producer-schedule` instead of `go run`. Stay in a checkout, because the
-next block records its Git revision. On macOS, download the archive
+`derive-producer-schedule` instead of `go run`. Stay in a checkout, because the first
+block of the next section records its Git revision. On macOS, download the archive
 [with `gh` or `curl`](release-attestations.md#download-on-macos), not with a
 browser.
 
 ## Initialize with pinned settings
 
-The examples below use Bash and `jq` (including Git Bash on Windows). Build
+The examples below use `jq` and run in Bash (including Git Bash on Windows) or zsh. Build
 both programs from the selected source, for example with `go build -trimpath
 -o zenon-spv ./cmd/zenon-spv` and a separate equivalent build for `fetch-bundle`.
 On Windows use the `.exe` output names. Set these variables privately before
@@ -166,24 +181,30 @@ running the commands; do not enable shell tracing:
 - `SEED_COUNT`: a bounded number of initial headers, at least the selected
   window's startup requirement and within profile/schedule coverage.
 
+`record` saves the output of a command and its real exit status side by side. The raw
+stderr stays in the private directory:
+
 ```bash
-set -eu
+set -euo pipefail
 umask 077
 mkdir "$RECORDS"
 PRIVATE_RUN=$(mktemp -d "$PRIVATE/run.XXXXXXXX")
 git rev-parse HEAD > "$RECORDS/source-revision.txt"
 git status --porcelain=v1 > "$PRIVATE_RUN/build-status.txt"
-
-# Always save the real process status beside output. Raw stderr stays private.
 record() {
-  local name=$1
+  local name=$1 code=0
   shift
-  local status=0
-  "$@" > "$RECORDS/$name" 2> "$PRIVATE_RUN/$name.stderr" || status=$?
-  printf '%s\n' "$status" > "$RECORDS/$name.exit"
-  return "$status"
+  "$@" > "$RECORDS/$name" 2> "$PRIVATE_RUN/$name.stderr" || code=$?
+  printf '%s\n' "$code" > "$RECORDS/$name.exit"
+  echo "$name: exit $code"
+  [ "$code" = 0 ] || echo "see $RECORDS/$name and $PRIVATE_RUN/$name.stderr"
+  return "$code"
 }
+```
 
+Record the programs and the settings, and take the pin from them:
+
+```bash
 record zenon-build.json "$SPV" version --json
 record collector-build.json "$FETCH" version --json
 
@@ -224,17 +245,16 @@ PY
 Collect the initial consecutive headers immediately after the approved anchor.
 The collector reads the preceding anchor as well; do not export its observation
 as a new trusted checkpoint. The verifier checks the candidate against the
-independently selected anchor. Keep the collection diagnostics private.
+independently selected anchor. Keep the collection diagnostics private. The first
+initialization must use a new state path, because resuming is a separate step.
 
 ```bash
+if [ -e "$PRIVATE/state.json" ]; then echo "$PRIVATE/state.json exists already"; false; fi
 ANCHOR_HEIGHT=$(jq -er '.height' "$PRIVATE/anchor.json")
 SEED_END=$((ANCHOR_HEIGHT + SEED_COUNT))
 "$FETCH" --peers "$PEERS" --quorum "$QUORUM" \
   --height "$SEED_END" --count "$SEED_COUNT" --out "$PRIVATE_RUN/seed.json" \
-  > "$PRIVATE_RUN/seed-collection.stdout" 2> "$PRIVATE_RUN/seed-collection.stderr"
-
-# First initialization must use a new state path. Resume is a separate step.
-test ! -e "$PRIVATE/state.json"
+  2>&1 | tee "$PRIVATE_RUN/seed-collection.txt"
 COMMON=("${CONFIG[@]}" --expect-context "$PIN" --state "$PRIVATE/state.json")
 record initialized.json "$SPV" verify-headers "${COMMON[@]}" --json "$PRIVATE_RUN/seed.json"
 ```
@@ -298,13 +318,21 @@ OLDEST=$(jq -er '.retained_window.oldest.height' "$RECORDS/state.json")
 QUERY_COUNT=$((TIP - OLDEST + 1))
 "$FETCH" --peers "$PEERS" --quorum "$QUORUM" \
   --height "$TIP" --count "$QUERY_COUNT" --proof-only --segments "$SEGMENTS" \
-  --out "$PRIVATE_RUN/candidate.json" \
-  > "$PRIVATE_RUN/query-collection.stdout" 2> "$PRIVATE_RUN/query-collection.stderr"
+  --out "$PRIVATE_RUN/candidate.json" 2>&1 | tee "$PRIVATE_RUN/query-collection.txt"
 record commitments.json "$SPV" verify-commitment "${COMMON[@]}" \
   --json --retained-only "$PRIVATE_RUN/candidate.json"
 record segments.json "$SPV" verify-segment "${COMMON[@]}" \
   --json --retained-only "$PRIVATE_RUN/candidate.json"
 ```
+
+Show the outcome and what was proven for each block:
+
+```bash
+jq -r '.outcome, (.results[] | "proven: \(.proven | join(", "))")' "$RECORDS/segments.json"
+```
+
+In the trial this prints `ACCEPT` and one line with `CONTENT_INCLUSION` and
+`SIGNATURE_AUTHENTICITY`.
 
 Collection includes one predecessor header for its own bundle construction;
 the proof-only output has no headers and cannot export a checkpoint.

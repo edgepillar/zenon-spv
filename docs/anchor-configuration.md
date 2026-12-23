@@ -12,6 +12,37 @@ Every `verify-*` command and `watch` selects its starting trust root in this ord
 3. Only when no anchor file is selected and all three variables are unset does
    the CLI use the embedded mainnet anchor.
 
+## Start from a built-in checkpoint
+
+The programs contain the hashes of a few mainnet momentums, so an anchor from this
+list does not come from a node. These commands use the latest one. They need `jq` and
+the two programs of `make build`:
+
+```bash
+DIR=$HOME/zenon-spv-state PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
+mkdir -p "$DIR"
+./zenon-spv inspect-config --json | jq '.verification_context
+  | {chain_id: .anchor.chain_id} + (.checkpoints | last)' > "$DIR/anchor.json"
+START=$(jq .height "$DIR/anchor.json")
+./fetch-bundle --peers "$PEERS" --genesis-config "$DIR/anchor.json" \
+  --height $((START + 10)) --count 10 --out "$DIR/seed.json"
+./zenon-spv verify-headers --genesis-config "$DIR/anchor.json" \
+  --state "$DIR/state.json" "$DIR/seed.json"
+```
+
+`watch` then verifies every momentum up to the present and stays up to date:
+
+```bash
+./zenon-spv watch --genesis-config "$DIR/anchor.json" --state "$DIR/state.json" \
+  --peers "$PEERS" --batch-size 1000
+```
+
+At the [measured speed](watch-persistence.md#polling-and-request-bounds), catching up
+from the checkpoint at 13,000,000 takes about 25 minutes in December 2026.
+Every header after the checkpoint is checked for its hash, linkage and signature. Who
+was allowed to produce it is checked only with a
+[producer schedule](producer-set-verification.md).
+
 ## File format
 
 ```json
