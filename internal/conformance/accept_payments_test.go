@@ -84,7 +84,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	replace("z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7", shop)
 	replace("https://my.hc1node.com:35997,https://node.zenonhub.io:35997", first+","+second)
 	replace(`"--retain-headers", "4096"]`, `"--retain-headers", "4096", "--protocol-profile", "profile.json"]`)
-	replace(`"--min-known-producers", "5"]`, `"--min-known-producers", "1"]`) // one key signed all recorded momentums
+	replace(`"--min-known-producers", "10"]`, `"--min-known-producers", "1"]`) // one key signed all recorded momentums
 	replace("        time.sleep(30)\n", "        break\n")
 	run := func() (string, error) {
 		t.Helper()

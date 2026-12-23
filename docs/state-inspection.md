@@ -55,7 +55,7 @@ inspection accepts no positional input at all.
 | `persistence` | Always `read_only`. |
 | `verification_context` | Captured [settings and fingerprint](verification-context.md) after successful loading and authorization; otherwise `null`. |
 | `retained_window` | Effective `count`, `capacity`, oldest/tip hash-height references, and optional `depth_eligible` range; otherwise `null`. |
-| `known_producers` | Only with `--known-producers`: the `schedule_hash` of the list, how many producers are `listed` and `required`, and `through_height`, the last momentum with this support, or `null`. |
+| `known_producers` | Only with `--known-producers`: the `schedule_hash` of the list, how many producers are `listed`, `active` and `required`, and `through_height`, the last momentum with this support, or `null`. Active producers signed a retained momentum. |
 | `state_trust` | External trust inputs for the inspected state; empty on failure. |
 | `caveats` | Explicit limitations; these are not proof guarantees. |
 
@@ -69,9 +69,10 @@ no depth-eligible height. A proof query must independently satisfy every other
 verification requirement.
 
 `--known-producers <path>` reads the producers from a schedule file, and
-`--min-known-producers <N>` sets how many different ones must support a momentum. It is 5
-by default. A momentum above `through_height` can be made up by the nodes that supplied
-it. This changes no other field, exit code or saved state. See [known
+`--min-known-producers <N>` sets how many different ones must support a momentum. It is
+10 by default. The nodes that supplied the momentums can have made up those above
+`through_height`. A list that cannot be used ends in exit 70 at `known_producers`, and an
+incomplete selection in exit 64. See [known
 producers](producer-set-verification.md#11-known-producers).
 
 Missing and initialized-but-empty files return `refused` with

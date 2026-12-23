@@ -222,7 +222,7 @@ func TestAccountBlockMustBeTheSelectedOne(t *testing.T) {
 }
 
 // All headers of the fixture have one producer.
-func TestPublicSupportedThrough(t *testing.T) {
+func TestPublicProducerSupport(t *testing.T) {
 	anchor, opts, headers, _ := publicFixture(t)
 	state := extendFixture(t, anchor, opts, wire(t, headers))
 	list := func(chainID uint64, producer chain.Address) []byte {
@@ -240,25 +240,27 @@ func TestPublicSupportedThrough(t *testing.T) {
 	}
 	producer := chain.PubKeyToAddress(headers.Headers[0].PublicKey)
 	known := list(anchor.ChainID, producer)
-	if height, ok, err := state.SupportedThrough(known, 1); err != nil || !ok || height != 5017 {
-		t.Errorf("known producer: %d %v %v", height, ok, err)
+	if got, err := state.ProducerSupport(known, 1); err != nil || got != (spv.ProducerSupport{Listed: 1, Active: 1, ThroughHeight: 5017}) {
+		t.Errorf("known producer: %+v %v", got, err)
 	}
 	producer[3] ^= 1
-	if height, ok, err := state.SupportedThrough(list(anchor.ChainID, producer), 1); err != nil || ok || height != 0 {
-		t.Errorf("unknown producer: %d %v %v", height, ok, err)
+	if got, err := state.ProducerSupport(list(anchor.ChainID, producer), 1); err != nil || got != (spv.ProducerSupport{Listed: 1}) {
+		t.Errorf("unknown producer: %+v %v", got, err)
 	}
-	for name, call := range map[string]func() (uint64, bool, error){
-		"minimum above the list": func() (uint64, bool, error) { return state.SupportedThrough(known, 2) },
-		"no minimum":             func() (uint64, bool, error) { return state.SupportedThrough(known, 0) },
-		"no list":                func() (uint64, bool, error) { return state.SupportedThrough(nil, 1) },
-		"a changed list": func() (uint64, bool, error) {
-			return state.SupportedThrough(bytes.Replace(known, []byte("70"), []byte("71"), 1), 1)
-		},
-		"another chain": func() (uint64, bool, error) { return state.SupportedThrough(list(1, producer), 1) },
-		"zero state":    func() (uint64, bool, error) { return spv.VerifiedState{}.SupportedThrough(known, 1) },
+	for name, tc := range map[string]struct {
+		state   spv.VerifiedState
+		list    []byte
+		minimum int
+	}{
+		"minimum above the list": {state, known, 2},
+		"no minimum":             {state, known, 0},
+		"no list":                {state, nil, 1},
+		"a changed list":         {state, bytes.Replace(known, []byte("70"), []byte("71"), 1), 1},
+		"another chain":          {state, list(1, producer), 1},
+		"zero state":             {spv.VerifiedState{}, known, 1},
 	} {
-		if height, ok, err := call(); err == nil || ok || height != 0 {
-			t.Errorf("%s: %d %v %v", name, height, ok, err)
+		if got, err := tc.state.ProducerSupport(tc.list, tc.minimum); err == nil || got != (spv.ProducerSupport{}) {
+			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
 }

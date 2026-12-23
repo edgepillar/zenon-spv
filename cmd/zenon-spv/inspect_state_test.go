@@ -258,7 +258,7 @@ func TestInspectStateReportsKnownProducerSupport(t *testing.T) {
 	with := func(args ...string) []string { return append(slices.Clone(f.args), args...) }
 
 	r := inspectionJSON(t, with("--known-producers", both, "--min-known-producers", "1"), 0)
-	if k := r.Known; k == nil || k.ScheduleHash != bothHash || k.Listed != 2 || k.Required != 1 || k.ThroughHeight == nil || *k.ThroughHeight != r.Window.Tip.Height {
+	if k := r.Known; k == nil || k.ScheduleHash != bothHash || k.Listed != 2 || k.Active != 1 || k.Required != 1 || k.ThroughHeight == nil || *k.ThroughHeight != r.Window.Tip.Height {
 		t.Errorf("one known producer: %+v", r.Known)
 	}
 	for _, args := range [][]string{with("--known-producers", both, "--min-known-producers", "2"), with("--known-producers", unknown, "--min-known-producers", "1")} {
@@ -273,10 +273,10 @@ func TestInspectStateReportsKnownProducerSupport(t *testing.T) {
 		}
 		return out.String() + diagnostics.String()
 	}
-	if got := text(with("--known-producers", both, "--min-known-producers", "1"), 0); !strings.Contains(got, "\nheights supported by 1 of 2 known producers: up to 4009\n") {
+	if got := text(with("--known-producers", both, "--min-known-producers", "1"), 0); !strings.Contains(got, "\nknown producers: 2 listed, 1 active\nheights supported by 1 of them: up to 4009\n") {
 		t.Error(got)
 	}
-	if got := text(with("--known-producers", unknown, "--min-known-producers", "1"), 0); !strings.Contains(got, "\nheights supported by 1 of 1 known producers: none\n") {
+	if got := text(with("--known-producers", unknown, "--min-known-producers", "1"), 0); !strings.Contains(got, "\nknown producers: 1 listed, 0 active\nheights supported by 1 of them: none\n") {
 		t.Error(got)
 	}
 	var plain bytes.Buffer
@@ -287,7 +287,7 @@ func TestInspectStateReportsKnownProducerSupport(t *testing.T) {
 	const hint = ": the list of known producers cannot be read, is for another chain, or names fewer producers than required\n"
 	for name, args := range map[string][]string{
 		"no file": with("--known-producers", "PRIVATE_MISSING"),
-		// The default minimum is five.
+		// The default minimum is ten.
 		"too few": with("--known-producers", both),
 		"chain":   with("--known-producers", elsewhere, "--min-known-producers", "1"),
 	} {

@@ -14,9 +14,9 @@ import (
 
 const inspectStateUsage = "Usage: zenon-spv inspect-state --state <path> [--genesis-config <path>] [--window {low|medium|high}] [--retain-headers <K>] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--min-known-producers <N>] [--expect-context <64-hex>] [--json]\n"
 
-// Five producers have signed soon after almost every mainnet momentum. The numbers are
-// in docs/producer-set-verification.md.
-const defaultMinKnownProducers = 5
+// One operator can run several producers, on mainnet probably five. The numbers are in
+// docs/producer-set-verification.md.
+const defaultMinKnownProducers = 10
 
 // Inspection deliberately has no ACCEPT outcome or proven guarantees. It
 // describes a trusted local snapshot under explicitly selected settings.
@@ -42,6 +42,7 @@ type stateInspectionReport struct {
 type knownProducersReport struct {
 	ScheduleHash  chain.Hash `json:"schedule_hash"`
 	Listed        int        `json:"listed"`
+	Active        int        `json:"active"`
 	Required      int        `json:"required"`
 	ThroughHeight *uint64    `json:"through_height"`
 }
@@ -186,14 +187,14 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 		return fail("state")
 	}
 	if known != nil {
-		producers := verify.KnownProducersIn(known)
-		height, ok, err := state.SupportedThrough(producers, knownMinimum)
+		support, err := state.ProducerSupport(verify.KnownProducersIn(known), knownMinimum)
 		if err != nil {
 			return fail("known_producers")
 		}
-		report.Known = &knownProducersReport{ScheduleHash: known.ScheduleHash, Listed: producers.Count(), Required: knownMinimum}
-		if ok {
-			report.Known.ThroughHeight = &height
+		report.Known = &knownProducersReport{ScheduleHash: known.ScheduleHash,
+			Listed: support.Listed, Active: support.Active, Required: knownMinimum}
+		if support.ThroughHeight != 0 {
+			report.Known.ThroughHeight = &support.ThroughHeight
 		}
 	}
 	report.Context, report.Window = &context, &window
@@ -257,7 +258,7 @@ func finishInspection(report stateInspectionReport, code int, jsonOutput bool, s
 		if k.ThroughHeight != nil {
 			through = fmt.Sprintf("up to %d", *k.ThroughHeight)
 		}
-		fmt.Fprintf(&text, "heights supported by %d of %d known producers: %s\n", k.Required, k.Listed, through)
+		fmt.Fprintf(&text, "known producers: %d listed, %d active\nheights supported by %d of them: %s\n", k.Listed, k.Active, k.Required, through)
 	}
 	for _, caveat := range report.Caveats {
 		fmt.Fprintln(&text, caveat)

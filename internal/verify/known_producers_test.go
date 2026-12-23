@@ -55,7 +55,7 @@ func knownTestProducers(t *testing.T, chainID uint64, producers string) KnownPro
 	return KnownProducersIn(schedule)
 }
 
-func TestSupportedThrough(t *testing.T) {
+func TestProducerSupport(t *testing.T) {
 	known := knownTestProducers(t, 3, "ABCDEAAB")
 	if known.Count() != 5 {
 		t.Fatalf("%d producers, want 5", known.Count())
@@ -64,36 +64,37 @@ func TestSupportedThrough(t *testing.T) {
 		signers string // from height 101 on; x, y and z are not known
 		minimum int
 		height  uint64 // 0 for none
+		active  int
 	}{
-		{"ABCDE", 1, 105},
-		{"ABCDE", 2, 104},
-		{"ABCDE", 5, 101},
-		{"AABCDE", 5, 102},
-		{"ABCD", 5, 0},
+		{"ABCDE", 1, 105, 5},
+		{"ABCDE", 2, 104, 5},
+		{"ABCDE", 5, 101, 5},
+		{"AABCDE", 5, 102, 5},
+		{"ABCD", 5, 0, 4},
 		// The same producer counts once.
-		{"AAAA", 1, 104},
-		{"AAAA", 2, 0},
-		{"BAAAA", 2, 101},
-		{"ABABAB", 2, 105},
+		{"AAAA", 1, 104, 1},
+		{"AAAA", 2, 0, 1},
+		{"BAAAA", 2, 101, 2},
+		{"ABABAB", 2, 105, 2},
 		// Unknown producers neither count nor hide the known ones.
-		{"AxByCz", 3, 101},
-		{"AxByCz", 2, 103},
-		{"xyzxyz", 1, 0},
+		{"AxByCz", 3, 101, 3},
+		{"AxByCz", 2, 103, 3},
+		{"xyzxyz", 1, 0, 0},
 		// Made-up momentums at the end do not move the height, however many there are.
-		{"ABCDE" + strings.Repeat("x", 200), 3, 103},
-		{"ABCDE" + strings.Repeat("xyz", 70), 1, 105},
+		{"ABCDE" + strings.Repeat("x", 200), 3, 103, 5},
+		{"ABCDE" + strings.Repeat("xyz", 70), 1, 105, 5},
 		// Two real producers among them are not enough for three.
-		{"ABCDE" + "xxAxxBxx", 3, 105},
-		{"ABCDE" + "xxAxxBxx", 2, 108},
+		{"ABCDE" + "xxAxxBxx", 3, 105, 5},
+		{"ABCDE" + "xxAxxBxx", 2, 108, 5},
 	} {
-		height, ok, err := stateSignedBy(t, tc.signers).SupportedThrough(known, tc.minimum)
-		if err != nil || ok != (tc.height != 0) || height != tc.height {
-			t.Errorf("%.20s, %d producers: %d %v %v, want %d", tc.signers, tc.minimum, height, ok, err, tc.height)
+		want := ProducerSupport{Listed: 5, Active: tc.active, ThroughHeight: tc.height}
+		if got, err := stateSignedBy(t, tc.signers).ProducerSupport(known, tc.minimum); err != nil || got != want {
+			t.Errorf("%.20s, %d producers: %+v %v, want %+v", tc.signers, tc.minimum, got, err, want)
 		}
 	}
 }
 
-func TestSupportedThroughRefusesUnusableLists(t *testing.T) {
+func TestProducerSupportRefusesUnusableLists(t *testing.T) {
 	known, state := knownTestProducers(t, 3, "ABC"), stateSignedBy(t, "ABC")
 	for name, tc := range map[string]struct {
 		state   VerifiedState
@@ -107,15 +108,15 @@ func TestSupportedThroughRefusesUnusableLists(t *testing.T) {
 		"an empty list":           {state, KnownProducers{}, 1},
 		"a state without a value": {VerifiedState{}, known, 1},
 	} {
-		if height, ok, err := tc.state.SupportedThrough(tc.known, tc.minimum); err == nil || ok || height != 0 {
-			t.Errorf("%s: %d %v %v", name, height, ok, err)
+		if got, err := tc.state.ProducerSupport(tc.known, tc.minimum); err == nil || got != (ProducerSupport{}) {
+			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
 	empty, err := NewVerifiedState(GenesisTrustRoot{ChainID: 3, Height: 100, HeaderHash: chain.Hash{1}}, VerifyOptions{Policy: DefaultPolicy()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if height, ok, err := empty.SupportedThrough(known, 1); err != nil || ok || height != 0 {
-		t.Errorf("a state without headers: %d %v %v", height, ok, err)
+	if got, err := empty.ProducerSupport(known, 1); err != nil || got != (ProducerSupport{Listed: 3}) {
+		t.Errorf("a state without headers: %+v %v", got, err)
 	}
 }
