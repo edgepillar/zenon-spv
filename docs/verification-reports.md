@@ -137,7 +137,8 @@ not sufficient for every valid value.
 ## Reason codes
 
 `reason` in this report, in [`watch --json` events](watch-events.md) and in
-`Result.Reason` of the [Go API](public-go-api.md) uses the same names. `REJECT`
+`Result.Reason` of the [Go API](public-go-api.md) uses the same names. The Go package
+has a constant for each one that it returns. `REJECT`
 means that the input contradicts a rule or your trust inputs. This can be a false
 claim or only the wrong file. `REFUSED` means that the check could not be
 completed, so it says nothing about the claim. Text output adds a message with
@@ -148,7 +149,7 @@ the heights and values. JSON output leaves it out.
 | Reason | Outcome | Meaning | What to do |
 | --- | --- | --- | --- |
 | `ReasonOK` | `ACCEPT` | The check accepted. | Read `proven` to see what it establishes. |
-| `ReasonMissingEvidence` | `REFUSED` | There is nothing to check: a missing or empty array, an index outside the bundle, a segment without blocks, or a state without headers. In `watch`, the peers did not supply the same headers in time. | Collect again. The range must contain the momentum that holds the block. |
+| `ReasonMissingEvidence` | `REFUSED` | There is nothing to check: a missing or empty array, an index outside the bundle, a segment without blocks, or a state without headers. For `VerifyAccountBlock`, the bundle does not contain the requested block. In `watch`, the peers did not supply the same headers in time. | Collect again. The range must contain the momentum that holds the block. |
 | `ReasonGenesisMismatch` | `REJECT` | `claimed_genesis` in the bundle is not the configured anchor. | Pass the file that `fetch-bundle --checkpoint` wrote with `--genesis-config`. To keep your own anchor, collect with `fetch-bundle --genesis-config` and that file. |
 | `ReasonChainIDMismatch` | `REJECT` | The bundle, a header or a block has another chain ID than the anchor. | Check the anchor file and the peers. |
 | `ReasonCheckpointMismatch` | `REJECT` | A mainnet header differs from the checkpoint that is built into the program for its height. | Do not continue with this source. |

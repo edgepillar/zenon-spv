@@ -344,13 +344,22 @@ func run(args []string) (failure error) {
 		Headers:        bundleHeaders,
 		Commitments:    commitments,
 	}
-	var totalBlocks int
+	committed := make(map[chain.AccountHeader]bool, len(commitments))
+	for _, c := range commitments {
+		committed[c.Target] = true
+	}
+	var totalBlocks, unconfirmed int
 	encoded, err := encodeBundleWithSegments(bundle, verify.DefaultMaxBundleBytes, len(segmentSpecs), func(i int) (proof.AccountSegment, error) {
 		segment, err := fetchSegment(ctx, segmentSource, segmentSpecs[i])
 		if err != nil {
 			return proof.AccountSegment{}, fmt.Errorf("fetch segment %d: %w", i+1, err)
 		}
 		totalBlocks += len(segment.Blocks)
+		for i := range segment.Blocks {
+			if !committed[segment.Blocks[i].AccountHeader()] {
+				unconfirmed++
+			}
+		}
 		return segment, nil
 	})
 	if errors.Is(err, proof.ErrBundleTooLarge) {
@@ -410,6 +419,10 @@ func run(args []string) (failure error) {
 	}
 	if len(segmentSpecs) > 0 {
 		fmt.Fprintf(os.Stderr, "OK: segments=%d (blocks=%d)\n", len(segmentSpecs), totalBlocks)
+	}
+	if unconfirmed > 0 {
+		fmt.Fprintf(os.Stderr, "NOTE: %d of %d blocks not confirmed by the momentums of this bundle; the verifier refuses them with ReasonMissingProof\n",
+			unconfirmed, totalBlocks)
 	}
 	return nil
 }

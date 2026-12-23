@@ -12,7 +12,7 @@ import (
 func ParseAddress(text string) ([20]byte, error) {
 	var address [20]byte
 	if !parseBech32("z", text, address[:]) {
-		return [20]byte{}, fmt.Errorf("%q is not an account address: its prefix, length, a character or the checksum is wrong", text)
+		return [20]byte{}, fmt.Errorf("%.60q is not an account address: its prefix, length, a character or the checksum is wrong", text)
 	}
 	return address, nil
 }
@@ -26,7 +26,7 @@ func FormatAddress(address [20]byte) string { return formatBech32("z", address[:
 func ParseTokenStandard(text string) ([10]byte, error) {
 	var token [10]byte
 	if !parseBech32("zts", text, token[:]) {
-		return [10]byte{}, fmt.Errorf("%q is not a token standard: its prefix, length, a character or the checksum is wrong", text)
+		return [10]byte{}, fmt.Errorf("%.60q is not a token standard: its prefix, length, a character or the checksum is wrong", text)
 	}
 	return token, nil
 }

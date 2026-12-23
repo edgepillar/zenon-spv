@@ -42,7 +42,10 @@ func ExampleVerifiedState_VerifyAccountBlock() {
 	}
 	price := big.NewInt(3000) // in base units
 
-	state, err := spv.NewVerifiedState(anchor, spv.VerifyOptions{ProtocolProfileJSON: read("profile.json")})
+	state, err := spv.NewVerifiedState(anchor, spv.VerifyOptions{
+		Policy:              spv.Policy{RetainHeaders: 4096}, // otherwise only one momentum can be checked
+		ProtocolProfileJSON: read("profile.json"),            // only for a network with version 2 momentums
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

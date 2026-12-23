@@ -294,6 +294,10 @@ func TestProofOnlyConfiguredAnchorFeedsPublicVerifier(t *testing.T) {
 			item.TargetHash != want.BlockHash || !slices.Contains(item.Proven, spv.GuaranteeContentInclusion) {
 			t.Fatalf("unexpected public inclusion at index %d: %+v", i, item)
 		}
+		if got := item.Block; got == nil || got.BlockType != want.BlockType || got.ToAddress != want.ToAddress || got.Amount.Cmp(want.Amount) != 0 ||
+			got.TokenStandard != want.TokenStandard || got.FromBlockHash != want.FromBlockHash || got.DataHash != want.DataHash {
+			t.Fatalf("block %d has the fields %+v, want %+v", i, got, want)
+		}
 	}
 	bundle.ClaimedGenesis = c.Chain.Vectors[0].Header.HeaderHash
 	observedAnchor, err := json.Marshal(bundle)
@@ -583,6 +587,44 @@ func TestProofOnlySourceDoesNotOverrideRetainedCommitment(t *testing.T) {
 	for _, block := range r.Blocks {
 		if block.Outcome == verify.OutcomeAccept || len(block.Proven) != 0 {
 			t.Fatal("altered candidate gained a block guarantee")
+		}
+	}
+}
+
+func TestUnconfirmedBlocksAreNamed(t *testing.T) {
+	c := loadProofQueryCorpus(t)
+	for _, altered := range []bool{false, true} { // An altered momentum lists another block hash.
+		peer, _ := c.peer(t, altered)
+		dir := t.TempDir()
+		path := filepath.Join(dir, "bundle.json")
+		diagnostics, err := os.Create(filepath.Join(dir, "stderr.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stderr := os.Stderr
+		os.Stderr = diagnostics
+		err = run([]string{"--proof-only", "--rpc", peer, "--height", "4009", "--count", "8", "--segments", c.Segments[0].RPCAddress + ":1-5", "--out", path})
+		os.Stderr = stderr
+		if closeErr := diagnostics.Close(); err != nil || closeErr != nil {
+			t.Fatal(err, closeErr)
+		}
+		bundle, err := proof.LoadHeaderBundle(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing := 0
+		for _, block := range bundle.Segments[0].Blocks {
+			if !slices.ContainsFunc(bundle.Commitments, func(e proof.CommitmentEvidence) bool { return e.Target.Hash == block.BlockHash }) {
+				missing++
+			}
+		}
+		text, err := os.ReadFile(diagnostics.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		note := fmt.Sprintf("NOTE: %d of 5 blocks not confirmed", missing)
+		if (missing > 0) != altered || strings.Contains(string(text), "NOTE:") != altered || altered && !strings.Contains(string(text), note) {
+			t.Errorf("%d blocks without evidence, but stderr is\n%s", missing, text)
 		}
 	}
 }

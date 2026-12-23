@@ -199,7 +199,7 @@ func TestAccountBlockMustBeTheSelectedOne(t *testing.T) {
 	evidence := wire(t, proofs)
 	result, err := state.VerifyAccountBlock(evidence, address, block.Height)
 	if err != nil || result.Outcome != spv.OutcomeAccept || !result.HasTarget || result.TargetAddress != address ||
-		result.TargetHeight != block.Height || result.TargetHash != block.BlockHash || result.MomentumHeight != 5011 ||
+		result.TargetHeight != block.Height || result.TargetHash != block.BlockHash || result.MomentumHeight != 5011 || result.FailedAt != -1 ||
 		result.Block == nil || result.Block.ToAddress != block.ToAddress || result.Block.Amount.Cmp(block.Amount) != 0 {
 		t.Fatalf("selected block: %+v %v", result, err)
 	}
@@ -208,7 +208,7 @@ func TestAccountBlockMustBeTheSelectedOne(t *testing.T) {
 		height  uint64
 	}{"other height": {address, block.Height + 1}, "other account": {other, block.Height}, "nothing": {}} {
 		result, err := state.VerifyAccountBlock(evidence, selected.account, selected.height)
-		if err != nil || result.Outcome != spv.OutcomeRefused || result.Reason != "ReasonMissingEvidence" || result.HasTarget || result.Block != nil {
+		if err != nil || result.Outcome != spv.OutcomeRefused || result.Reason != spv.ReasonMissingEvidence || result.HasTarget || result.Block != nil {
 			t.Errorf("%s: %+v %v", name, result, err)
 		}
 	}
@@ -627,7 +627,7 @@ func checkPublicDecision(t *testing.T, method string, result spv.Result) {
 	default:
 		t.Fatalf("%s: unexpected outcome %q", method, result.Outcome)
 	}
-	if result.Reason == "" || result.HasTarget && result.Outcome != spv.OutcomeAccept {
+	if result.Reason == "" || slices.Contains(spv.UnreturnedReasons, result.Reason) || result.HasTarget && result.Outcome != spv.OutcomeAccept {
 		t.Fatalf("%s: inconsistent decision: %+v", method, result)
 	}
 	// Only an accepted account block carries fields, and always a valid amount.

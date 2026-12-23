@@ -172,6 +172,7 @@ recorded [headers](../examples/verify-bundle/testdata/headers.json) and the reco
 | `headers` | Momentums in ascending order without gaps. The list is empty in a proof-only bundle. |
 | `commitments` | One entry for each account block: the `height` of the momentum that confirmed it, the `address`, `height` and `hash` of the block as `target`, and the complete content of that momentum as `flat.sorted_headers`. |
 | `segments` | One entry for each range of account blocks: the `address`, and the `blocks` in ascending order without gaps. |
+| `state_value_proofs` | Reserved for balances. The verifier refuses every entry. |
 
 Momentums and account blocks have the field names of the node's RPC answers, with
 these differences:

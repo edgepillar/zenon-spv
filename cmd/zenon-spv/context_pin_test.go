@@ -101,13 +101,14 @@ func TestInspectConfigErrorsArePrivate(t *testing.T) {
 		args  []string
 		code  int
 		stage string
+		hint  string
 	}{
-		{[]string{"--window", "PRIVATE_BAD_WINDOW"}, 64, "arguments"},
-		{[]string{"--state", "PRIVATE_STATE"}, 64, "arguments"},
-		{[]string{"--rpc", "PRIVATE_RPC"}, 64, "arguments"},
-		{[]string{"PRIVATE_POSITIONAL"}, 64, "arguments"},
-		{[]string{"--genesis-config", "PRIVATE_MISSING"}, 70, "genesis"},
-		{[]string{"--genesis-config", conflicting}, 70, "configuration"},
+		{[]string{"--window", "PRIVATE_BAD_WINDOW"}, 64, "arguments", "see --help"},
+		{[]string{"--state", "PRIVATE_STATE"}, 64, "arguments", "see --help"},
+		{[]string{"--rpc", "PRIVATE_RPC"}, 64, "arguments", "see --help"},
+		{[]string{"PRIVATE_POSITIONAL"}, 64, "arguments", "see --help"},
+		{[]string{"--genesis-config", "PRIVATE_MISSING"}, 70, "genesis", "the anchor cannot be read or is invalid"},
+		{[]string{"--genesis-config", conflicting}, 70, "configuration", "the anchor differs from the built-in checkpoint at its height"},
 	} {
 		r := configurationJSON(t, tc.args, tc.code)
 		if r.Error.Stage != tc.stage {
@@ -115,7 +116,7 @@ func TestInspectConfigErrorsArePrivate(t *testing.T) {
 		}
 		var out, diagnostics bytes.Buffer
 		if code := runInspectConfig(tc.args, &out, &diagnostics); code != tc.code || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
-			!strings.HasSuffix(diagnostics.String(), ": "+inspectionHints[tc.stage]+"\n") {
+			!strings.HasSuffix(diagnostics.String(), ": "+tc.hint+"\n") {
 			t.Fatalf("text error disclosed an input, reached normal output or named no cause: %s", &diagnostics)
 		}
 	}

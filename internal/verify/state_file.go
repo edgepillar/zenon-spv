@@ -245,6 +245,12 @@ func LoadOrInit(path string, genesis GenesisTrustRoot, policy Policy) (HeaderSta
 	return state, err
 }
 
+// A sound state file can still need other settings.
+var (
+	ErrStateAnchorMismatch = errors.New("the state was saved with another anchor")
+	ErrRetentionRequired   = errors.New("the state was saved with an explicit number of retained headers; set --retain-headers, or RetainHeaders in the Go API")
+)
+
 func loadRetainedState(path string, genesis GenesisTrustRoot, policy Policy, reserveCapacity bool, authorize func(HeaderState) error) (HeaderState, error) {
 	if err := policy.ValidateRetention(); err != nil {
 		return HeaderState{}, fmt.Errorf("%w: %w", ErrInvalidRetainedState, err)
@@ -259,19 +265,17 @@ func loadRetainedState(path string, genesis GenesisTrustRoot, policy Policy, res
 	if !sameProtocolProfile(loaded.ProtocolProfile, policy.ProtocolProfile) {
 		return HeaderState{}, ErrProtocolProfileMismatch
 	}
-	if loaded.Genesis.Height != genesis.Height {
-		return HeaderState{}, errors.New("state file anchor height differs from configured anchor")
-	}
 	if loaded.Genesis.ChainID != genesis.ChainID {
-		return HeaderState{}, fmt.Errorf("state file chain_id=%d != configured chain_id=%d (refuse to mix networks)",
-			loaded.Genesis.ChainID, genesis.ChainID)
+		return HeaderState{}, fmt.Errorf("%w: chain ID %d, configured %d", ErrStateAnchorMismatch, loaded.Genesis.ChainID, genesis.ChainID)
+	}
+	if loaded.Genesis.Height != genesis.Height {
+		return HeaderState{}, fmt.Errorf("%w: height %d, configured %d", ErrStateAnchorMismatch, loaded.Genesis.Height, genesis.Height)
 	}
 	if loaded.Genesis.HeaderHash != genesis.HeaderHash {
-		return HeaderState{}, fmt.Errorf("state file genesis hash %x != configured genesis hash %x (different trust roots)",
-			loaded.Genesis.HeaderHash, genesis.HeaderHash)
+		return HeaderState{}, fmt.Errorf("%w: hash %x, configured %x", ErrStateAnchorMismatch, loaded.Genesis.HeaderHash, genesis.HeaderHash)
 	}
 	if loaded.RetainHeaders != 0 && policy.RetainHeaders == 0 {
-		return HeaderState{}, errors.New("state file requires explicit retention policy")
+		return HeaderState{}, ErrRetentionRequired
 	}
 	// Authenticate all stored producer slots before resizing can evict any.
 	if authorize != nil {

@@ -53,6 +53,9 @@ func TestTokenStandardText(t *testing.T) {
 }
 
 func TestInvalidTextIsRefused(t *testing.T) {
+	if _, err := spv.ParseAddress(strings.Repeat("\x00", 1<<20)); err == nil || len(err.Error()) > 400 {
+		t.Errorf("a long text gave %v", err)
+	}
 	const address, token = "z1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsggv2f", "zts1znnxxxxxxxxxxxxx9z4ulx"
 	for _, text := range []string{
 		"", "z1", "z", address[:39], address + "q", address[1:], " " + address, address + "\n", token,

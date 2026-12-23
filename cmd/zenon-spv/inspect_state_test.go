@@ -97,11 +97,33 @@ func TestInspectStateNodeWindowIsReadOnly(t *testing.T) {
 }
 
 func TestInspectStateRequiresValidNonemptyState(t *testing.T) {
-	for _, mode := range []string{"missing", "empty", "malformed", "bad signature", "wrong anchor", "missing profile"} {
+	for mode, cause := range map[string]string{
+		"missing":          "there is no state at this path",
+		"empty":            "there is no state at this path",
+		"malformed":        "the file is unreadable or damaged",
+		"bad signature":    "the file is unreadable or damaged",
+		"wrong anchor":     "the state was saved with another anchor",
+		"missing profile":  "the state was saved with another activation profile, or without one",
+		"retained headers": "the state was saved with --retain-headers, so this command needs that option too",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			f := inspectionFixture(t, mode == "missing profile")
 			code := 70
 			switch mode {
+			case "retained headers":
+				opts := verify.VerifyOptions{Policy: verify.DefaultPolicy()}
+				opts.Policy.RetainHeaders = 9
+				state, err := verify.NewVerifiedState(f.anchor, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, state := state.Extend(f.headers)
+				if result.Outcome != verify.OutcomeAccept {
+					t.Fatal(result)
+				}
+				if err := state.Save(f.statePath); err != nil {
+					t.Fatal(err)
+				}
 			case "missing":
 				f.statePath = filepath.Join(t.TempDir(), "PRIVATE_MISSING.json")
 				f.args[3] = f.statePath
@@ -155,7 +177,6 @@ func TestInspectStateRequiresValidNonemptyState(t *testing.T) {
 			} else if r.Status != "error" || r.Error == nil || r.Error.Stage != "state" {
 				t.Fatal("invalid state reached inspection")
 			}
-			cause := map[int]string{2: "there is no state at this path", 70: inspectionHints["state"]}[code]
 			var out, diagnostics bytes.Buffer
 			if got := runInspectState(f.args, &out, &diagnostics); got != code || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
 				!strings.HasSuffix(diagnostics.String(), ": "+cause+"\n") {
@@ -248,19 +269,27 @@ func TestInspectStateArgumentsAndPrivateErrors(t *testing.T) {
 		}
 		return append(args, name, value)
 	}
+	// A mainnet anchor that contradicts a built-in checkpoint.
+	conflicting := filepath.Join(t.TempDir(), "PRIVATE_ANCHOR.json")
+	checkpoint := verify.MainnetCheckpoints()[0]
+	checkpoint.HeaderHash[0] ^= 1
+	writeQueryJSON(t, conflicting, map[string]any{
+		"chain_id": verify.MainnetChainID, "height": checkpoint.Height, "header_hash": checkpoint.HeaderHash})
 	for _, tc := range []struct {
 		args  []string
 		code  int
 		stage string
+		hint  string
 	}{
-		{nil, 64, "arguments"},
-		{[]string{"--state="}, 64, "arguments"},
-		{append(slices.Clone(f.args), "PRIVATE_POSITIONAL"), 64, "arguments"},
-		{append(slices.Clone(f.args), "--window", "PRIVATE_TIER"), 64, "arguments"},
-		{append(slices.Clone(f.args), "--PRIVATE_UNKNOWN"), 64, "arguments"},
-		{set("--genesis-config", "PRIVATE_MISSING"), 70, "genesis"},
-		{set("--protocol-profile", "PRIVATE_MISSING"), 70, "protocol_profile"},
-		{set("--schedule", "PRIVATE_MISSING"), 70, "schedule"},
+		{nil, 64, "arguments", "see --help"},
+		{[]string{"--state="}, 64, "arguments", "see --help"},
+		{append(slices.Clone(f.args), "PRIVATE_POSITIONAL"), 64, "arguments", "see --help"},
+		{append(slices.Clone(f.args), "--window", "PRIVATE_TIER"), 64, "arguments", "see --help"},
+		{append(slices.Clone(f.args), "--PRIVATE_UNKNOWN"), 64, "arguments", "see --help"},
+		{set("--genesis-config", "PRIVATE_MISSING"), 70, "genesis", "the anchor cannot be read or is invalid"},
+		{set("--protocol-profile", "PRIVATE_MISSING"), 70, "protocol_profile", "the activation profile cannot be read or does not fit the anchor"},
+		{set("--schedule", "PRIVATE_MISSING"), 70, "schedule", "the producer schedule cannot be read or is for another chain"},
+		{[]string{"--state", f.statePath, "--genesis-config", conflicting}, 70, "configuration", "the anchor differs from the built-in checkpoint at its height"},
 	} {
 		r := inspectionJSON(t, tc.args, tc.code)
 		if r.Status != "error" || r.Error == nil || r.Error.Stage != tc.stage {
@@ -268,7 +297,7 @@ func TestInspectStateArgumentsAndPrivateErrors(t *testing.T) {
 		}
 		var out, diagnostics bytes.Buffer
 		if code := runInspectState(tc.args, &out, &diagnostics); code != tc.code || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
-			!strings.HasSuffix(diagnostics.String(), ": "+inspectionHints[tc.stage]+"\n") {
+			!strings.HasSuffix(diagnostics.String(), ": "+tc.hint+"\n") {
 			t.Fatalf("text error disclosed an input, reached normal output or named no cause: %s", &diagnostics)
 		}
 	}

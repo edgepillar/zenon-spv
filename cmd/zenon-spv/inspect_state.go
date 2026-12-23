@@ -29,6 +29,7 @@ type stateInspectionReport struct {
 	StateTrust    []verify.TrustAssumption    `json:"state_trust"`
 	Caveats       []string                    `json:"caveats"`
 	noState       bool
+	stateHint     string
 }
 
 // inspectionHints name the usual causes of an error in the text reports of
@@ -40,8 +41,22 @@ var inspectionHints = map[string]string{
 	"protocol_profile": "the activation profile cannot be read or does not fit the anchor",
 	"schedule":         "the producer schedule cannot be read or is for another chain",
 	"configuration":    "the anchor differs from the built-in checkpoint at its height",
-	"state":            "the file is unreadable or damaged, or it was saved with another anchor or activation profile",
+	"state":            "the file is unreadable or damaged",
 	"context_pin":      "the settings do not have the expected fingerprint",
+}
+
+// stateHint tells a sound file that needs other settings from a damaged one.
+func stateHint(err error) string {
+	switch {
+	case errors.Is(err, verify.ErrRetentionRequired):
+		return "the state was saved with --retain-headers, so this command needs that option too"
+	case errors.Is(err, verify.ErrStateAnchorMismatch):
+		return "the state was saved with another anchor"
+	case errors.Is(err, verify.ErrProtocolProfileMismatch):
+		return "the state was saved with another activation profile, or without one"
+	default:
+		return inspectionHints["state"]
+	}
 }
 
 func runInspectState(args []string, stdout, stderr io.Writer) int {
@@ -107,6 +122,9 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 		opts.ProducerAuth = verify.ProducerAuthOptions{Mode: verify.ProducerAuthRequired,
 			Authorizer: verify.NewScheduleAuthorizer(schedule)}
 	}
+	if _, err := verify.NewVerifiedState(anchor, opts); err != nil {
+		return fail("configuration")
+	}
 	state, err := verify.LoadTrustedState(statePath, anchor, opts)
 	if err != nil {
 		var authorization *verify.StateAuthorizationError
@@ -115,6 +133,7 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 			report.Reason = &reason
 			return outcomeExitCode(authorization.Result.Outcome)
 		}
+		report.stateHint = stateHint(err)
 		return fail("state")
 	}
 	if pin != nil {
@@ -171,7 +190,11 @@ func finishInspection(report stateInspectionReport, code int, jsonOutput bool, s
 		}
 		if report.Error != nil {
 			fmt.Fprintf(&text, " at %s (%s)", report.Error.Stage, report.Error.Category)
-			if hint := inspectionHints[report.Error.Stage]; hint != "" {
+			hint := report.stateHint
+			if hint == "" {
+				hint = inspectionHints[report.Error.Stage]
+			}
+			if hint != "" {
 				fmt.Fprintf(&text, ": %s", hint)
 			}
 		}

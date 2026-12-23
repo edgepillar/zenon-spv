@@ -9,51 +9,60 @@ Pin the source revision you reviewed. The
 [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
 pre-release tag pins `a834515`:
 `go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. That tag lacks
-`VerifyAccountBlock`, `Result.Block`, `AccountBlock`, the `BlockType` constants,
-`ParseGenesisConfigJSON`, and the functions that read and write addresses and token
-standards as text. They were added on `main` later, so pin a later reviewed
+`VerifyAccountBlock`, `Result.Block`, `AccountBlock`, the `BlockType` and `Reason`
+constants, `ParseGenesisConfigJSON`, and the functions that read and write addresses
+and token standards as text. They were added on `main` later, so pin a later reviewed
 revision to use them.
 
 ## Check a payment
 
 A payment is a send block in the payer's account chain. The payer's address and the
 height of the block in that chain identify it. The
-[package example](../example_test.go) is a complete program with recorded data.
-With live data there are four steps:
+[package example](../example_test.go) shows the whole check with recorded data. With
+live data there are four steps.
 
-1. Follow the chain. The state must contain the momentum that confirmed the payment
-   and `W` momentums after it. Either let `zenon-spv watch --retain-headers 4096`
-   maintain a state file [from a built-in
-   checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint) and open it
-   with [`LoadTrustedState`](#persist-and-resume), or [collect
-   headers](fetch-bundle.md#headers-for-a-resumed-state) and pass them to `Extend`.
-   A state with 4,096 momentums reaches back about eleven hours.
-2. Ask a node which momentum confirmed the block, as in step 1 of the
-   [quickstart](../README.md#try-it-against-live-mainnet). A wrong answer cannot
-   confirm anything. It only makes the check fail.
-3. Collect the evidence for this block:
+**1. Follow the chain.** The state must contain the momentum that confirmed the payment
+and `W` momentums after it. Open the state file of a running [`zenon-spv
+watch`](#open-the-state-of-watch), or [collect
+headers](fetch-bundle.md#headers-for-a-resumed-state) and pass them to `Extend`. Set
+`RetainHeaders` to 4096, so that the state reaches back about eleven hours. With the
+default only one momentum can be checked.
 
-   ```sh
-   fetch-bundle --peers "$PEERS" --genesis-config anchor.json --proof-only \
-     --height "$MOMENTUM" --count 1 --segments "$ADDR:$HEIGHT" --out payment.json
-   ```
+Without a [producer schedule](#select-trust-inputs), whoever supplies the headers can
+make up momentums, with payments in them. A result shows that a schedule was used: its
+`TrustAssumptions` then contain `spv.TrustExternalProducerSchedule`.
 
-4. Check it, and compare the block with the payment you expect:
+**2. Find the payment.** Ask a node for `ledger.getUnreceivedBlocksByAddress` with
+`["z1…", 0, 50]`. It lists the confirmed payments that this address has not received
+yet. Each has the payer's `address`, the `height` and the `hash` of the block, and the
+momentum in `confirmationDetail.momentumHeight`. For a hash that the payer gave you,
+`ledger.getAccountBlockByHash` returns the same fields, and `confirmationDetail` is
+null until a momentum confirms the block. Then also compare the hash with `TargetHash`
+at the end. A wrong answer of the node only makes the check fail.
 
-   ```go
-   result, err := state.VerifyAccountBlock(evidence, payer, height)
-   if err != nil {
-   	return err
-   }
-   if result.Outcome != spv.OutcomeAccept {
-   	return fmt.Errorf("not confirmed: %s: %s", result.Reason, result.Message)
-   }
-   payment := result.Block
-   if payment.BlockType != spv.BlockTypeUserSend || payment.ToAddress != me ||
-   	payment.TokenStandard != znn || payment.Amount.Cmp(price) < 0 {
-   	return errors.New("this block is not the expected payment")
-   }
-   ```
+**3. Collect the evidence** for this block:
+
+```sh
+fetch-bundle --peers "$PEERS" --genesis-config anchor.json --proof-only \
+  --height "$MOMENTUM" --count 1 --segments "$ADDR:$HEIGHT" --out payment.json
+```
+
+**4. Check it,** and compare the block with the payment you expect:
+
+```go
+result, err := state.VerifyAccountBlock(evidence, payer, height)
+if err != nil {
+	return err
+}
+if result.Outcome != spv.OutcomeAccept {
+	return fmt.Errorf("not confirmed: %s: %s", result.Reason, result.Message)
+}
+payment := result.Block
+if payment.BlockType != spv.BlockTypeUserSend || payment.ToAddress != me ||
+	payment.TokenStandard != znn || payment.Amount.Cmp(price) < 0 {
+	return errors.New("this block is not the expected payment")
+}
+```
 
 `ACCEPT` alone says that this block is in the chain you follow, not that it pays you.
 `VerifyAccountBlock` refuses evidence for any other block, but only your program knows
@@ -65,14 +74,41 @@ the expected payment:
 - Remember the `TargetHash` of every payment you have credited. The same evidence is
   accepted again the next time.
 
-When a payment is not confirmed, `Reason` says what is missing:
+When a payment is not confirmed, `Reason` says what is missing. The package has a
+constant for each name, for example `spv.ReasonInsufficientFinality`:
 
 | `Reason` | What to do |
 | --- | --- |
-| `ReasonInsufficientFinality` | Fewer than `W` momentums follow the payment. Extend the state and check the same evidence again. |
-| `ReasonHeightOutOfWindow` | Compare the momentum with `Tip()`. If it is newer, extend the state. If it is older than the retained headers, use a second state: start from an anchor before the payment, and stop fewer than `RetainHeaders` momentums after it. |
+| `ReasonInsufficientFinality` | Fewer than `W` momentums follow the payment. Wait, extend the state and check the same evidence again. |
+| `ReasonHeightOutOfWindow` | Compare the momentum with `Tip()`. If it is newer, extend the state. If it is older, this state no longer has it. A larger `RetainHeaders`, up to 4096, prevents that from now on. To check it anyway, use a second state: start from an anchor before the payment, stop fewer than `RetainHeaders` momentums after it, and collect the evidence with that anchor. |
 | `ReasonMissingEvidence` | The bundle does not contain this block. Check the address and height, and collect again. |
-| `ReasonMissingProof` | The bundle contains the block, but not the momentum that confirmed it. Ask another node for the momentum. |
+| `ReasonMissingProof` | The bundle contains the block, but not the momentum that confirmed it. `fetch-bundle` already says so in a `NOTE`. Ask another node for the momentum. |
+| `ReasonGenesisMismatch` | The evidence was collected for another anchor, or without `--genesis-config`. Collect it with the anchor file of this state. |
+
+Any [other reason](verification-reports.md#reason-codes) means that the evidence or the
+settings are wrong.
+
+### Open the state of `watch`
+
+[Start from a built-in checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint),
+and run `watch` with `--retain-headers 4096`. A Go program opens the state file with the
+same settings:
+
+```go
+state, err := spv.LoadTrustedState("state.json", anchor, spv.VerifyOptions{
+	Policy:          spv.Policy{RetainHeaders: 4096},
+	ExpectedContext: &pin,
+})
+```
+
+`pin` is the fingerprint of these settings. This command prints it. Review the settings
+and [store the pin](#persist-and-resume):
+
+```sh
+zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 --json
+```
+
+A loaded state does not follow the file. Load it again to see newer momentums.
 
 ## Select trust inputs
 
@@ -119,9 +155,9 @@ check blocks of different ages. An older block otherwise returns `REFUSED` with
 2. Pass a proof-only bundle to `VerifyAccountBlock`, `VerifyCommitment`,
    `VerifyCommitments`, or `VerifySegment`. Both bundle types carry the
    configured chain ID, and the anchor hash as `claimed_genesis`. Single
-   commitment and segment calls use
-   zero-based indices. When collecting with `fetch-bundle --proof-only`,
-   pass `--genesis-config anchor.json` using the same independently selected
+   commitment and segment calls use zero-based indices. When collecting with
+   `fetch-bundle --proof-only`, pass `--genesis-config anchor.json` using the
+   same independently selected
    anchor as the verifier. The collector checks the configured chain ID and
    any fetched momentum at the anchor height, and refuses a range that ends
    at or below the anchor height. The verifier checks the proof against its
@@ -145,8 +181,8 @@ check blocks of different ages. An older block otherwise returns `REFUSED` with
    `ParseTokenStandard` read them. Nodes write a hash as `%x` does.
 4. After rc2, an accepted `VerifyAccountBlock` result or `VerifySegment` item
    also carries the block's type, recipient, amount, token standard, consumed
-   send hash and data hash in
-   `Block`. The verifier recomputed the block hash from these values, so read
+   send hash and data hash in `Block`. The verifier recomputed the block hash
+   from these values, so read
    them here instead of parsing the bundle again. A second parser can read
    different values from the same bytes, for example with repeated or
    differently cased keys. The fields describe the block alone. A send does
@@ -183,13 +219,14 @@ fingerprint](verification-context.md) before pinning it.
 
 Set `opts.ExpectedContext` to that reviewed pin before calling
 `spv.LoadTrustedState(path, anchor, opts)`. The same pin can also be
-checked by `spv.NewVerifiedState` before the first extension. Store the pin that
-you reviewed. A pin computed from the current options at every start always matches
-them, so a missing schedule would go unnoticed. The checkpoint
-must already exist. For a missing file `errors.Is(err, fs.ErrNotExist)` is true.
-Protect its provenance and storage, including trust
-in evicted ancestry. Matching the settings pin and revalidating the
-retained window cannot authenticate the file's history.
+checked by `spv.NewVerifiedState` before the first extension. Store the pin
+that you reviewed. A pin computed from the current options at every start
+always matches them, so a missing schedule would go unnoticed.
+
+The checkpoint must already exist. For a missing file
+`errors.Is(err, fs.ErrNotExist)` is true. Protect its provenance and storage,
+including trust in evicted ancestry. Matching the settings pin and revalidating
+the retained window cannot authenticate the file's history.
 
 Use `state.ContextFingerprint()` to read the settings fingerprint from an
 initialized, extended, or reopened state. Compare it with the independently
