@@ -19,6 +19,7 @@ type watchEvent struct {
 	Command                 string                     `json:"command"`
 	Event                   string                     `json:"event"`
 	StateTip                chain.HashHeight           `json:"state_tip"`
+	StateTipTimestampUnix   uint64                     `json:"state_tip_timestamp_unix"`
 	PreviousTipHeight       *uint64                    `json:"previous_tip_height"`
 	CandidateTip            *chain.HashHeight          `json:"candidate_tip"`
 	TargetHeight            *uint64                    `json:"target_height"`
@@ -152,6 +153,7 @@ func (l *Loop) logEvent(state verify.VerifiedState, event watchEvent) error {
 	tip, _ := state.Tip()
 	event.SchemaVersion, event.Command = 1, "watch"
 	event.StateTip = chain.HashHeight{Hash: tip.HeaderHash, Height: tip.Height}
+	event.StateTipTimestampUnix = tip.TimestampUnix
 	event.Context = context
 	event.StateTrust = append([]verify.TrustAssumption{}, state.TrustAssumptions()...)
 	event.SourceTrust = []verify.TrustAssumption{verify.TrustRPCQuorum}

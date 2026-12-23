@@ -28,6 +28,7 @@ type cliWatchEvent struct {
 	Command                 string                            `json:"command"`
 	Event                   string                            `json:"event"`
 	StateTip                chain.HashHeight                  `json:"state_tip"`
+	StateTipTimestampUnix   uint64                            `json:"state_tip_timestamp_unix"`
 	PreviousTipHeight       *uint64                           `json:"previous_tip_height"`
 	CandidateTip            *chain.HashHeight                 `json:"candidate_tip"`
 	TargetHeight            *uint64                           `json:"target_height"`
@@ -196,7 +197,7 @@ func testCompiledWatchJSONEvents(t *testing.T, once bool) {
 				}
 			}
 			started, tick := events[0], events[1]
-			if started.Event != "started" || started.StateTip.Hash != headers[4].HeaderHash || started.Verification != nil {
+			if started.Event != "started" || started.StateTip.Hash != headers[4].HeaderHash || started.StateTipTimestampUnix != headers[4].TimestampUnix || started.Verification != nil {
 				t.Fatal("startup did not identify the trusted resume point")
 			}
 			if once {
@@ -241,7 +242,7 @@ func testCompiledWatchJSONEvents(t *testing.T, once bool) {
 					t.Fatal("changed target claimed verification or lost its refusal category")
 				}
 			}
-			if tick.Event != wantEvent || tick.StateTip.Height != wantTip.Height || tick.StateTip.Hash != wantTip.HeaderHash {
+			if tick.Event != wantEvent || tick.StateTip.Height != wantTip.Height || tick.StateTip.Hash != wantTip.HeaderHash || tick.StateTipTimestampUnix != wantTip.TimestampUnix {
 				t.Fatal("watch event differs from the independently pinned tip")
 			}
 			resumed, err := verify.LoadTrustedState(statePath, c.Transition.Anchor, opts)
