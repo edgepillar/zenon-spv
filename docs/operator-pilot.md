@@ -138,7 +138,8 @@ sections in their order: [initialize](#initialize-with-pinned-settings),
 `python3` block. Each command prints its name and exit code, and the last block shows
 the result. The schedule ends 300 momentums after the anchor, so `watch` refuses later
 headers. A program that follows the chain without an end uses
-[known producers](producer-set-verification.md#11-known-producers) instead. The same shell can then try the
+[known producers](producer-set-verification.md#11-known-producers) instead. The same
+shell can then try the
 [query consumer](query-report-consumer.md#try-it-on-the-trial-report) on this
 report. Delete `$PRIVATE` when you finish.
 
