@@ -333,6 +333,35 @@ func (s VerifiedState) VerifyAccountBlock(proofs HeaderBundle, account [20]byte,
 		fmt.Sprintf("the bundle does not contain block %d of %s", height, FormatAddress(account))), nil
 }
 
+// ProducerSupport tells how far known producers support the retained momentums.
+type ProducerSupport struct {
+	Listed        int    // different producers in the list
+	Active        int    // how many of them signed a retained momentum
+	ThroughHeight uint64 // last momentum with the required support, or 0 for none
+}
+
+// ProducerSupport finds the last retained momentum that at least minimum different known
+// producers have signed, either this momentum or a later one. Every earlier retained
+// momentum is supported too.
+//
+// Without a producer schedule, a header with any key is accepted, so whoever supplies
+// the headers can make up momentums. They cannot reach the minimum without the keys of
+// that many known producers. Before relying on a block, check that its MomentumHeight is
+// not above ThroughHeight. Use a minimum of 10 or more, because one operator can run
+// several producers, and retain more headers than that. Support is not finality.
+//
+// knownProducersJSON is a producer schedule file. Only the producers in it count, not its
+// heights, so a file from an earlier time still works for later momentums. The caller is
+// responsible for a trustworthy list.
+func (s VerifiedState) ProducerSupport(knownProducersJSON []byte, minimum int) (ProducerSupport, error) {
+	schedule, err := verify.DecodeProducerScheduleJSON(knownProducersJSON)
+	if err != nil {
+		return ProducerSupport{}, err
+	}
+	support, err := s.state.ProducerSupport(verify.KnownProducersIn(schedule), minimum)
+	return ProducerSupport(support), err
+}
+
 // Save atomically replaces the given local checkpoint. The caller coordinates
 // exclusive writes to the path and protects the resulting file's provenance.
 func (s VerifiedState) Save(path string) error {

@@ -9,10 +9,10 @@ Pin the source revision you reviewed. The
 [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
 pre-release tag pins `a834515`:
 `go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. That tag lacks
-`VerifyAccountBlock`, `Result.Block`, `AccountBlock`, the `BlockType` and `Reason`
-constants, `ParseGenesisConfigJSON`, and the functions that read and write addresses
-and token standards as text. They were added on `main` later, so pin a later reviewed
-revision to use them.
+`VerifyAccountBlock`, `ProducerSupport`, `Result.Block`, `AccountBlock`, the
+`BlockType` and `Reason` constants, `ParseGenesisConfigJSON`, and the functions that
+read and write addresses and token standards as text. They were added on `main` later,
+so pin a later reviewed revision to use them.
 
 ## Check a payment
 
@@ -31,9 +31,9 @@ headers](fetch-bundle.md#headers-for-a-resumed-state) and pass them to `Extend`.
 `RetainHeaders` to 4096, so that the state reaches back at least eleven hours. With the
 default only one momentum can be checked.
 
-Without a [producer schedule](#select-trust-inputs), whoever supplies the headers can
-make up momentums, with payments in them. A result shows that a schedule was used: its
-`TrustAssumptions` then contain `spv.TrustExternalProducerSchedule`.
+Without more, whoever supplies the headers can make up momentums, with payments in them.
+With [known producers](producer-set-verification.md#11-known-producers) this takes the keys
+of at least ten real producers. Make their list `producers.json` [once](accept-payments.md#prepare).
 
 **2. Find the payment.** [A node lists](accept-payments.md#how-it-works) the payments to
 an address. Each entry has the payer's `address`, the `height` and the `hash` of the
@@ -58,6 +58,13 @@ if err != nil {
 }
 if result.Outcome != spv.OutcomeAccept {
 	return fmt.Errorf("not confirmed: %s: %s", result.Reason, result.Message)
+}
+support, err := state.ProducerSupport(knownProducers, 10) // the bytes of producers.json
+if err != nil {
+	return err
+}
+if result.MomentumHeight > support.ThroughHeight {
+	return errors.New("wait: fewer than ten known producers support this momentum")
 }
 payment := result.Block
 if payment.BlockType != spv.BlockTypeUserSend || payment.ToAddress != me ||
@@ -127,9 +134,10 @@ schedule mandatory. Select these inputs independently of evidence providers.
 With the profile omitted, header verification supports v1.
 
 Without a schedule, headers signed by any key are accepted. Whoever supplies the
-headers can then make up momentums after your anchor, with payments in them. Take
-headers only from nodes that you trust, or use a [producer
-schedule](producer-set-verification.md) from another source than the headers.
+headers can then make up momentums after your anchor, with payments in them. A schedule
+cannot cover momentums that do not exist yet. For new momentums use
+[known producers](producer-set-verification.md#11-known-producers) with
+`ProducerSupport`, or take headers only from nodes that you trust.
 
 To try the API on live data first, make the three files with the operator
 guide's [trial inputs](operator-pilot.md#trial-inputs-from-public-nodes). Pass

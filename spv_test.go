@@ -221,6 +221,50 @@ func TestAccountBlockMustBeTheSelectedOne(t *testing.T) {
 	}
 }
 
+// All headers of the fixture have one producer.
+func TestPublicProducerSupport(t *testing.T) {
+	anchor, opts, headers, _ := publicFixture(t)
+	state := extendFixture(t, anchor, opts, wire(t, headers))
+	list := func(chainID uint64, producer chain.Address) []byte {
+		t.Helper()
+		schedule, err := verify.NewProducerSchedule(chainID, []verify.ProducerCoverage{{FromHeight: 7, ThroughHeight: 7}},
+			[]verify.ProducerEntry{{Height: 7, TimestampUnix: 70, ProducingAddr: producer}}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(schedule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	producer := chain.PubKeyToAddress(headers.Headers[0].PublicKey)
+	known := list(anchor.ChainID, producer)
+	if got, err := state.ProducerSupport(known, 1); err != nil || got != (spv.ProducerSupport{Listed: 1, Active: 1, ThroughHeight: 5017}) {
+		t.Errorf("known producer: %+v %v", got, err)
+	}
+	producer[3] ^= 1
+	if got, err := state.ProducerSupport(list(anchor.ChainID, producer), 1); err != nil || got != (spv.ProducerSupport{Listed: 1}) {
+		t.Errorf("unknown producer: %+v %v", got, err)
+	}
+	for name, tc := range map[string]struct {
+		state   spv.VerifiedState
+		list    []byte
+		minimum int
+	}{
+		"minimum above the list": {state, known, 2},
+		"no minimum":             {state, known, 0},
+		"no list":                {state, nil, 1},
+		"a changed list":         {state, bytes.Replace(known, []byte("70"), []byte("71"), 1), 1},
+		"another chain":          {state, list(1, producer), 1},
+		"zero state":             {spv.VerifiedState{}, known, 1},
+	} {
+		if got, err := tc.state.ProducerSupport(tc.list, tc.minimum); err == nil || got != (spv.ProducerSupport{}) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+}
+
 func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {
 	anchor, opts, headers, proofs := publicFixture(t)
 	state := extendFixture(t, anchor, opts, wire(t, headers))

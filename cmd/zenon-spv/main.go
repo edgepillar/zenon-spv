@@ -95,7 +95,7 @@ const usage = `zenon-spv — resource-bounded Zenon SPV verifier
 Usage:
   zenon-spv version            [--json]
   zenon-spv inspect-config     [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--json]
-  zenon-spv inspect-state      --state <path> [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--json]
+  zenon-spv inspect-state      --state <path> [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--json]
   zenon-spv inspect-experimental-batch-config --config <path>
   zenon-spv query-experimental-batch-entry --config <path> --request <path> --expect-header-context <64-hex> --expect-query-context <64-hex> [--compare-gateway] <bundle.json>
   zenon-spv inspect-experimental-batch-context-config --config <path>
@@ -218,6 +218,13 @@ inspect-state --json emits a separate inspection report with the effective
 retained range, depth-eligible heights, settings, and external trust inputs.
 No bundle is accepted or proof outcome reported. A missing/empty state exits 2.
 See docs/state-inspection.md for interpretation and read-only boundaries.
+
+--known-producers <path> with inspect-state reports the last momentum that at least
+--min-known-producers <N> (default 10) different producers of a schedule file have
+signed, themselves or through a later momentum. Nodes cannot make up momentums that
+reach this number without the keys of so many producers. The heights of the file do
+not matter, so a schedule from an earlier time works. This is not finality. See
+docs/producer-set-verification.md#11-known-producers.
 
 --retained-only is available on verify-commitment, verify-segment, and
 verify-state-value. It requires --state pointing to a nonempty trusted local

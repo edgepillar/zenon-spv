@@ -617,6 +617,83 @@ is no longer an open question (Codex P2 resolved in §4).
 
 ---
 
+## 11. Known producers
+
+A schedule names the producer of each momentum in a range, so it cannot cover momentums
+that do not exist yet. A program that follows the chain, for example a
+[shop](accept-payments.md), needs protection for exactly these. After rc2, the producers
+of an old schedule can serve as *known producers*.
+
+**The rule.** A producer supports the momentum that it signed and every earlier one,
+because each momentum contains the hash of the one before it. `inspect-state
+--known-producers <schedule>` and `ProducerSupport` in the
+[Go package](public-go-api.md#check-a-payment) return the last momentum that at least N
+different known producers support. N is 10 by default. A program then relies only on
+blocks up to this momentum.
+
+**What it achieves.** Without a schedule, the verifier accepts momentums with any key, so
+the nodes that supply the headers can make them up. Assume that the list is right, and
+that fewer than N of its producers cooperate with these nodes or have lost their keys.
+Then at least one honest producer supports every momentum up to the returned height. An
+honest producer adds a momentum only to a chain that its own node has checked, including
+the producer of each momentum. So none of these momentums is made up.
+
+**What it does not achieve.**
+
+- **It is as good as the list.** The hash of a momentum does not cover the public key, so
+  a checkpoint does not authenticate the producers before it: a node can sign real
+  momentums again with another key.
+- **One operator can run several producers.** In December 2026, five producers with 13
+  percent of the momentums had names from one series. Therefore N is 10 and not 5.
+- **It does not say which branch survives.** After a split of the network, both branches
+  have real producers. On 15 November 2026, at momentum 14,671,390, the number of
+  producers fell from 86 to 42 at once. That momentum confirmed a transaction that older
+  versions of the node refuse. A node also replaces up to 30 of its momentums with a longer
+  branch, so a block with more than 30 momentums after it cannot be replaced this way. In a
+  split, only an updated node of your own tells which branch your version follows.
+- **Old keys.** A producer that has stopped can lose or sell its key. The report shows how
+  many of the listed producers are active, which means that they signed a momentum in the
+  state.
+- **No slot check.** The rule does not show that a producer was elected for its slot.
+
+**A list that does not depend on your nodes.** This command makes the list of the
+producers before the built-in checkpoint 13,000,000:
+
+```sh
+derive-producer-schedule --peers "$PEERS" --from 12995905 --through 13000000 \
+  --out producers.json
+```
+
+On 23 December 2026, two public nodes gave the `schedule_hash`
+`0009e6ae0df4233060b4515851d5077e5e2ed346ee9a62ff1e6284f7408332bf`. If your nodes give the
+same hash, you have the same 86 producers. You then trust this page for the list, as you
+trust the program for the checkpoint.
+
+**A new list.** Make one when few of the listed producers are still active. Make it twice,
+once with your nodes and once only with nodes that your program does not use. Both must
+print the same `schedule_hash`. It is not enough to compare the hash of a momentum with an
+explorer. That hash does not cover the key, so dishonest nodes can serve the real
+momentums with signatures of their own. A list from them would contain their keys and
+switch the protection off.
+
+**Measurement.** In the 5,000 momentums up to 14,886,752, on 23 December 2026, 47 of the 98
+registered producers signed, none more than 3.3 percent, and 34 percent of the slots were
+empty. The table shows how many momentums came after a block until ten known producers
+supported it:
+
+| List made from momentums | Listed | Active | They signed | Median | 99 percent | Longest |
+| --- | --- | --- | --- | --- | --- | --- |
+| 13,995,001 to 14,000,000 | 83 | 43 | 90% | 10 | 14 | 16 |
+| 12,995,905 to 13,000,000 | 86 | 41 | 86% | 11 | 15 | 19 |
+| 10,000,001 to 10,005,000 | 88 | 35 | 68% | 14 | 22 | 26 |
+| 5,000,001 to 5,005,000 | 86 | 19 | 35% | 35 | 75 | 103 |
+| 1,000,001 to 1,005,000 | 74 | 15 | 25% | 64 | 138 | 164 |
+
+An old list still works, but more of its keys are idle. With the first two lists, 20 known
+producers supported every block after 45 momentums at most.
+
+---
+
 ## Sources
 
 - vault `decisions/0004-producer-set-quorum-check.md` — original
@@ -630,6 +707,9 @@ is no longer an open question (Codex P2 resolved in §4).
   `ElectionByTime` resolves to a per-tick `electionResult` with a
   `Producers []ProducerEvent` list pinning each producer to a
   `StartTime`.
+- `reference/go-zenon/pillar/worker_momentum.go` and
+  `reference/go-zenon/verifier/momentum.go` — a producer extends the frontier of its
+  own node, which has checked every momentum, including its producer.
 - `reference/go-zenon/chain/nom/momentum.go:84-90` —
   `momentum.Producer() = types.PubKeyToAddress(m.PublicKey)`,
   matching the SPV's existing `chain.PubKeyToAddress` path.

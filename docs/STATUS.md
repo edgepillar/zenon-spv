@@ -122,6 +122,10 @@ hash, so a payment check need not parse the bundle a second time.
 caller names, and refuses evidence for any other block. Four functions read and write
 addresses and token standards as `z1…` and `zts1…` text, and the reason codes have
 constants.
+`spv.ProducerSupport` and `inspect-state --known-producers` tell how far at least ten
+[known producers](producer-set-verification.md#11-known-producers) support the headers.
+A program that relies only on blocks up to this momentum needs no schedule for new
+momentums. Its nodes cannot make up such a block without the keys of ten producers.
 `fetch-bundle --genesis-config` now refuses a header window that starts below
 the anchor height and a proof-only range that ends at or below it, because a
 state from that anchor cannot use them. On Windows, a retained-only query or

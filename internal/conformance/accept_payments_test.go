@@ -12,10 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
 // The program in docs/accept-payments.md runs as printed, with other settings and one
@@ -25,7 +27,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	bins := buildQueryCLIs(t, "zenon-spv", "fetch-bundle")
 	python := findPython(t)
 	c, bundle := delayedInclusionBundle(t)
-	opts, _ := delayedOptions(t, c)
+	opts, schedule := delayedOptions(t, c)
 	peer := newDelayedCLIPeer(t, c)
 
 	momentums := map[chain.Hash]uint64{}
@@ -52,6 +54,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	dir := t.TempDir()
 	writeCLIJSON(t, dir, "anchor.json", c.Chain.Anchor)
 	writeCLIJSON(t, dir, "profile.json", opts.Policy.ProtocolProfile)
+	writeCLIJSON(t, dir, "producers.json", schedule)
 	seed := bundle
 	seed.Headers, seed.Commitments, seed.Segments = bundle.Headers[:6], nil, nil
 	settings := []string{"--genesis-config", filepath.Join(dir, "anchor.json"), "--protocol-profile", filepath.Join(dir, "profile.json")}
@@ -81,6 +84,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	replace("z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7", shop)
 	replace("https://my.hc1node.com:35997,https://node.zenonhub.io:35997", first+","+second)
 	replace(`"--retain-headers", "4096"]`, `"--retain-headers", "4096", "--protocol-profile", "profile.json"]`)
+	replace(`"--min-known-producers", "10"]`, `"--min-known-producers", "1"]`) // one key signed all recorded momentums
 	replace("        time.sleep(30)\n", "        break\n")
 	run := func() (string, error) {
 		t.Helper()
@@ -134,6 +138,22 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 			t.Errorf("with %s: %s", change[1], out)
 		}
 		replace(change[1], change[0])
+	}
+	// Nor do they count if no known producer supports the momentums, as when the nodes make them up.
+	if err := os.Remove(filepath.Join(dir, "shop.db")); err != nil {
+		t.Fatal(err)
+	}
+	entries := slices.Clone(schedule.Entries)
+	for i := range entries {
+		entries[i].ProducingAddr[7] ^= 1
+	}
+	others, err := verify.NewProducerSchedule(schedule.ChainID, schedule.Coverage, entries, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCLIJSON(t, dir, "producers.json", others)
+	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "too few known producers") {
+		t.Errorf("unknown producers: %s", out)
 	}
 	replace(shop, shop[:len(shop)-1]+"q")
 	if out, err := run(); err == nil || !strings.Contains(out, "is mistyped") {
