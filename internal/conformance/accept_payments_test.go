@@ -65,7 +65,8 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, program, found := strings.Cut(string(page), "```python\n")
+	// Git can check out the page with CRLF on Windows.
+	_, program, found := strings.Cut(strings.ReplaceAll(string(page), "\r\n", "\n"), "```python\n")
 	program, _, closed := strings.Cut(program, "```\n")
 	if !found || !closed {
 		t.Fatal("the page has no Python program")
