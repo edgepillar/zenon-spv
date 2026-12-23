@@ -124,6 +124,11 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if strings.Count(out, "\n") != 2 {
 		t.Errorf("unexpected output: %s", out)
 	}
+	query := exec.Command(python, "-c", "import sqlite3; print(*sqlite3.connect('shop.db').execute('SELECT momentum, time, amount FROM payments ORDER BY momentum'))")
+	query.Dir = dir
+	if rows, err := query.CombinedOutput(); err != nil || strings.TrimSpace(string(rows)) != "(5003, 1700000020, '1000') (5007, 1700000060, '2000')" {
+		t.Errorf("recorded payments: %s %v", rows, err)
+	}
 	// A new process does not count them again.
 	if out := pass(); out != "" {
 		t.Errorf("second pass: %s", out)
@@ -168,12 +173,27 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	}
 	// verify-segment refuses them too, even if the program does not look at the support first.
 	replace("        last = min(last, supported)\n", "")
-	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "ReasonTooFewKnownProducers") {
-		t.Errorf("unknown producers without the first look: %s", out)
+	out = strings.ReplaceAll(pass(), "\r\n", "\n")
+	for _, payment := range payments[:2] {
+		refusal := fmt.Sprintf("block %v of %v: zenon-spv: exit 2: ReasonTooFewKnownProducers\n", payment["height"], payment["address"])
+		if strings.Contains(out, "paid") || !strings.Contains(out, refusal) {
+			t.Errorf("unknown producers without the first look: %s\nwant %s", out, refusal)
+		}
 	}
-	replace(shop, shop[:len(shop)-1]+"q")
-	if out, err := run(); err == nil || !strings.Contains(out, "is mistyped") {
-		t.Errorf("a mistyped address gave %v: %s", err, out)
+	// The page explains this message too.
+	if err := os.Remove(filepath.Join(dir, "known-producers.json")); err != nil {
+		t.Fatal(err)
+	}
+	if out := pass(); strings.TrimSpace(out) != "later: zenon-spv: exit 70: known_producers" {
+		t.Errorf("missing list: %s", out)
+	}
+	mistyped := shop
+	for _, text := range []string{shop[:len(shop)-1] + "q", shop[:len(shop)-1], shop + "q", "z1b" + shop[3:], "Z" + shop[1:], ""} {
+		replace(`"`+mistyped+`"  #`, `"`+text+`"  #`)
+		if out, err := run(); err == nil || strings.TrimSpace(out) != text+" is mistyped" && text != "" {
+			t.Errorf("the address %q gave %v: %s", text, err, out)
+		}
+		mistyped = text
 	}
 }
 

@@ -62,7 +62,7 @@ and start it with `python3 shop.py`. It prints a line for each payment and keeps
 card.
 
 ```python
-import json, sqlite3, subprocess, tempfile, time, urllib.request
+import json, re, sqlite3, subprocess, tempfile, time, urllib.request
 
 SHOP = "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"  # the address that receives the payments
 TOKEN = "zts1znnxxxxxxxxxxxxx9z4ulx"  # ZNN
@@ -72,19 +72,17 @@ STATE = ["--state", "state.json", *ANCHOR, "--retain-headers", "4096"]
 PRODUCERS = ["--known-producers", "known-producers.json", "--min-known-producers", "10"]
 
 
-def raw(text):
-    """The bytes of a z1... or zts1... text in hexadecimal, as in a bundle."""
-    prefix, data = text.split("1", 1)
-    values = ["qpzry9x8gf2tvdw0s3jn54khce6mua7l".index(c) for c in data]
-    check = 1
+def check(text):
+    """Stops the program if a z1... or zts1... text is mistyped."""
+    prefix, _, data = text.partition("1")
+    values = ["qpzry9x8gf2tvdw0s3jn54khce6mua7l".find(c) for c in data]
+    total = 1
     for value in [ord(c) >> 5 for c in prefix] + [0] + [ord(c) & 31 for c in prefix] + values:
-        top, check = check >> 25, (check & 0x1FFFFFF) << 5 ^ value
+        top, total = total >> 25, (total & 0x1FFFFFF) << 5 ^ value
         for bit, part in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
-            check ^= part * (top >> bit & 1)
-    if check != 1:
-        raise ValueError(f"{text} is mistyped")
-    bits = "".join(f"{value:05b}" for value in values[:-6])
-    return f"{int(bits, 2):0{len(bits) // 4}x}"
+            total ^= part * (top >> bit & 1)
+    if total != 1 or -1 in values:
+        raise SystemExit(f"{text} is mistyped")
 
 
 def run(*command):
@@ -92,8 +90,8 @@ def run(*command):
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
         text = " ".join((result.stderr or result.stdout).split())
-        reason = text.partition('"error":')[2].partition("}")[0] or "..." + text[-300:]
-        raise RuntimeError(f"{command[0]}: exit {result.returncode}: {reason}")
+        reasons = re.findall(r'"(?:stage|reason)":"(\w+)"', text)  # in a JSON report
+        raise RuntimeError(f"{command[0]}: exit {result.returncode}: {' '.join(reasons) or '...' + text[-300:]}")
     return result.stdout
 
 
@@ -140,14 +138,14 @@ def checkable():
 
 
 def verified(payer, height, momentum):
-    """The block of a payment, after the nodes agreed on it and the verifier accepted it."""
+    """The block of a payment and its momentum, if the nodes agree on them and the verifier accepts them."""
     with tempfile.TemporaryDirectory() as folder:  # each check needs a file of its own
         bundle = folder + "/bundle.json"
         run("fetch-bundle", *PEERS, *ANCHOR, "--proof-only", "--height", str(momentum), "--count", "1",
             "--segments", f"{payer}:{height}", "--out", bundle)
-        run("zenon-spv", "verify-segment", "--retained-only", *STATE, *PRODUCERS, bundle)
-        with open(bundle) as file:
-            return json.load(file)["segments"][0]["blocks"][0]
+        report = run("zenon-spv", "verify-segment", "--retained-only", "--json", "--show-blocks", *STATE, *PRODUCERS, bundle)
+    row = json.loads(report)["results"][0]
+    return row["block"], row["momentum"]
 
 
 reported = set()
@@ -155,32 +153,32 @@ reported = set()
 
 def check_payments(db):
     first, last = checkable()
-    for name, payer, height, momentum in listed():
-        if momentum > last or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
+    for name, payer, height, confirmed in listed():
+        if confirmed > last or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
             continue  # too early, or done
-        if momentum < first:
+        if confirmed < first:
             if name not in reported:
                 print(f"block {height} of {payer} is older than the state, so it is not checked")
             reported.add(name)
             continue
         try:
-            block = verified(payer, height, momentum)
+            block, momentum = verified(payer, height, confirmed)
         except Exception as error:
             print(f"block {height} of {payer}:", error)
             continue
-        ours = block["toAddress"] == raw(SHOP) and block["tokenStandard"] == raw(TOKEN) and block["blockType"] in (2, 4)
-        amount = block["amount"] if ours else 0
+        ours = block["to_address"] == SHOP and block["token_standard"] == TOKEN and block["block_type"] in (2, 4)
+        amount = block["amount"] if ours else "0"
         with db:  # one transaction, so settle the order here as well
-            new = db.execute("INSERT OR IGNORE INTO payments VALUES (?, ?, ?, ?)",
-                             (block["hash"], amount, momentum, block["dataHash"])).rowcount
-        if new and amount:
+            new = db.execute("INSERT OR IGNORE INTO payments VALUES (?, ?, ?, ?, ?)",
+                             (block["hash"], amount, momentum["height"], momentum["timestamp_unix"], block["data_hash"])).rowcount
+        if new and amount != "0":
             print("paid:", amount, "by", payer, "in block", block["hash"])
 
 
 if __name__ == "__main__":
-    raw(SHOP), raw(TOKEN)  # stops here if one of them is mistyped
+    check(SHOP), check(TOKEN)
     db = sqlite3.connect("shop.db")
-    db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, data_hash TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount TEXT, momentum INTEGER, time INTEGER, data_hash TEXT)")
     while True:
         try:
             check_payments(db)
@@ -198,13 +196,14 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   Python `hashlib.sha3_256(b"order 1234").hexdigest()`.
 - Do not accept the hash of a block as proof that this customer paid. Everybody can copy
   it from an explorer.
-- Ignore a payment that is older than the order. Compare its `momentum` with the height of
-  the chain at the time of the order.
+- Ignore a payment that is older than the order. `time` is the time of its momentum, in
+  seconds since 1970. Allow ten minutes for a wrong clock.
 - Mark the order as paid in the transaction that records the payment. Then a crash
   cannot separate the two.
 - Calculate prices with integers or `Decimal`. `1.1 * 10**8` is 110000000.00000001, and an
   exact payment would be too small. ZNN and QSR have 8 decimals, and another token can
-  have another number.
+  have another number. `amount` is stored as text, because an amount with 18 decimals can
+  be too large for an integer of SQLite.
 
 ## When a payment does not arrive
 

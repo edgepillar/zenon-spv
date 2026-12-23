@@ -56,7 +56,7 @@ func (o *selectionOption) Set(raw string) error {
 func registerSelectionGuards(fs *flag.FlagSet) func() error {
 	var guarded []*selectionOption
 	fs.VisitAll(func(f *flag.Flag) {
-		if f.Name != "json" && f.Name != "show-context" && f.Name != "expect-context" {
+		if f.Name != "json" && f.Name != "show-context" && f.Name != "show-blocks" && f.Name != "expect-context" {
 			o := &selectionOption{flag: f, value: f.Value}
 			f.Value = o
 			guarded = append(guarded, o)

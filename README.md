@@ -262,6 +262,9 @@ units of which 100,000,000 are 1 ZNN:
 python3 -c "import json,sys; print(json.load(sys.stdin)['segments'][0]['blocks'][0]['amount'])" < /tmp/bundle.json
 ```
 
+A build of `main` shows it itself, with the recipient, the token and the time of the
+payment, if you add `--show-blocks` to Step 4.
+
 [Accept payments](docs/accept-payments.md) shows a complete program for a shop.
 
 For a recent block, let `watch` follow the chain [from the latest
@@ -339,8 +342,9 @@ bundle or RPC refresh:
 
 Supply the matching anchor/profile for non-default state. See
 [state inspection](docs/state-inspection.md) for effective window/depth ranges
-and the distinction between successful inspection and proof verification. The time of the
-`tip` shows whether `watch` still follows the chain.
+and the distinction between successful inspection and proof verification. A build of
+`main` also shows the time of the `tip`, which tells whether `watch` still follows the
+chain.
 
 ## Subcommand cheatsheet
 

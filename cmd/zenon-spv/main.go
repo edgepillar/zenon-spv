@@ -105,7 +105,7 @@ Usage:
   zenon-spv export-experimental-snapshot-header-state --config <path> --expect-header-context <64-hex> --expect-height <height> --expect-header-hash <64-hex> [--trusted-state <path> --expect-state-sha256 <64-hex>] [--projection-report <path> --expect-projection-sha256 <64-hex>] [<momentums.json>]
   zenon-spv verify-headers     [--window {low|medium|high}] [--genesis-config <path>] [--state <path>] [--schedule <path>] <bundle.json>
   zenon-spv verify-commitment  [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] [--known-producers <path>] <bundle.json>
-  zenon-spv verify-segment     [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] [--known-producers <path>] <bundle.json>
+  zenon-spv verify-segment     [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] [--known-producers <path>] [--show-blocks] <bundle.json>
   zenon-spv verify-state-value [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] [--known-producers <path>] <bundle.json>
   zenon-spv watch              [--peers <urls>|--rpc <url>] --state <path> [--schedule <path>] [--genesis-config ...]
                                [--window ...] [--interval <dur>] [--safety-margin <n>] [--batch-size <n>] [--quorum <k>]
@@ -174,7 +174,8 @@ Trust, state, policy, input and execution options must each occur at most once,
 including identical repeats or mixed single/double-dash spellings. A repeated
 --retained-only cannot disable read-only mode, and a repeated watch --once
 cannot start a continuous loop. Repeats exit 64 before files, writer locks or
-RPC. --json and --show-context retain their ordinary presentation semantics.
+RPC. --json, --show-context and --show-blocks retain their ordinary presentation
+semantics.
 An empty path for --genesis-config, --protocol-profile, --schedule,
 --known-producers or --state also exits 64, so an unset shell variable cannot turn
 a check off.
@@ -200,6 +201,10 @@ on verify-*, inspect-state, and watch. A mismatch is a setup error (exit 70),
 not a proof verdict. Obtain and review settings with inspect-config first.
 Existing state may be loaded/revalidated and a writer lock acquired before the
 comparison. The fingerprint does not authenticate provenance, peers, or binaries.
+
+--show-blocks lets verify-segment also report the fields of every accepted block,
+such as recipient, token and amount, and the time of the momentum that confirmed it.
+So a program that checks a payment need not read the bundle itself.
 
 --json selects a single schema-versioned JSON report for verify-* commands.
 It includes captured settings, per-item outcomes and guarantees, and separate
@@ -304,6 +309,7 @@ type verifierContext struct {
 	opts         verify.VerifyOptions
 	statePath    string
 	retainedOnly bool
+	showBlocks   bool
 	output       *verificationOutput
 }
 
@@ -321,6 +327,7 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 	profilePath := fs.String("protocol-profile", "", "path to an operator-attested momentum activation profile")
 	jsonOutput := fs.Bool("json", false, "emit one versioned JSON verification report")
 	showContext := fs.Bool("show-context", false, "print captured verification settings without private provenance metadata")
+	showBlocks := fs.Bool("show-blocks", false, "also report the fields of every accepted block, and the momentum that confirmed it (verify-segment only)")
 	expectedContext := registerContextPin(fs)
 	statePath := fs.String("state", "", "path to persisted HeaderState; load if present, save after ACCEPT")
 	retainedOnly := fs.Bool("retained-only", false, "query an existing trusted state without new headers or state writes (proof commands only)")
@@ -344,6 +351,10 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 	pin, err := parseContextPin(expectedContext)
 	if err != nil {
 		_, _ = fmt.Fprintln(out.diagnostics, err)
+		return verifierContext{}, 64
+	}
+	if *showBlocks && name != "verify-segment" {
+		_, _ = fmt.Fprintf(out.diagnostics, "%s does not take --show-blocks, because only verify-segment checks blocks\n", name)
 		return verifierContext{}, 64
 	}
 	proofCommand := name == "verify-commitment" || name == "verify-segment" || name == "verify-state-value"
@@ -508,6 +519,7 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 		opts:         opts,
 		statePath:    *statePath,
 		retainedOnly: *retainedOnly,
+		showBlocks:   *showBlocks,
 		output:       out,
 	}, 0
 }

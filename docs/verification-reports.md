@@ -117,6 +117,21 @@ Each result row contains:
   for empty lists. A missing guarantee is not established. Never combine
   guarantees from unrelated rows into a stronger claim about one target.
 
+With `--show-blocks`, `verify-segment` adds two members to the row of every accepted
+block. Other rows do not have them:
+
+- `block`: the block's `address`, `height`, `hash`, `block_type`, `to_address`,
+  `token_standard`, `amount`, `from_block_hash` and `data_hash`. The verifier calculated
+  the hash of the block from these values, so read them here instead of in the bundle.
+  Addresses and tokens have their usual text form, `z1…` and `zts1…`. `amount` is a string
+  with an integer in base units, because many JSON readers round large numbers. Block type
+  2 is a send of a user, 3 a receive, and 4 and 5 are the same for an embedded contract.
+- `momentum`: `hash`, `height` and `timestamp_unix` of the momentum that confirmed the
+  block, in seconds since 1970. The time is the one that its producer signed.
+
+The text report shows the same after each accepted block. `v0.1.0-rc2` does not have this
+option, and the [reference consumer](query-report-consumer.md) refuses a report with it.
+
 Reference scopes and indices:
 
 | Scope | Reference |

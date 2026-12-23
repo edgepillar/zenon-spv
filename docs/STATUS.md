@@ -123,6 +123,9 @@ caller names, and refuses evidence for any other block. Four functions read and 
 addresses and token standards as `z1…` and `zts1…` text, and the reason codes have
 constants. `TimeAtHeight` gives the time of a retained momentum, and `inspect-state`
 the times of the oldest one and of the tip. So a program notices nodes that stand still.
+`verify-segment --show-blocks` reports the recipient, token and amount of every accepted
+block and the time of its momentum, so that programs in other languages need not read the
+bundle.
 With `--known-producers`, or `KnownProducersJSON` in the Go package, a block is accepted
 only in a momentum that at least ten
 [known producers](producer-set-verification.md#11-known-producers) support. This needs no
