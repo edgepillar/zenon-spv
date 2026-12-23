@@ -6,9 +6,11 @@ audit history.
 
 ## Start here
 
-- **Try it on live data:** the operator guide's
-  [trial](operator-pilot.md#trial-inputs-from-public-nodes), and then the
-  [query consumer](query-report-consumer.md#try-it-on-the-trial-report).
+- **Try it on live data:** the README checks [a real
+  payment](../README.md#try-it-against-live-mainnet) in a few seconds. The operator
+  guide's [trial](operator-pilot.md#trial-inputs-from-public-nodes) adds a producer
+  schedule and saved settings, and the
+  [query consumer](query-report-consumer.md#try-it-on-the-trial-report) reads its report.
 - **Use it in a program:** the [Go API](public-go-api.md), for example to
   [check a payment](public-go-api.md#check-a-payment), also
   [from another language](retained-state-queries.md#check-a-payment-from-another-language),
