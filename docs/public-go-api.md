@@ -125,6 +125,10 @@ zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 \
   --known-producers known-producers.json --json
 ```
 
+Take the program and the package from the same version. A new version can contain a newer
+checkpoint. Then the same settings have another fingerprint, and `LoadTrustedState` returns
+an error until you review them again and store the new pin.
+
 `watch` itself does not take the list. It only follows the headers, and the state file does
 not name the list.
 
