@@ -94,6 +94,11 @@ ambient Go workspace and flag configuration to keep test discovery consistent.
 Compiled CLI conformance tests that build fresh process binaries defer to
 the full Go suite. Run `make test` for that suite and use the hosted workflows
 for source-bound platform, race, resource and recorded-oracle qualification.
+The full suite took about 7 minutes on six Apple M2 cores. Without Make, run
+`go test -timeout=30m ./...`. On a slow or busy computer `internal/conformance`
+exceeds Go's default limit of 10 minutes for one package, and the run ends with
+`panic: test timed out` although no test failed.
+
 Fuzz targets run weekly in CI, and `make fuzz` runs them all locally;
 [fuzzing](docs/fuzzing.md) explains the options and how to reproduce a
 failing input.
