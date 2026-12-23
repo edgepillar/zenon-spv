@@ -16,12 +16,13 @@ revision to use them.
 
 ## Check a payment
 
+[Accept payments](accept-payments.md) is the complete guide, with a program in Python. It
+also covers how to find incoming payments, connect them with orders and count each one
+once. This section shows how a Go program checks one payment. The
+[package example](../example_test.go) does it with recorded data.
+
 A payment is a send block in the payer's account chain. The payer's address and the
-height of the block in that chain identify it. The
-[package example](../example_test.go) shows the whole check with recorded data. A
-program in another language can [use the command
-line](retained-state-queries.md#check-a-payment-from-another-language). With live data
-there are four steps.
+height of the block in that chain identify it. With live data there are four steps.
 
 **1. Follow the chain.** The state must contain the momentum that confirmed the payment
 and `W` momentums after it. Open the state file of a running [`zenon-spv
@@ -34,13 +35,12 @@ Without a [producer schedule](#select-trust-inputs), whoever supplies the header
 make up momentums, with payments in them. A result shows that a schedule was used: its
 `TrustAssumptions` then contain `spv.TrustExternalProducerSchedule`.
 
-**2. Find the payment.** Ask a node for `ledger.getUnreceivedBlocksByAddress` with
-`["z1…", 0, 50]`. It lists the confirmed payments that this address has not received
-yet. Each has the payer's `address`, the `height` and the `hash` of the block, and the
-momentum in `confirmationDetail.momentumHeight`. For a hash that the payer gave you,
+**2. Find the payment.** [A node lists](accept-payments.md#how-it-works) the payments to
+an address. Each entry has the payer's `address`, the `height` and the `hash` of the
+block, and the momentum in `confirmationDetail.momentumHeight`. For a known hash,
 `ledger.getAccountBlockByHash` returns the same fields, and `confirmationDetail` is
 null until a momentum confirms the block. Then also compare the hash with `TargetHash`
-at the end. A wrong answer of the node only makes the check fail.
+at the end. A wrong entry only makes the check fail.
 
 **3. Collect the evidence** for this block:
 
