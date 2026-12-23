@@ -37,20 +37,25 @@ func TestExplicitConfiguration(t *testing.T) {
 	for i := 0; i < len(args); i += 2 {
 		without := append(slices.Clone(args[:i]), args[i+2:]...)
 		without = append(without, "--timeout", "1s")
-		if _, ok := parseConfiguration(without); ok {
-			t.Fatal("optional deadline replaced a mandatory input")
+		if c, ok := parseConfiguration(without); ok || !strings.Contains(c.problem, "missing ") || !strings.Contains(c.problem, args[i]) {
+			t.Fatalf("without %s: %t, %s", args[i], ok, c.problem)
 		}
 		duplicate := append(slices.Clone(args), args[i:i+2]...)
-		if _, ok := parseConfiguration(duplicate); ok {
-			t.Fatal("duplicate selection accepted")
+		if c, ok := parseConfiguration(duplicate); ok || c.problem != args[i]+" is repeated or empty" {
+			t.Fatalf("repeated %s: %t, %s", args[i], ok, c.problem)
 		}
 	}
-	for _, extra := range [][]string{
-		{"--timeout", "0"}, {"--timeout", "-1s"}, {"--timeout", "61s"}, {"--timeout", "PRIVATE"},
-		{"--timeout", "1s", "--timeout", "1s"}, {"--unknown", "PRIVATE"}, {"PRIVATE_POSITIONAL"},
+	for _, tc := range []struct {
+		extra []string
+		want  string
+	}{
+		{[]string{"--timeout", "0"}, "--timeout must"}, {[]string{"--timeout", "-1s"}, "--timeout must"}, {[]string{"--timeout", "61s"}, "--timeout must"},
+		{[]string{"--timeout", "PRIVATE"}, "--timeout must"}, {[]string{"--timeout", "1s", "--timeout", "1s"}, "--timeout must"},
+		{[]string{"--timeout", "1s", "--PRIVATE", "PRIVATE"}, "unknown option"}, {[]string{"--timeout"}, "unknown option, or an option without a value"},
+		{[]string{"PRIVATE_POSITIONAL"}, "an argument belongs to no option"}, {[]string{"--help"}, "missing --verifier, --consumer, "},
 	} {
-		if _, ok := parseConfiguration(append(slices.Clone(args), extra...)); ok {
-			t.Fatal("invalid invocation accepted")
+		if c, ok := parseConfiguration(append(slices.Clone(args), tc.extra...)); ok || !strings.HasPrefix(c.problem, tc.want) || strings.Contains(c.problem, "PRIVATE") {
+			t.Fatalf("%v: %t, %s", tc.extra, ok, c.problem)
 		}
 	}
 	for _, tc := range []struct{ option, value string }{
@@ -60,8 +65,9 @@ func TestExplicitConfiguration(t *testing.T) {
 		changed := slices.Clone(args)
 		changed[slices.Index(changed, tc.option)+1] = tc.value
 		var out, diagnostics bytes.Buffer
-		if run(context.Background(), changed, &out, &diagnostics) != 64 || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") {
-			t.Fatal("invalid selection executed or leaked private input")
+		if run(context.Background(), changed, &out, &diagnostics) != 64 || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
+			!strings.HasPrefix(diagnostics.String(), "observe-block: "+tc.option+" ") {
+			t.Fatalf("invalid %s executed, leaked private input or was not named: %s", tc.option, &diagnostics)
 		}
 	}
 }

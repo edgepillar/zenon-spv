@@ -35,8 +35,9 @@ func TestAdvanceStateSelection(t *testing.T) {
 		{"--advance-state-once"}, {"--advance-state-once=false"}, {"-advance-state-once=true"},
 		{"--watch-safety-margin", "1"}, {"--watch-batch-size=3"},
 	} {
-		if _, ok := parseConfiguration(append(slices.Clone(args), extra...)); ok {
-			t.Fatal("duplicate or disabled explicit advancement accepted")
+		name, _, _ := strings.Cut(strings.TrimLeft(extra[0], "-"), "=")
+		if c, ok := parseConfiguration(append(slices.Clone(args), extra...)); ok || !strings.HasPrefix(c.problem, "--"+name+" is repeated") {
+			t.Fatalf("duplicate or disabled %s: %t, %s", name, ok, c.problem)
 		}
 	}
 	for _, option := range []string{"--advance-state-once", "--watch-safety-margin", "--watch-batch-size"} {
@@ -47,8 +48,8 @@ func TestAdvanceStateSelection(t *testing.T) {
 			n = 1
 		}
 		without = append(without[:i:i], without[i+n:]...)
-		if _, ok := parseConfiguration(without); ok {
-			t.Fatal("incomplete advancement selection accepted")
+		if c, ok := parseConfiguration(without); ok || c.problem != "for a watch tick, missing "+option {
+			t.Fatalf("without %s: %t, %s", option, ok, c.problem)
 		}
 	}
 	for _, extra := range [][]string{
@@ -63,8 +64,8 @@ func TestAdvanceStateSelection(t *testing.T) {
 		for _, value := range []string{"", "-1", "+1", "01", "0x1", "1.0", " 1", "true", "18446744073709551616"} {
 			changed := slices.Clone(args)
 			changed[slices.Index(changed, option)+1] = value
-			if _, ok := parseConfiguration(changed); ok {
-				t.Fatal("noncanonical or overflowing watch policy accepted")
+			if c, ok := parseConfiguration(changed); ok || !strings.HasPrefix(c.problem, option+" ") {
+				t.Fatalf("%s=%q: %t, %s", option, value, ok, c.problem)
 			}
 		}
 	}

@@ -66,8 +66,8 @@ func TestCollectionRequiresCompleteExplicitSelection(t *testing.T) {
 	for i := 0; i < len(args); i += 2 {
 		without := append(slices.Clone(args[:i]), args[i+2:]...)
 		without = append(without, "--timeout", "1s")
-		if _, ok := parseConfiguration(without); ok {
-			t.Fatal("incomplete RPC selection accepted")
+		if c, ok := parseConfiguration(without); ok || !strings.Contains(c.problem, args[i]) {
+			t.Fatalf("without %s: %t, %s", args[i], ok, c.problem)
 		}
 		if _, ok := parseConfiguration(append(slices.Clone(args), args[i:i+2]...)); ok {
 			t.Fatal("duplicate RPC selection accepted")
@@ -79,8 +79,8 @@ func TestCollectionRequiresCompleteExplicitSelection(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"collector", "collector-sha256", "rpc", "height", "count", "commitments", "segments", "momentum-heights"} {
-		if _, ok := parseConfiguration(append(selectedArguments(), "--"+name, "PRIVATE_UNUSED")); ok {
-			t.Fatal("local-file observation accepted unused RPC inputs")
+		if c, ok := parseConfiguration(append(selectedArguments(), "--"+name, "PRIVATE_UNUSED")); ok || c.problem != "--bundle excludes --"+name {
+			t.Fatalf("unused %s: %t, %s", name, ok, c.problem)
 		}
 	}
 	for _, tc := range []struct{ option, value string }{
@@ -95,8 +95,9 @@ func TestCollectionRequiresCompleteExplicitSelection(t *testing.T) {
 		changed := slices.Clone(args)
 		changed[slices.Index(changed, tc.option)+1] = tc.value
 		var out, diagnostics bytes.Buffer
-		if run(context.Background(), changed, &out, &diagnostics) != 64 || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") {
-			t.Fatal("invalid collection selection executed or leaked private input")
+		if run(context.Background(), changed, &out, &diagnostics) != 64 || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
+			!strings.Contains(diagnostics.String(), tc.option) {
+			t.Fatalf("invalid %s executed, leaked private input or was not named: %s", tc.option, &diagnostics)
 		}
 	}
 	commitments := slices.Clone(args)
@@ -126,8 +127,9 @@ func TestCollectionExplicitMomentumSelection(t *testing.T) {
 	}
 	for _, value := range []string{"", "84", "101", "85,85", "90,85", " 90", "090", strings.Repeat("1,", 1024) + "90"} {
 		var out, diagnostics bytes.Buffer
-		if run(context.Background(), append(slices.Clone(args), "--momentum-heights", value), &out, &diagnostics) != 64 || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") {
-			t.Fatal("invalid selected evidence executed or disclosed private inputs")
+		if run(context.Background(), append(slices.Clone(args), "--momentum-heights", value), &out, &diagnostics) != 64 || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
+			!strings.HasPrefix(diagnostics.String(), "observe-block: --momentum-heights ") {
+			t.Fatalf("invalid selected evidence executed, disclosed private inputs or was not named: %s", &diagnostics)
 		}
 	}
 }

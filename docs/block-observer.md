@@ -56,7 +56,8 @@ the calling process API rather than recoding JSON through a shell text pipeline.
 ```
 
 Every selection shown is mandatory except `--timeout`; duplicate options,
-extra positional arguments and unknown options are refused. The command is
+extra positional arguments and unknown options are refused. The error names the
+option that is missing or wrong, but never its value. The command is
 limited to `verify-commitment` or `verify-segment`. K must exceed the selected
 depth W and be at most 4096. Missing profiles/schedules cannot silently select
 legacy fallback behavior. A changed retention policy still requires the saved
