@@ -90,11 +90,18 @@ rationale.)_
    the chain will never reorganize past the verified anchor.
    `Policy.W` controls the required strict-past header depth for a
    commitment. Meeting that threshold is not a consensus finality proof.
+   A node of version 0.0.10 replaces up to 30 of its momentums with a longer
+   branch, so the default of 6 allows such a replacement and 60 does not.
 
 4. **Canonical chain determination (NG6).** This verifier sees one
    chain. It cannot tell whether that chain is the network's
    canonical history versus a peer-coordinated fork — multi-peer
-   agreement narrows but does not close this gap.
+   agreement narrows but does not close this gap. On 15 November 2026, 44 of
+   86 mainnet producers left this chain at one momentum. It confirmed a
+   transaction that older node versions refuse. If such producers go on with
+   a branch of their own, both branches have real producers, so
+   [known producers](producer-set-verification.md#11-known-producers) do not
+   decide this either.
 
 5. **Censorship detection (NG3).** The verifier cannot know what
    was withheld.
