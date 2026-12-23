@@ -127,7 +127,7 @@ def checkable():
     age = time.time() - state["retained_window"]["tip_timestamp_unix"]
     if not 0 < age < 600:
         print(f"the newest momentum is {age / 60:.0f} minutes old: still catching up, nodes that stand still, or a wrong clock")
-    span = state["retained_window"]["depth_eligible"]
+    span = state["retained_window"]["depth_eligible"] or {"from_height": 0, "through_height": 0}  # a new state
     last = span["through_height"]
     if PRODUCERS:
         supported = state["known_producers"]["through_height"] or 0
@@ -218,20 +218,22 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
 | `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Store `block["amount"]` in a text column instead, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. |
 | `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
-| `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state. Stop the program, and find out who is right. |
+| `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state, and new payments wait. Stop the program, and [find out who is right](anchor-configuration.md#start-again-from-an-older-momentum). That page also shows how to go on if the network has replaced its last momentums. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. |
 | `is older than the state` | The payment was confirmed before the first momentum in the state. The [live example](../README.md#try-it-against-live-mainnet) shows how to check an old block. |
 | `ReasonMissingProof` | A node named a wrong momentum. The entry of the other node counts. |
-| `ReasonProtocolProfileRequired` | The network has started version 2 momentums. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2), and add `"--protocol-profile"` with its file to `STATE`. |
+| `ReasonProtocolProfileRequired` or `ReasonProtocolProfileCoverage` | The network has started version 2 momentums, or your profile for them has ended. New payments wait. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2). Then use the three new files: `ANCHOR = ["--genesis-config", "anchor-v2.json"]` and `STATE = ["--state", "state-v2.json", *ANCHOR, "--retain-headers", "4096", "--protocol-profile", "activation-v2.json"]`. |
 
-If your nodes did supply made-up momentums, they are in `state.json`. Choose other nodes,
-and put back an older copy of this file. Keep `shop.db` and `known-producers.json`. The
-program then finds the real payments since that copy. So copy `state.json` every day and
-keep several copies. This is safe while the program runs. In a good copy, `inspect-state
---known-producers known-producers.json` shows support up to about 20 momentums below the
-tip.
-Without a copy, make a new state from the checkpoint. Payments before its first momentum
-are then not checked.
+If your nodes did supply made-up momentums, they are in `state.json`. Choose other nodes
+for `PEERS`, and [start again from an older
+momentum](anchor-configuration.md#start-again-from-an-older-momentum). Keep `shop.db` and
+`known-producers.json`. The program then finds the real payments since that momentum. This
+does not work if even the oldest momentum in the state is made up, usually after eleven
+hours or more. Then put back an older copy. So copy `state.json` and `anchor.json` every
+day and keep several copies. This is safe while the program runs. In a good copy,
+`inspect-state --known-producers known-producers.json` shows support up to about 20
+momentums below the tip. Without a copy, make a new state from the checkpoint. Payments
+before its first momentum are then not checked.
 
 After a pause the program catches up by 1,000 momentums in each pass. Because the state
 holds more than that, it also finds the payments of a pause that was longer than the

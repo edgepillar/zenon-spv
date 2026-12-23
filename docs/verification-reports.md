@@ -237,7 +237,7 @@ All of these are `REFUSED`. Split the query, or see the
 
 | Reason | Outcome | Meaning | What to do |
 | --- | --- | --- | --- |
-| `ReasonRetainedHeaderMismatch` | `REFUSED` | The peers agree on a header that differs from the retained one at the same height. | Find out which history is right before you continue. |
+| `ReasonRetainedHeaderMismatch` | `REFUSED` | The peers agree on a header that differs from the retained one at the same height. | Find out which history is right. If the peers are right, [start again from an older momentum](anchor-configuration.md#start-again-from-an-older-momentum). |
 | `ReasonTargetHeaderMismatch` | `REFUSED` | The fetched headers do not end with the header that the peers named first. | `watch` tries again. If it repeats, check the peers. |
 | `ReasonUnsupportedStateCommitment` | `REFUSED` | Version 1 and 2 headers do not commit to account state, so no state value can be accepted. | See the [verification contract](verification-contract.md). |
 | `ReasonMalformedStateProof` | `REFUSED` | A state-value proof has no nodes, an empty node or a repeated node. | As above. |
