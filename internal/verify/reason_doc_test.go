@@ -11,10 +11,11 @@ import (
 
 // Reports carry only the name of a reason, so the document must explain each one.
 func TestReasonCodesAreDocumented(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "verification-reports.md"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return // The core CI checkout leaves out docs. The full CI checks this.
+	docs := filepath.Join("..", "..", "docs")
+	if _, err := os.Stat(docs); errors.Is(err, fs.ErrNotExist) {
+		t.Skip("this checkout has no docs") // The core CI checkout leaves them out. The full CI checks this.
 	}
+	raw, err := os.ReadFile(filepath.Join(docs, "verification-reports.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
