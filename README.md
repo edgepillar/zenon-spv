@@ -60,7 +60,8 @@ Every ACCEPT carries a machine-readable trust audit + a human-readable caveat. S
 
 Import `github.com/edgepillar/zenon-spv` as package `spv` for offline native
 v1/v2 header and account inclusion checks, for example to
-[check a payment](docs/public-go-api.md#check-a-payment). The `v0.1.0-rc2`
+[check a payment](docs/public-go-api.md#check-a-payment). [Accept
+payments](docs/accept-payments.md) is a guide for programs in any language. The `v0.1.0-rc2`
 pre-release pins the released source:
 
 ```bash
@@ -138,9 +139,14 @@ go install github.com/edgepillar/zenon-spv/cmd/fetch-bundle@v0.1.0-rc2
 
 Go checks the source against its public checksum database and puts the programs into
 `$(go env GOPATH)/bin`. The other released programs are below `tools/`, for example
-`github.com/edgepillar/zenon-spv/tools/observe-block@v0.1.0-rc2`. The examples on this
-page start the programs with `./`, as after a build in the checkout. Leave it out for
-installed programs.
+`github.com/edgepillar/zenon-spv/tools/observe-block@v0.1.0-rc2`.
+
+The examples on this page start the programs with `./`, as after a build in the
+checkout. Leave it out for installed programs. Then their folder must be in `PATH`:
+
+```sh
+export PATH="$PATH:$(go env GOPATH)/bin"
+```
 
 To work on the source, build it from a checkout.
 After `make build`, the binaries are at `./zenon-spv` and `./fetch-bundle`.
@@ -151,7 +157,8 @@ go build -o zenon-spv ./cmd/zenon-spv
 go build -o fetch-bundle ./cmd/fetch-bundle
 ```
 
-First run a smoke test with recorded data. It needs no network:
+First run a smoke test with recorded data. It needs a checkout but no network. With
+installed programs only, go on with the [live example](#try-it-against-live-mainnet):
 
 ```bash
 ./zenon-spv verify-headers \
@@ -246,9 +253,16 @@ is the position of the block in the list.
 So the block belongs to a chain of signed momentums that begins at the checkpoint. The
 output also says what is not proven. Above all, nobody checked who was allowed to
 produce these momentums, because that needs a
-[producer schedule](docs/producer-set-verification.md). [Check a
-payment](docs/public-go-api.md#check-a-payment) shows how a program compares the
-recipient and the amount.
+[producer schedule](docs/producer-set-verification.md).
+
+The report does not show the amount. It is in the bundle that was just verified, in base
+units of which 100,000,000 are 1 ZNN:
+
+```bash
+python3 -c "import json,sys; print(json.load(sys.stdin)['segments'][0]['blocks'][0]['amount'])" < /tmp/bundle.json
+```
+
+[Accept payments](docs/accept-payments.md) shows a complete program for a shop.
 
 For a recent block, let `watch` follow the chain [from the latest
 checkpoint](docs/anchor-configuration.md#start-from-a-built-in-checkpoint). A quick test

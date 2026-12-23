@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: MIT
+
+package conformance_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/edgepillar/zenon-spv/internal/chain"
+)
+
+// The program in docs/accept-payments.md runs as printed, with other settings and one
+// pass instead of its endless loop. Two local nodes list three recorded payments. When
+// the programs change, this test shows whether the page still works.
+func TestDocumentedPaymentProgram(t *testing.T) {
+	bins := buildQueryCLIs(t, "zenon-spv", "fetch-bundle")
+	python := findPython(t)
+	c, bundle := delayedInclusionBundle(t)
+	opts, _ := delayedOptions(t, c)
+	peer := newDelayedCLIPeer(t, c)
+
+	momentums := map[chain.Hash]uint64{}
+	for _, evidence := range bundle.Commitments {
+		momentums[evidence.Target.Hash] = evidence.Height
+	}
+	var payments []map[string]any
+	for _, v := range c.Segments[0].Vectors {
+		var row map[string]any
+		if err := json.Unmarshal(v.RPC, &row); err != nil {
+			t.Fatal(err)
+		}
+		row["confirmationDetail"] = map[string]any{"momentumHeight": momentums[v.Block.BlockHash]}
+		payments = append(payments, row)
+	}
+	// The first node leaves out a payment. The second one lists it as received, and names
+	// a wrong hash for another payment, which must not count twice.
+	wrong := maps.Clone(payments[1])
+	wrong["hash"] = strings.Repeat("00", 32)
+	first := paymentNode(t, peer.url, payments[1:], nil)
+	second := paymentNode(t, peer.url, []map[string]any{wrong},
+		[]map[string]any{{"blockType": 2}, {"blockType": 3, "pairedAccountBlock": payments[0]}})
+
+	dir := t.TempDir()
+	writeCLIJSON(t, dir, "anchor.json", c.Chain.Anchor)
+	writeCLIJSON(t, dir, "profile.json", opts.Policy.ProtocolProfile)
+	seed := bundle
+	seed.Headers, seed.Commitments, seed.Segments = bundle.Headers[:6], nil, nil
+	settings := []string{"--genesis-config", filepath.Join(dir, "anchor.json"), "--protocol-profile", filepath.Join(dir, "profile.json")}
+	seeded := runQueryCLI(t, bins["zenon-spv"], append(append([]string{"verify-headers"}, settings...),
+		"--retain-headers", "4096", "--state", filepath.Join(dir, "state.json"), writeCLIJSON(t, dir, "seed.json", seed))...)
+	if seeded.code != 0 {
+		t.Fatalf("seed: %s%s", seeded.stdout, seeded.stderr)
+	}
+
+	page, err := os.ReadFile("../../docs/accept-payments.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, program, found := strings.Cut(string(page), "```python\n")
+	program, _, closed := strings.Cut(program, "```\n")
+	if !found || !closed {
+		t.Fatal("the page has no Python program")
+	}
+	replace := func(old, replacement string) {
+		if strings.Count(program, old) != 1 {
+			t.Fatalf("the program does not contain %q once", old)
+		}
+		program = strings.Replace(program, old, replacement, 1)
+	}
+	const shop = "z1qxemdeddedxpyllarxxxxxxxxxxxxxxxsy3fmg"
+	replace("z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7", shop)
+	replace("https://my.hc1node.com:35997,https://node.zenonhub.io:35997", first+","+second)
+	replace(`"--retain-headers", "4096"]`, `"--retain-headers", "4096", "--protocol-profile", "profile.json"]`)
+	replace("        time.sleep(30)\n", "        break\n")
+	run := func() (string, error) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "shop.py"), []byte(program), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(python, "shop.py")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8",
+			"PATH="+filepath.Dir(bins["zenon-spv"])+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	pass := func() string {
+		t.Helper()
+		out, err := run()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return out
+	}
+
+	// The nodes are at 5014, so the state ends at 5008 and no payment is deep enough.
+	peer.frontier.Store(5014)
+	if out := pass(); out != "" {
+		t.Errorf("too early: %s", out)
+	}
+	// Now the state ends at 5013. The payments in 5003 and 5007 count, the one in 5011 does not.
+	peer.frontier.Store(5019)
+	out := pass()
+	for i, amount := range []string{"paid: 1000 ", "paid: 2000 "} {
+		if strings.Count(out, amount) != 1 || !strings.Contains(out, payments[i]["hash"].(string)) {
+			t.Errorf("payment %d is missing: %s", i+1, out)
+		}
+	}
+	if strings.Count(out, "\n") != 2 {
+		t.Errorf("unexpected output: %s", out)
+	}
+	// A new process does not count them again.
+	if out := pass(); out != "" {
+		t.Errorf("second pass: %s", out)
+	}
+	// The same payments are not for this shop if it has another address or token.
+	const token, otherToken = "zts1znnxxxxxxxxxxxxx9z4ulx", "zts1qsrxxxxxxxxxxxxxmrhjll"
+	for _, change := range [][2]string{{shop, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}} {
+		if err := os.Remove(filepath.Join(dir, "shop.db")); err != nil {
+			t.Fatal(err)
+		}
+		replace(change[0], change[1])
+		if out := pass(); out != "" {
+			t.Errorf("with %s: %s", change[1], out)
+		}
+		replace(change[1], change[0])
+	}
+	replace(shop, shop[:len(shop)-1]+"q")
+	if out, err := run(); err == nil || !strings.Contains(out, "is mistyped") {
+		t.Errorf("a mistyped address gave %v: %s", err, out)
+	}
+}
+
+// paymentNode lists payments and forwards every other request to the recorded node.
+func paymentNode(t *testing.T, upstream string, unreceived, own []map[string]any) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		var request struct {
+			Method string `json:"method"`
+		}
+		_ = json.Unmarshal(body, &request)
+		var list []map[string]any
+		switch request.Method {
+		case "ledger.getUnreceivedBlocksByAddress":
+			list = unreceived
+		case "ledger.getAccountBlocksByPage":
+			list = own
+		default:
+			response, err := http.Post(upstream, "application/json", bytes.NewReader(body))
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			defer func() { _ = response.Body.Close() }()
+			w.WriteHeader(response.StatusCode)
+			_, _ = io.Copy(w, response.Body)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"list": list}})
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+// findPython returns a working Python 3.9 or later. On Windows, python3 can be a stub
+// that only opens the store.
+func findPython(t *testing.T) string {
+	t.Helper()
+	for _, name := range []string{"python3", "python"} {
+		if path, err := exec.LookPath(name); err == nil &&
+			exec.Command(path, "-c", "import sys, sqlite3; sys.exit(sys.version_info < (3, 9))").Run() == nil {
+			return path
+		}
+	}
+	t.Skip("no Python 3.9 or later on PATH")
+	return ""
+}

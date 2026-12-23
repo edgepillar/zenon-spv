@@ -21,9 +21,13 @@ the two programs of `make build`:
 ```bash
 DIR=$HOME/zenon-spv-state PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
 mkdir -p "$DIR"
-./zenon-spv inspect-config --json | jq '.verification_context
+[ -e "$DIR/anchor.json" ] || ./zenon-spv inspect-config --json | jq '.verification_context
   | {chain_id: .anchor.chain_id} + (.checkpoints | last)' > "$DIR/anchor.json"
 START=$(jq .height "$DIR/anchor.json")
+if [ -e "$DIR/state.json" ]; then
+  START=$(./zenon-spv inspect-state --genesis-config "$DIR/anchor.json" \
+    --retain-headers 4096 --state "$DIR/state.json" --json | jq .retained_window.tip.height)
+fi
 TIP=$(curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
   -d '{"jsonrpc":"2.0","id":1,"method":"ledger.getFrontierMomentum","params":[]}' \
   | jq .result.height)
@@ -37,7 +41,7 @@ took about half a minute, so this takes about ten minutes from the checkpoint at
 while [ "$START" -lt $((TIP - 20)) ]; do
   COUNT=$((TIP - 10 - START))
   if [ "$COUNT" -gt 100000 ]; then COUNT=100000; fi
-  ./fetch-bundle --peers "$PEERS" --genesis-config "$DIR/anchor.json" \
+  ./fetch-bundle --peers "$PEERS" --genesis-config "$DIR/anchor.json" --timeout 5m \
     --height $((START + COUNT)) --count "$COUNT" --out "$DIR/headers.json" || break
   ./zenon-spv verify-headers --genesis-config "$DIR/anchor.json" --retain-headers 4096 \
     --state "$DIR/state.json" "$DIR/headers.json" > "$DIR/report.txt" \
@@ -47,8 +51,9 @@ while [ "$START" -lt $((TIP - 20)) ]; do
 done
 ```
 
-If a step fails, for example because a node does not answer, paste this block again. It
-continues after the last verified step. Then let `watch` keep the state up to date:
+If a step fails, for example because a node does not answer, paste both blocks again. They
+continue after the last verified step, also in a new terminal. Then let `watch` keep the
+state up to date:
 
 ```bash
 ./zenon-spv watch --genesis-config "$DIR/anchor.json" --state "$DIR/state.json" \
