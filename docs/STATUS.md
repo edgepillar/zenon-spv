@@ -149,9 +149,9 @@ file of the other. In the other nine, a text refusal names the retained range or
 `version` names its own revision.
 
 Internal code reviews of `main` on 22 and 23 December 2026, a reading of the released
-code that they did not cover, and trials with full disks, wrong inputs and failing
-peers found defects that are also in rc2. This work was done for the project and does
-not count as independent review. No finding showed an inclusion accepted without its
+code that they did not cover, trials by AI agents in the role of new users, and trials
+with full disks, wrong inputs and failing peers found defects that are also in rc2. This
+work was done for the project and does not count as independent review. No finding showed an inclusion accepted without its
 evidence. On `main`:
 
 - A header for another chain is `REJECT / ReasonChainIDMismatch` with a

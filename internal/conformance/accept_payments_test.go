@@ -5,6 +5,7 @@ package conformance_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -158,6 +160,33 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	replace(shop, shop[:len(shop)-1]+"q")
 	if out, err := run(); err == nil || !strings.Contains(out, "is mistyped") {
 		t.Errorf("a mistyped address gave %v: %s", err, out)
+	}
+}
+
+// Two pages name the list of known producers. It must end at the newest built-in
+// checkpoint, because users trust both for the same reason. The hash itself needs the
+// network, so a maintainer checks it as in docs/checkpoint-derivation.md.
+func TestDocumentedProducerList(t *testing.T) {
+	checkpoints := verify.MainnetCheckpoints()
+	newest := checkpoints[len(checkpoints)-1].Height
+	list := regexp.MustCompile("(?s)--from ([0-9]+) --through ([0-9]+) .{0,400}?`([0-9a-f]{64})`")
+	var hashes []string
+	for _, name := range []string{"accept-payments.md", "producer-set-verification.md"} {
+		page, err := os.ReadFile("../../docs/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := list.FindAllStringSubmatch(string(page), -1)
+		if len(found) != 1 {
+			t.Fatalf("%s names %d lists, want 1", name, len(found))
+		}
+		if from, through := fmt.Sprint(newest-4095), fmt.Sprint(newest); found[0][1] != from || found[0][2] != through {
+			t.Errorf("%s: the list covers %s to %s, want %s to %s", name, found[0][1], found[0][2], from, through)
+		}
+		hashes = append(hashes, found[0][3])
+	}
+	if hashes[0] != hashes[1] {
+		t.Errorf("the pages name different lists: %v", hashes)
 	}
 }
 

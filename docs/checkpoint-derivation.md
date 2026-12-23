@@ -50,3 +50,16 @@ the same claimed key can pass these observation checks. Independently justify
 the endpoints, network, selected history, and distribution channel before using
 a candidate as an embedded trust input. This tooling change does not refresh
 or independently verify the existing historical checkpoint list.
+
+## After adding a checkpoint
+
+- Every recorded context fingerprint for mainnet changes, because it covers the list of
+  checkpoints.
+- Renew the documented list of [known
+  producers](producer-set-verification.md#11-known-producers). Make it from the 4,096
+  momentums up to the new checkpoint, with nodes of at least two operators. Put the range,
+  the number of producers and the `schedule_hash` into that section and into
+  [accept payments](accept-payments.md#prepare). Existing lists keep working.
+
+`TestDocumentedProducerList` fails until both pages name a list that ends at the newest
+checkpoint.
