@@ -138,8 +138,16 @@ func verifyHeadersWithOptions(headers []chain.Header, state HeaderState, opts Ve
 		}
 
 		if h.PreviousHash != prevHash {
+			previous := "header"
+			if i == 0 {
+				previous = "tip"
+				if state.Empty() {
+					previous = "anchor"
+				}
+			}
 			return reject(ReasonBrokenLinkage, i,
-				fmt.Sprintf("previous_hash=%x does not link to anchor=%x", h.PreviousHash, prevHash)), state
+				fmt.Sprintf("header at height %d does not follow the %s at height %d: previous_hash=%x, expected %x",
+					h.Height, previous, prevHeight, h.PreviousHash, prevHash)), state
 		}
 
 		if h.Height <= prevHeight || h.Height-prevHeight != 1 {

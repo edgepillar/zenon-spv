@@ -3,11 +3,62 @@
 package spv
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
 	"math/big"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
+	"github.com/edgepillar/zenon-spv/internal/verify"
 )
+
+// UnreturnedReasons belong to state values, to watch, or to settings that
+// NewVerifiedState already refuses with an error. The fuzz test looks for them.
+var UnreturnedReasons = []string{
+	"ReasonInvalidStateProof", "ReasonStateValueMismatch", "ReasonStateKeyMismatch", "ReasonMalformedStateProof",
+	"ReasonRetainedHeaderMismatch", "ReasonTargetHeaderMismatch",
+	"ReasonInvalidProtocolProfile", "ReasonProtocolProfileMismatch", "ReasonInvalidRetentionPolicy",
+}
+
+// Every reason of the verifier has a constant with its name, or is listed above.
+func TestReasonConstantsAreComplete(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "reasons.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := make(map[string]bool)
+	ast.Inspect(file, func(node ast.Node) bool {
+		if spec, ok := node.(*ast.ValueSpec); ok {
+			value, err := strconv.Unquote(spec.Values[0].(*ast.BasicLit).Value)
+			if err != nil || value != spec.Names[0].Name || slices.Contains(UnreturnedReasons, value) {
+				t.Errorf("%s = %q, %v", spec.Names[0].Name, value, err)
+			}
+			known[value] = true
+		}
+		return true
+	})
+	for _, name := range UnreturnedReasons {
+		known[name] = true
+	}
+	for code := verify.ReasonOK; ; code++ {
+		name := code.String()
+		if strings.HasPrefix(name, "ReasonCode(") {
+			break
+		}
+		if !known[name] {
+			t.Errorf("%s has no constant", name)
+		}
+		delete(known, name)
+	}
+	if len(known) != 0 {
+		t.Errorf("the verifier has no reason %v", slices.Collect(maps.Keys(known)))
+	}
+}
 
 // verifiedBlock reports every hashed payment field, a nil amount as the zero
 // it hashes as, and an amount the caller cannot change through the input.

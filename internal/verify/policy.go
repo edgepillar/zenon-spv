@@ -5,7 +5,7 @@ import "errors"
 // MaxRetainHeaders bounds explicitly selected history independently of W.
 const MaxRetainHeaders = 4096
 
-var ErrInvalidRetentionPolicy = errors.New("retention requires W < K <= 4096; zero selects legacy retention")
+var ErrInvalidRetentionPolicy = errors.New("the number K of retained headers must be above the depth W and at most 4096, or 0 for W+1")
 
 // Policy carries the verifier's risk-tier and resource bounds.
 //

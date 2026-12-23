@@ -58,12 +58,16 @@ Every ACCEPT carries a machine-readable trust audit + a human-readable caveat. S
 ## Go integration
 
 Import `github.com/edgepillar/zenon-spv` as package `spv` for offline native
-v1/v2 header and account inclusion checks. The `v0.1.0-rc2` pre-release pins
-the released source:
+v1/v2 header and account inclusion checks, for example to
+[check a payment](docs/public-go-api.md#check-a-payment). The `v0.1.0-rc2`
+pre-release pins the released source:
 
 ```bash
 go get github.com/edgepillar/zenon-spv@v0.1.0-rc2
 ```
+
+The payment check needs `VerifyAccountBlock`, which was added after that release. Until
+the next one, use `@main` instead.
 
 Run the example from this checkout:
 
@@ -73,8 +77,8 @@ go run ./examples/verify-bundle
 
 The example uses a pinned mixed-version fixture and compares the accepted
 block and committing momentum with the consumer's expected identities.
-See the [public Go API](docs/public-go-api.md) for bundle formats, trust inputs,
-and checkpoint reuse.
+See the [public Go API](docs/public-go-api.md) for trust inputs and checkpoint
+reuse, and the [bundle format](docs/fetch-bundle.md#bundle-format).
 
 ## Build
 
@@ -378,7 +382,7 @@ proven:                    ← what this verifier path actually established
 not_proven:                ← what this path DELIBERATELY does not claim
   - CANONICALITY            (we saw one chain view; might not be canonical)
   - STATE_TRANSITION        (we did not replay state effects)
-  - PRODUCER_AUTHORIZATION  (no producer schedule was configured)
+  - PRODUCER_AUTHORIZATION  (with --schedule, proved in the parent `headers:` block)
   - HEADER_CHAIN_INTEGRITY  (proved in the parent `headers:` block)
 trust_assumptions:         ← external dependencies of this verdict
   - TRUST_RETAINED_WINDOW_DEPTH

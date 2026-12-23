@@ -187,6 +187,40 @@ func TestPublicBatchAndSegmentIdentifyAcceptedCandidate(t *testing.T) {
 	}
 }
 
+func TestAccountBlockMustBeTheSelectedOne(t *testing.T) {
+	anchor, opts, headers, proofs := publicFixture(t)
+	state := extendFixture(t, anchor, opts, wire(t, headers))
+	address, block := acceptedSegment(t)
+	earlier := block
+	earlier.Height-- // not in any momentum of this bundle
+	other := address
+	other[19] ^= 1
+	proofs.Segments = []proof.AccountSegment{{Address: other}, {Address: address, Blocks: []chain.AccountBlock{earlier, block}}}
+	evidence := wire(t, proofs)
+	result, err := state.VerifyAccountBlock(evidence, address, block.Height)
+	if err != nil || result.Outcome != spv.OutcomeAccept || !result.HasTarget || result.TargetAddress != address ||
+		result.TargetHeight != block.Height || result.TargetHash != block.BlockHash || result.MomentumHeight != 5011 || result.FailedAt != -1 ||
+		result.Block == nil || result.Block.ToAddress != block.ToAddress || result.Block.Amount.Cmp(block.Amount) != 0 {
+		t.Fatalf("selected block: %+v %v", result, err)
+	}
+	for name, selected := range map[string]struct {
+		account [20]byte
+		height  uint64
+	}{"other height": {address, block.Height + 1}, "other account": {other, block.Height}, "nothing": {}} {
+		result, err := state.VerifyAccountBlock(evidence, selected.account, selected.height)
+		if err != nil || result.Outcome != spv.OutcomeRefused || result.Reason != spv.ReasonMissingEvidence || result.HasTarget || result.Block != nil {
+			t.Errorf("%s: %+v %v", name, result, err)
+		}
+	}
+	// The block is in the bundle, but no momentum confirms it.
+	if result, err := state.VerifyAccountBlock(evidence, address, earlier.Height); err != nil || result.Outcome == spv.OutcomeAccept || result.Block != nil {
+		t.Errorf("unconfirmed block: %+v %v", result, err)
+	}
+	if result, err := (spv.VerifiedState{}).VerifyAccountBlock(evidence, address, block.Height); err != nil || result.Outcome != spv.OutcomeRefused {
+		t.Errorf("zero state: %+v %v", result, err)
+	}
+}
+
 func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {
 	anchor, opts, headers, proofs := publicFixture(t)
 	state := extendFixture(t, anchor, opts, wire(t, headers))
@@ -549,6 +583,11 @@ func FuzzPublicBundleInputs(f *testing.F) {
 		checkPublicResult(t, "commitments", result, err)
 		result, err = state.VerifySegment(data, index)
 		checkPublicResult(t, "segment", result, err)
+		result, err = state.VerifyAccountBlock(data, address, block.Height)
+		checkPublicResult(t, "account block", result, err)
+		if result.HasTarget && (result.TargetAddress != address || result.TargetHeight != block.Height || result.TargetHash != block.BlockHash) {
+			t.Fatalf("another block was accepted: %+v", result)
+		}
 
 		var zero spv.VerifiedState
 		result, err = zero.VerifyCommitments(data)
@@ -588,13 +627,13 @@ func checkPublicDecision(t *testing.T, method string, result spv.Result) {
 	default:
 		t.Fatalf("%s: unexpected outcome %q", method, result.Outcome)
 	}
-	if result.Reason == "" || result.HasTarget && result.Outcome != spv.OutcomeAccept {
+	if result.Reason == "" || slices.Contains(spv.UnreturnedReasons, result.Reason) || result.HasTarget && result.Outcome != spv.OutcomeAccept {
 		t.Fatalf("%s: inconsistent decision: %+v", method, result)
 	}
-	// Only an accepted segment block carries fields, and always a valid amount.
-	segmentItem := method == "segment item"
-	if result.Block != nil && (!segmentItem || !result.HasTarget) ||
-		segmentItem && result.HasTarget && (result.Block == nil || result.Block.Amount == nil || result.Block.Amount.Sign() < 0) {
+	// Only an accepted account block carries fields, and always a valid amount.
+	accountBlock := method == "segment item" || method == "account block"
+	if result.Block != nil && (!accountBlock || !result.HasTarget) ||
+		accountBlock && result.HasTarget && (result.Block == nil || result.Block.Amount == nil || result.Block.Amount.Sign() < 0) {
 		t.Fatalf("%s: block fields do not match the decision: %+v", method, result)
 	}
 	for _, guarantee := range result.Proven {

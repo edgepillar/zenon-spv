@@ -6,6 +6,8 @@ offline. It operates under caller-selected anchor, profile, producer schedule,
 and retention assumptions. It establishes bounded inclusion claims about the
 accepted suffix. Canonicality, consensus finality, and state values remain
 outside those claims.
+
+The example of [VerifiedState.VerifyAccountBlock] checks a payment.
 */
 package spv
 
@@ -106,12 +108,17 @@ const (
 )
 
 // Result carries a decision, native reason code and diagnostic details.
-// FailedAt is the verifier's input index or -1 when there is no index.
+// Reason is one of the Reason constants. FailedAt is the index of a header or of
+// a block in its segment, or -1. An accepted block of a segment has its index
+// there too.
 // For batches and segments, Items are in input order and the top-level
 // decision is the worst outcome (REJECT, REFUSED, ACCEPT). Proof claims
 // and identities are on the individual items. HasTarget marks an accepted
 // inclusion and identifies the exact account block and committing momentum.
-// An accepted segment item also carries the block's fields in Block.
+// An accepted account block also carries its fields in Block.
+//
+// NotProven of an accepted inclusion always lists the guarantees of the headers.
+// The result of Extend shows whether they were established.
 type Result struct {
 	Outcome          Outcome
 	Reason           string
@@ -131,21 +138,21 @@ type Result struct {
 	Block          *AccountBlock
 }
 
-// Account-block types found in AccountBlock.BlockType.
+// Account-block types found in AccountBlock.BlockType. Genesis blocks have another
+// type and are always refused.
 const (
-	BlockTypeGenesisReceive  = chain.BlockTypeGenesisReceive
 	BlockTypeUserSend        = chain.BlockTypeUserSend
 	BlockTypeUserReceive     = chain.BlockTypeUserReceive
 	BlockTypeContractSend    = chain.BlockTypeContractSend
 	BlockTypeContractReceive = chain.BlockTypeContractReceive
 )
 
-// AccountBlock holds fields of an account block accepted by VerifySegment.
-// Verification recomputed the block hash from these fields, so they belong
-// to the result's TargetHash. Read payment details here rather than parsing
-// the bundle again. They describe this block only: a send does not show that
-// its recipient received it, and DataHash commits to data the bundle does not
-// carry. FromBlockHash names the send that a receive block consumes.
+// AccountBlock holds fields of an account block accepted by VerifyAccountBlock
+// or VerifySegment. Verification recomputed the block hash from these fields,
+// so they belong to the result's TargetHash. Read payment details here rather
+// than parsing the bundle again. They describe this block only: a send does not
+// show that its recipient received it, and DataHash commits to data the bundle
+// does not carry. FromBlockHash names the send that a receive block consumes.
 type AccountBlock struct {
 	BlockType     uint64
 	ToAddress     [20]byte
@@ -208,6 +215,7 @@ func NewVerifiedState(anchor GenesisTrustRoot, opts VerifyOptions) (VerifiedStat
 // LoadTrustedState opens an existing trusted local checkpoint. ExpectedContext
 // must be selected independently of the checkpoint. It pins the verification
 // settings. The caller supplies trust in the file and its evicted ancestry.
+// A missing file gives an error that matches fs.ErrNotExist.
 func LoadTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions) (VerifiedState, error) {
 	if opts.ExpectedContext == nil || *opts.ExpectedContext == [32]byte{} {
 		return VerifiedState{}, errors.New("trusted state requires an independently selected context fingerprint")
@@ -235,7 +243,8 @@ func (s VerifiedState) Extend(headers HeaderBundle) (Result, VerifiedState, erro
 	return publicResult(r), VerifiedState{state: next, anchor: s.anchor}, nil
 }
 
-// VerifyCommitment checks the indexed commitment in a proof-only bundle.
+// VerifyCommitment checks the indexed commitment in a proof-only bundle. It accepts
+// valid evidence for any block, so compare the result's target with the expected one.
 func (s VerifiedState) VerifyCommitment(proofs HeaderBundle, index int) (Result, error) {
 	bundle, result, err := s.decodeBundle(proofs, false)
 	if err != nil || result.Outcome != "" {
@@ -268,7 +277,8 @@ func (s VerifiedState) VerifyCommitments(proofs HeaderBundle) (Result, error) {
 // VerifySegment checks the indexed account segment and its commitment
 // candidates in a proof-only bundle. Each accepted block identifies the
 // committing momentum selected by verification and carries its verified
-// fields in Block.
+// fields in Block. As with VerifyCommitment, compare its target with the
+// expected one. VerifyAccountBlock does this for a single block.
 func (s VerifiedState) VerifySegment(proofs HeaderBundle, index int) (Result, error) {
 	bundle, result, err := s.decodeBundle(proofs, false)
 	if err != nil || result.Outcome != "" {
@@ -278,10 +288,14 @@ func (s VerifiedState) VerifySegment(proofs HeaderBundle, index int) (Result, er
 		return decision(OutcomeRefused, verify.ReasonMissingEvidence, "segment index outside bundle"), nil
 	}
 	segment := bundle.Segments[index]
-	rows := s.state.VerifySegment(segment, bundle.Commitments).Blocks
 	if len(segment.Blocks) == 0 {
-		return publicResult(rows[0]), nil
+		return publicResult(s.state.VerifySegment(segment, bundle.Commitments).Blocks[0]), nil
 	}
+	return aggregate(s.segmentItems(segment, bundle.Commitments)), nil
+}
+
+func (s VerifiedState) segmentItems(segment proof.AccountSegment, commitments []proof.CommitmentEvidence) []Result {
+	rows := s.state.VerifySegment(segment, commitments).Blocks
 	items := make([]Result, len(rows))
 	for i, row := range rows {
 		block := segment.Blocks[i]
@@ -290,7 +304,33 @@ func (s VerifiedState) VerifySegment(proofs HeaderBundle, index int) (Result, er
 			items[i].Block = verifiedBlock(block)
 		}
 	}
-	return aggregate(items), nil
+	return items
+}
+
+// VerifyAccountBlock checks one account block, for example a payment, that the caller
+// names by its account and its height in that account. A proof-only bundle about other
+// blocks is refused with ReasonMissingEvidence, even if its evidence is valid. If the
+// bundle contains the block several times, the first copy counts. An accepted result
+// carries the verified fields in Block. The caller still has to compare the type,
+// recipient, token and amount with the expected ones.
+func (s VerifiedState) VerifyAccountBlock(proofs HeaderBundle, account [20]byte, height uint64) (Result, error) {
+	bundle, result, err := s.decodeBundle(proofs, false)
+	if err != nil || result.Outcome != "" {
+		return result, err
+	}
+	for _, segment := range bundle.Segments {
+		for _, block := range segment.Blocks {
+			if segment.Address == account && block.Height == height {
+				// Alone, the result does not depend on the other blocks of the segment.
+				segment.Blocks = []chain.AccountBlock{block}
+				result = s.segmentItems(segment, bundle.Commitments)[0]
+				result.FailedAt = -1
+				return result, nil
+			}
+		}
+	}
+	return decision(OutcomeRefused, verify.ReasonMissingEvidence,
+		fmt.Sprintf("the bundle does not contain block %d of %s", height, FormatAddress(account))), nil
 }
 
 // Save atomically replaces the given local checkpoint. The caller coordinates
@@ -369,9 +409,11 @@ func (s VerifiedState) decodeBundle(data HeaderBundle, headersOnly bool) (proof.
 	}
 	switch {
 	case bundle.ChainID != s.anchor.ChainID:
-		return proof.HeaderBundle{}, decision(OutcomeReject, verify.ReasonChainIDMismatch, "bundle chain ID differs from the anchor"), nil
+		return proof.HeaderBundle{}, decision(OutcomeReject, verify.ReasonChainIDMismatch,
+			fmt.Sprintf("the bundle is for chain %d, and this state for chain %d", bundle.ChainID, s.anchor.ChainID)), nil
 	case bundle.ClaimedGenesis != s.anchor.HeaderHash:
-		return proof.HeaderBundle{}, decision(OutcomeReject, verify.ReasonGenesisMismatch, "bundle claims a different anchor"), nil
+		return proof.HeaderBundle{}, decision(OutcomeReject, verify.ReasonGenesisMismatch,
+			fmt.Sprintf("the bundle was collected for another anchor: claimed_genesis=%x, but this state has %x", bundle.ClaimedGenesis, s.anchor.HeaderHash)), nil
 	case headersOnly && (len(bundle.Commitments) != 0 || len(bundle.Segments) != 0 || len(bundle.StateValueProofs) != 0):
 		return proof.HeaderBundle{}, Result{}, errors.New("extend requires a header-only bundle")
 	case !headersOnly && len(bundle.Headers) != 0:

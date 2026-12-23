@@ -56,10 +56,15 @@ func bech32HrpExpand(hrp string) []byte {
 // bech32Decode validates the HRP and checksum and returns the
 // payload as a slice of 5-bit values (still in bech32 packing).
 func bech32Decode(bech, wantHRP string) ([]byte, error) {
-	if strings.ToLower(bech) != bech && strings.ToUpper(bech) != bech {
+	lower := strings.ToLower(bech)
+	if lower != bech && strings.ToUpper(bech) != bech {
 		return nil, errors.New("bech32: mixed case")
 	}
-	bech = strings.ToLower(bech)
+	if len(lower) != len(bech) {
+		// The lowercase form of the Kelvin sign U+212A is k.
+		return nil, errors.New("bech32: not ASCII")
+	}
+	bech = lower
 	pos := strings.LastIndex(bech, "1")
 	if pos < 1 || pos+7 > len(bech) {
 		return nil, errors.New("bech32: bad separator position")

@@ -94,7 +94,9 @@ func TestBech32PayloadLength(t *testing.T) {
 		}
 	}
 	// A peer can send any character. It must not reach the lookup table.
-	for _, s := range []string{"z1\u00e9qqqqqqqq", "z1qqqqqqq\xff", "z1qqqqqqqb"} {
+	for _, s := range []string{"z1\u00e9qqqqqqqq", "z1qqqqqqq\xff", "z1qqqqqqqb",
+		// The lowercase form of the Kelvin sign U+212A is k, which makes this a valid address.
+		"Z1QP84WSZUPNP94EWJLMH\u212a5FHYUZHZD4F4T6FKYY"} {
 		if address(s) == nil {
 			t.Errorf("%q accepted", s)
 		}

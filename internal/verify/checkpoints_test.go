@@ -3,9 +3,9 @@ package verify
 import (
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
@@ -110,7 +110,7 @@ func TestAnchorMustMatchEmbeddedCheckpoint(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%d/%s", cp.Height, tc.name), func(t *testing.T) {
 				if _, err := NewVerifiedState(tc.anchor, VerifyOptions{Policy: DefaultPolicy()}); (err == nil) != tc.ok ||
-					err != nil && !errors.Is(err, ErrInvalidRetainedState) {
+					err != nil && !strings.Contains(err.Error(), "differs from the embedded checkpoint") {
 					t.Fatalf("construct: %v", err)
 				}
 				path := filepath.Join(t.TempDir(), "state.json")

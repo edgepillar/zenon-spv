@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
@@ -88,6 +89,23 @@ func TestVerifyHeaders_BrokenLinkage(t *testing.T) {
 	res, _ := VerifyHeaders(headers, state, policy)
 	if res.Outcome != OutcomeReject || res.Reason != ReasonBrokenLinkage || res.FailedAt != 2 {
 		t.Fatalf("expected REJECT/BrokenLinkage at=2, got %s", res)
+	}
+	if want := "header at height 103 does not follow the header at height 102: "; !strings.HasPrefix(res.Message, want) {
+		t.Errorf("message %q, want %q", res.Message, want)
+	}
+
+	// A bundle that does not start right after the state names both heights.
+	genesis, headers, _ = buildChain(t, 14)
+	res, state = VerifyHeaders(headers[1:], NewHeaderState(genesis, policy), policy)
+	if want := "header at height 102 does not follow the anchor at height 100: "; !strings.HasPrefix(res.Message, want) {
+		t.Errorf("message %q, want %q", res.Message, want)
+	}
+	if res, state = VerifyHeaders(headers[:7], state, policy); res.Outcome != OutcomeAccept {
+		t.Fatal(res)
+	}
+	res, _ = VerifyHeaders(headers[:7], state, policy)
+	if want := "header at height 101 does not follow the tip at height 107: "; !strings.HasPrefix(res.Message, want) {
+		t.Errorf("message %q, want %q", res.Message, want)
 	}
 }
 
