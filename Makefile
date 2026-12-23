@@ -21,8 +21,9 @@ build:
 	go build -o zenon-spv ./cmd/zenon-spv
 	go build -o fetch-bundle ./cmd/fetch-bundle
 
+# Go ends a package after 10 minutes by default. internal/conformance can need more.
 test:
-	go test ./...
+	go test -timeout=30m ./...
 
 test-fast:
 	$(PYTHON) -I -B tools/test-fast.py
@@ -43,7 +44,7 @@ fmt:
 	gofmt -w .
 
 cover:
-	go test -coverprofile=coverage.out ./...
+	go test -timeout=30m -coverprofile=coverage.out ./...
 	go tool cover -func=coverage.out | tail -1
 
 fixtures:
