@@ -1,5 +1,10 @@
 # Verification context
 
+The methods on this page belong to the internal package `internal/verify`. The command
+line offers them as `inspect-config`, `--show-context` and `--expect-context`, and a Go
+application uses `spv.ContextFingerprint` and `ExpectedContext` of the
+[public API](public-go-api.md#persist-and-resume).
+
 `VerifiedState.VerificationContext()` returns a detached diagnostic snapshot
 of the handle's verification settings. `VerificationContextJSON()` encodes
 the same snapshot as one JSON object. Both refuse an uninitialized handle.

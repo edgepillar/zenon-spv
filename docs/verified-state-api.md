@@ -1,5 +1,10 @@
 # Verified state API
 
+This page describes the internal package `internal/verify`, which other modules cannot
+import. A Go application uses the [public API](public-go-api.md), which wraps it. Their
+`LoadTrustedState` functions differ: the internal one starts with an empty state when
+the file is missing, and the public one returns an error.
+
 The CLI verification commands and watch loop use `verify.VerifiedState`.
 It owns the retained headers and captures their anchor, policy, activation
 profile, and producer authorization settings. The lower-level `HeaderState`

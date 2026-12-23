@@ -118,6 +118,9 @@ read the CLI's `--genesis-config` anchor file under the CLI's rules without
 importing internal packages. An accepted `VerifySegment` item now carries the
 block's type, recipient, amount, token standard, consumed send hash and data
 hash, so a payment check need not parse the bundle a second time.
+`spv.VerifyAccountBlock` [checks one block](public-go-api.md#check-a-payment) that the
+caller names, and refuses evidence for any other block. Four functions read and write
+addresses and token standards as `z1…` and `zts1…` text.
 `fetch-bundle --genesis-config` now refuses a header window that starts below
 the anchor height and a proof-only range that ends at or below it, because a
 state from that anchor cannot use them. On Windows, a retained-only query or
@@ -193,7 +196,11 @@ evidence. On `main`:
   `connection refused`, `host name lookup failed`, `its directory does not exist` or
   `no space left on device`. The texts still contain no URL or path. If `--timeout`
   ends a run of `derive-producer-schedule`, the error names that option. The text errors
-  of `inspect-state` name the usual causes, and `observe-block` names the wrong option.
+  of `inspect-state` and `inspect-config` name the usual causes, and `observe-block`
+  names the wrong option.
+- Headers that do not follow the state are refused with both heights. The message called
+  the tip of the state an anchor. An unusable anchor or `--retain-headers` value is no
+  longer reported as an invalid retained state.
 
 None of the changes after rc2 is in rc2.
 

@@ -1,14 +1,78 @@
 # Native Go API
 
-Import `github.com/edgepillar/zenon-spv` as `spv` with Go 1.25 or later.
+Import `github.com/edgepillar/zenon-spv` as `spv` with Go 1.25 or later. The
+package verifies native v1/v2 headers and account-block inclusion offline. It has
+no network code: [`fetch-bundle`](fetch-bundle.md) or a program of your own
+collects the evidence as a [JSON bundle](fetch-bundle.md#bundle-format).
+
 Pin the source revision you reviewed. The
 [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
 pre-release tag pins `a834515`:
-`go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. The facade provides offline
-native v1/v2 header and account-block inclusion verification.
-`spv.ParseGenesisConfigJSON`, `Result.Block`, `AccountBlock` and the
-`BlockType` constants were added on `main` after that tag. They are not in
-`v0.1.0-rc2`, so pin a later reviewed revision to use them.
+`go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. That tag lacks
+`VerifyAccountBlock`, `Result.Block`, `AccountBlock`, the `BlockType` constants,
+`ParseGenesisConfigJSON`, and the functions that read and write addresses and token
+standards as text. They were added on `main` later, so pin a later reviewed
+revision to use them.
+
+## Check a payment
+
+A payment is a send block in the payer's account chain. The payer's address and the
+height of the block in that chain identify it. The
+[package example](../example_test.go) is a complete program with recorded data.
+With live data there are four steps:
+
+1. Follow the chain. The state must contain the momentum that confirmed the payment
+   and `W` momentums after it. Either let `zenon-spv watch --retain-headers 4096`
+   maintain a state file [from a built-in
+   checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint) and open it
+   with [`LoadTrustedState`](#persist-and-resume), or [collect
+   headers](fetch-bundle.md#headers-for-a-resumed-state) and pass them to `Extend`.
+   A state with 4,096 momentums reaches back about eleven hours.
+2. Ask a node which momentum confirmed the block, as in step 1 of the
+   [quickstart](../README.md#try-it-against-live-mainnet). A wrong answer cannot
+   confirm anything. It only makes the check fail.
+3. Collect the evidence for this block:
+
+   ```sh
+   fetch-bundle --peers "$PEERS" --genesis-config anchor.json --proof-only \
+     --height "$MOMENTUM" --count 1 --segments "$ADDR:$HEIGHT" --out payment.json
+   ```
+
+4. Check it, and compare the block with the payment you expect:
+
+   ```go
+   result, err := state.VerifyAccountBlock(evidence, payer, height)
+   if err != nil {
+   	return err
+   }
+   if result.Outcome != spv.OutcomeAccept {
+   	return fmt.Errorf("not confirmed: %s: %s", result.Reason, result.Message)
+   }
+   payment := result.Block
+   if payment.BlockType != spv.BlockTypeUserSend || payment.ToAddress != me ||
+   	payment.TokenStandard != znn || payment.Amount.Cmp(price) < 0 {
+   	return errors.New("this block is not the expected payment")
+   }
+   ```
+
+`ACCEPT` alone says that this block is in the chain you follow, not that it pays you.
+`VerifyAccountBlock` refuses evidence for any other block, but only your program knows
+the expected payment:
+
+- Compare the token standard, not a name, because token names are not unique. ZNN is
+  `zts1znnxxxxxxxxxxxxx9z4ulx` and QSR is `zts1qsrxxxxxxxxxxxxxmrhjll`.
+- `Amount` is in base units. ZNN and QSR have 8 decimals, so 1 ZNN is 100,000,000.
+- Remember the `TargetHash` of every payment you have credited. The same evidence is
+  accepted again the next time.
+
+When a payment is not confirmed, `Reason` says what is missing:
+
+| `Reason` | What to do |
+| --- | --- |
+| `ReasonInsufficientFinality` | Fewer than `W` momentums follow the payment. Extend the state and check the same evidence again. |
+| `ReasonHeightOutOfWindow` | Compare the momentum with `Tip()`. If it is newer, extend the state. If it is older than the retained headers, use a second state: start from an anchor before the payment, and stop fewer than `RetainHeaders` momentums after it. |
+| `ReasonMissingEvidence` | The bundle does not contain this block. Check the address and height, and collect again. |
+| `ReasonMissingProof` | The bundle contains the block, but not the momentum that confirmed it. Ask another node for the momentum. |
 
 ## Select trust inputs
 
@@ -21,8 +85,12 @@ Provide `ProtocolProfileJSON` for v2 using the same [anchor-bound activation
 profile](header-versions.md) as the CLI.
 `ProducerScheduleJSON` makes authorization under a finite, operator-attested
 schedule mandatory. Select these inputs independently of evidence providers.
-With the profile omitted, header verification supports v1. With the schedule
-omitted, signature checks do not establish producer eligibility.
+With the profile omitted, header verification supports v1.
+
+Without a schedule, headers signed by any key are accepted. Whoever supplies the
+headers can then make up momentums after your anchor, with payments in them. Take
+headers only from nodes that you trust, or use a [producer
+schedule](producer-set-verification.md) from another source than the headers.
 
 To try the API on live data first, make the three files with the operator
 guide's [trial inputs](operator-pilot.md#trial-inputs-from-public-nodes). Pass
@@ -38,7 +106,7 @@ check blocks of different ages. An older block otherwise returns `REFUSED` with
 
 ## Verify and consume
 
-1. Pass a [wire version 1 JSON bundle](verification-contract.md) with only
+1. Pass a [version 1 JSON bundle](fetch-bundle.md#bundle-format) with only
    headers to `Extend`. Use the returned state after `ACCEPT`. The first
    header must link to the current tip. After the extension the window must
    hold at least `W` headers, so the first bundle from a new anchor needs at
@@ -48,9 +116,10 @@ check blocks of different ages. An older block otherwise returns `REFUSED` with
    pass `--genesis-config anchor.json` with the verifier's anchor so the
    bundle claims it; see [headers for a resumed
    state](fetch-bundle.md#headers-for-a-resumed-state).
-2. Pass a proof-only bundle to `VerifyCommitment`, `VerifyCommitments`, or
-   `VerifySegment`. Both bundle types carry the configured chain ID and
-   anchor hash as `claimed_genesis`. Single commitment and segment calls use
+2. Pass a proof-only bundle to `VerifyAccountBlock`, `VerifyCommitment`,
+   `VerifyCommitments`, or `VerifySegment`. Both bundle types carry the
+   configured chain ID, and the anchor hash as `claimed_genesis`. Single
+   commitment and segment calls use
    zero-based indices. When collecting with `fetch-bundle --proof-only`,
    pass `--genesis-config anchor.json` using the same independently selected
    anchor as the verifier. The collector checks the configured chain ID and
@@ -58,20 +127,25 @@ check blocks of different ages. An older block otherwise returns `REFUSED` with
    at or below the anchor height. The verifier checks the proof against its
    retained headers.
 3. For an accepted inclusion, compare the result's account address, block
-   height and block hash with the independently selected request. The
-   result also identifies the committing momentum by height and hash.
+   height and block hash with the independently selected request. Except for
+   `VerifyAccountBlock`, the calls also accept valid evidence for another
+   block. The result also identifies the committing momentum by height and hash.
    Read `Proven`, `NotProven` and `TrustAssumptions` for that result. Use
    typed labels such as `spv.GuaranteeContentInclusion` and
    `spv.TrustConfiguredAnchor` to check them. Batch and segment proof
    claims are on the per-item results. Exported labels name possible
    guarantees and assumptions, and only `Proven` identifies the guarantees
-   established by that result.
-   Addresses, hashes and token standards are raw byte arrays. With go-zenon's
-   `common/types` package, `types.Address(result.TargetAddress).String()` gives
-   the `z1` form, and `types.Hash` and `types.ZenonTokenStandard` convert the
-   same way.
-4. After rc2, an accepted `VerifySegment` item also carries the block's type,
-   recipient, amount, token standard, consumed send hash and data hash in
+   established by that result. An accepted inclusion always lists
+   `HEADER_CHAIN_INTEGRITY` and `PRODUCER_AUTHORIZATION` under `NotProven`.
+   They belong to the headers, and the result of `Extend` lists them. A state
+   with a schedule adds `TRUST_EXTERNAL_PRODUCER_SCHEDULE` to the
+   `TrustAssumptions` of every accepted result.
+   Addresses, hashes and token standards are raw byte arrays. `FormatAddress` and
+   `FormatTokenStandard` give the `z1…` and `zts1…` forms, and `ParseAddress` and
+   `ParseTokenStandard` read them. Nodes write a hash as `%x` does.
+4. After rc2, an accepted `VerifyAccountBlock` result or `VerifySegment` item
+   also carries the block's type, recipient, amount, token standard, consumed
+   send hash and data hash in
    `Block`. The verifier recomputed the block hash from these values, so read
    them here instead of parsing the bundle again. A second parser can read
    different values from the same bytes, for example with repeated or
@@ -109,8 +183,11 @@ fingerprint](verification-context.md) before pinning it.
 
 Set `opts.ExpectedContext` to that reviewed pin before calling
 `spv.LoadTrustedState(path, anchor, opts)`. The same pin can also be
-checked by `spv.NewVerifiedState` before the first extension. The checkpoint
-must already exist. Protect its provenance and storage, including trust
+checked by `spv.NewVerifiedState` before the first extension. Store the pin that
+you reviewed. A pin computed from the current options at every start always matches
+them, so a missing schedule would go unnoticed. The checkpoint
+must already exist. For a missing file `errors.Is(err, fs.ErrNotExist)` is true.
+Protect its provenance and storage, including trust
 in evicted ancestry. Matching the settings pin and revalidating the
 retained window cannot authenticate the file's history.
 
