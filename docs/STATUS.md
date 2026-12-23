@@ -128,11 +128,6 @@ only in a momentum that at least ten
 schedule for new momentums, and the nodes cannot make up such a block without the keys of
 ten producers. The setting is off by default, and it has its own
 [context schema](verification-context.md#fingerprint-encodings).
-An empty path for `--schedule`, `--state`, `--genesis-config` or `--protocol-profile` is
-now a usage error. Before, also in rc2, a script with an unset variable, such as
-`--schedule "$SCHEDULE"`, ran without the producer check and could end in `ACCEPT`. An
-empty `ProducerScheduleJSON` that is not nil had the same effect in the Go package.
-A pinned fingerprint already noticed both.
 `fetch-bundle --genesis-config` now refuses a header window that starts below
 the anchor height and a proof-only range that ends at or below it, because a
 state from that anchor cannot use them. On Windows, a retained-only query or
@@ -158,9 +153,14 @@ file of the other. In the other nine, a text refusal names the retained range or
 Internal code reviews of `main` on 22 and 23 December 2026, a reading of the released
 code that they did not cover, trials by AI agents in the role of new users, and trials
 with full disks, wrong inputs and failing peers found defects that are also in rc2. This
-work was done for the project and does not count as independent review. No finding showed an inclusion accepted without its
-evidence. On `main`:
+work was done for the project and does not count as independent review. No finding showed
+an inclusion accepted without its evidence. On `main`:
 
+- An empty path for `--schedule`, `--state`, `--genesis-config` or `--protocol-profile`
+  is a usage error. A script with an unset variable, such as `--schedule "$SCHEDULE"`,
+  ran without the producer check and could end in `ACCEPT`, and an empty `--state` saved
+  nothing. An empty `ProducerScheduleJSON` that is not nil had the same effect in the Go
+  package. A pinned fingerprint already noticed the missing schedule.
 - A header for another chain is `REJECT / ReasonChainIDMismatch` with a
   protocol profile too. It was `REFUSED / ReasonProtocolProfileMismatch`.
 - A mainnet anchor at an embedded checkpoint height must match that checkpoint.
