@@ -58,10 +58,14 @@ The exact proof depends on the verifier path that returned `ACCEPT`.
    matches the claimed `PublicKey`. An operator schedule adds authorization
    relative to that input; no configuration proves network election:
    - **Without `--schedule`** (default): the producer-set check is
-     skipped. The CLI prints the tier-1 caveat. An attacker
-     controlling any keypair can forge a valid-looking header
-     chain from an attacker-rooted point. Required schedule matching restricts
-     accepted signers relative to an additional externally trusted input.
+     skipped. The CLI prints the tier-1 caveat. Whoever supplies the
+     headers can sign made-up ones with any key, also with a new one.
+     Such a chain can start from your trusted anchor. It can go on until
+     the next embedded checkpoint, or without a limit after the last one.
+     It can contain account blocks that its author can sign, and blocks of
+     embedded contracts, which have no signature. Required schedule
+     matching restricts accepted signers relative to an additional
+     externally trusted input.
    - **With `--schedule`**: each header's
      `(height, TimestampUnix, PubKeyToAddress(PublicKey))` triple
      must match the operator-attested schedule. The CLI prints
@@ -212,8 +216,8 @@ practice, the implementation behaves differently by configuration:
 
 - **Without `--schedule`**: closer to a **bounded attestation
   verifier** — proves local consistency against attested anchors,
-  not full chain validity. Any leaked Ed25519 keypair admits forged
-  headers.
+  not full chain validity. Whoever supplies the headers can sign
+  made-up ones with any key.
 - **With `--schedule`**: closer to a full SPV under tier-2 trust
   assumptions — the elected producer for each slot must sign,
   per the attested schedule. The schedule's provenance and the
