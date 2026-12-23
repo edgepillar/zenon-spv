@@ -42,6 +42,7 @@ type configuration struct {
 	timeout                                                                     time.Duration
 	collection                                                                  collectionConfiguration
 	advance                                                                     advanceConfiguration
+	problem                                                                     string // why the options were refused, without their values
 }
 
 type incompleteOutputObservation struct {
@@ -86,7 +87,7 @@ func main() {
 func run(ctx context.Context, args []string, stdout, diagnostics io.Writer) int {
 	c, ok := parseConfiguration(args)
 	if !ok {
-		_, _ = fmt.Fprintln(diagnostics, "observe-block: require explicit binaries and hashes, trust inputs, state, expectations, context, window, retention, private directory and either a bundle or complete RPC collection inputs")
+		_, _ = fmt.Fprintln(diagnostics, "observe-block: "+c.problem)
 		return 64
 	}
 	r, code := observe(ctx, c)
@@ -111,9 +112,15 @@ func parseConfiguration(args []string) (configuration, bool) {
 	fs := flag.NewFlagSet("observe-block", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	seen := make(map[string]bool)
+	refuse := func(problem string) (configuration, bool) {
+		c.problem = problem
+		return c, false
+	}
+	c.problem = "unknown option, or an option without a value"
 	add := func(name string, destination *string) {
 		fs.Func(name, "explicit local pilot input", func(value string) error {
 			if seen[name] || value == "" {
+				c.problem = "--" + name + " is repeated or empty"
 				return errors.New("duplicate or empty option")
 			}
 			seen[name], *destination = true, value
@@ -137,36 +144,78 @@ func parseConfiguration(args []string) (configuration, bool) {
 	}
 	fs.BoolFunc("advance-state-once", "explicitly attempt one state-writing watch tick before RPC observation", func(value string) error {
 		if seen["advance-state-once"] || value != "true" {
+			c.problem = "--advance-state-once is repeated or has a value"
 			return errors.New("duplicate or disabled advancement selection")
 		}
 		seen["advance-state-once"], c.advance.enabled = true, true
 		return nil
 	})
+	const timeoutRange = "--timeout must be given once, positive and at most one minute, for example 30s"
 	fs.Func("timeout", "per-child deadline, positive and at most one minute", func(value string) error {
-		if seen["timeout"] {
-			return errors.New("duplicate option")
-		}
-		seen["timeout"] = true
 		var err error
 		c.timeout, err = time.ParseDuration(value)
-		return err
+		if err != nil || seen["timeout"] {
+			c.problem = timeoutRange
+			return errors.New("duplicate or invalid duration")
+		}
+		seen["timeout"] = true
+		return nil
 	})
-	if fs.Parse(args) != nil || fs.NArg() != 0 || c.timeout <= 0 || c.timeout > time.Minute ||
-		!slices.Contains([]string{"verify-commitment", "verify-segment"}, c.command) ||
-		!slices.Contains([]string{"low", "medium", "high"}, c.window) || !digest(c.pin) || !digest(c.verifierHash) || !digest(c.consumerHash) {
-		return c, false
-	}
 	// Require every input separately; an optional timeout cannot stand in for a
 	// missing path. Policy validation shares the verifier's depth/capacity rule.
-	for _, name := range []string{"verifier", "consumer", "verifier-sha256", "consumer-sha256", "command", "genesis-config", "protocol-profile", "schedule", "state", "expectations", "private-dir", "expect-context", "window", "retain-headers"} {
-		if !seen[name] {
-			return c, false
-		}
+	required := []string{"verifier", "consumer", "verifier-sha256", "consumer-sha256", "command", "genesis-config", "protocol-profile", "schedule", "state", "expectations", "private-dir", "expect-context", "window", "retain-headers"}
+	// The flag package's own errors repeat supplied names and values.
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return refuse(missingOptions(nil, required...) + "; see docs/block-observer.md")
+	} else if err != nil {
+		return c, false
+	}
+	if fs.NArg() != 0 {
+		return refuse("an argument belongs to no option")
+	}
+	if missing := missingOptions(seen, required...); missing != "" {
+		return refuse(missing)
 	}
 	k, err := strconv.Atoi(c.retention)
 	p := verify.PolicyForTier(c.window)
 	p.RetainHeaders = k
-	return c, err == nil && k > 0 && p.ValidateRetention() == nil && validCollectionSelection(c, seen, k) && validAdvanceSelection(c, seen, k)
+	switch {
+	case c.timeout <= 0 || c.timeout > time.Minute:
+		return refuse(timeoutRange)
+	case !slices.Contains([]string{"verify-commitment", "verify-segment"}, c.command):
+		return refuse("--command must be verify-commitment or verify-segment")
+	case !slices.Contains([]string{"low", "medium", "high"}, c.window):
+		return refuse("--window must be low, medium or high")
+	case !digest(c.pin):
+		return refuse("--expect-context " + notDigest)
+	case !digest(c.verifierHash):
+		return refuse("--verifier-sha256 " + notDigest)
+	case !digest(c.consumerHash):
+		return refuse("--consumer-sha256 " + notDigest)
+	case err != nil || k <= 0 || p.ValidateRetention() != nil:
+		return refuse("--retain-headers must be a number above the depth of --window and at most 4096")
+	}
+	c.problem = collectionProblem(c, seen, k)
+	if c.problem == "" {
+		c.problem = advanceProblem(c, seen, k)
+	}
+	return c, c.problem == ""
+}
+
+const notDigest = "must have 64 lowercase hexadecimal digits"
+
+// missingOptions names the options that were not given, or returns an empty string.
+func missingOptions(seen map[string]bool, names ...string) string {
+	var missing []string
+	for _, name := range names {
+		if !seen[name] {
+			missing = append(missing, "--"+name)
+		}
+	}
+	if missing == nil {
+		return ""
+	}
+	return "missing " + strings.Join(missing, ", ")
 }
 
 func digest(value string) bool {
