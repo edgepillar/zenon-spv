@@ -71,6 +71,16 @@ func ExampleVerifiedState_VerifyAccountBlock() {
 		payment.TokenStandard != znn || payment.Amount.Cmp(price) < 0 {
 		log.Fatal("this block is not the expected payment")
 	}
+
+	// Without this check, the nodes that supplied the headers could have made them up.
+	// This recorded network has one producer. On mainnet, require at least 10.
+	support, err := state.ProducerSupport(read("producers.json"), 1)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if result.MomentumHeight > support.ThroughHeight {
+		log.Fatal("wait: too few known producers support this momentum")
+	}
 	fmt.Printf("%s base units of ZNN from %s, confirmed by momentum %d\n",
 		payment.Amount, spv.FormatAddress(result.TargetAddress), result.MomentumHeight)
 	// Output: 3000 base units of ZNN from z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy, confirmed by momentum 5011

@@ -19,7 +19,7 @@ so pin a later reviewed revision to use them.
 [Accept payments](accept-payments.md) is the complete guide, with a program in Python. It
 also covers how to find incoming payments, connect them with orders and count each one
 once. This section shows how a Go program checks one payment. The
-[package example](../example_test.go) does it with recorded data.
+[package example](../example_test.go) does all of it with recorded data.
 
 A payment is a send block in the payer's account chain. The payer's address and the
 height of the block in that chain identify it. With live data there are four steps.
