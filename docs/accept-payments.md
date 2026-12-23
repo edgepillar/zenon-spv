@@ -212,7 +212,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
 | `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state. Stop the program, and find out who is right. |
-| `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. |
+| `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. If other nodes give the same message, too few producers of the list are still active. Then make a [new list](producer-set-verification.md#11-known-producers). |
 | `is older than the state` | The payment was confirmed before the first momentum in the state. The [live example](../README.md#try-it-against-live-mainnet) shows how to check an old block. |
 | `ReasonMissingProof` | A node named a wrong momentum. The entry of the other node counts. |
 | `ReasonProtocolProfileRequired` | The network has started version 2 momentums. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2), and add `"--protocol-profile"` with its file to `STATE`. |
