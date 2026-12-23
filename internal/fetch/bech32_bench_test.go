@@ -28,6 +28,9 @@ func decodeChecksumConcatReference(bech, wantHRP string) ([]byte, error) {
 	if strings.ToLower(bech) != bech && strings.ToUpper(bech) != bech {
 		return nil, errors.New("bech32: mixed case")
 	}
+	if len(strings.ToLower(bech)) != len(bech) {
+		return nil, errors.New("bech32: not ASCII")
+	}
 	bech = strings.ToLower(bech)
 	pos := strings.LastIndex(bech, "1")
 	if pos < 1 || pos+7 > len(bech) {
