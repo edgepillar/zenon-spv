@@ -77,7 +77,10 @@ func run(args []string) error {
 		return errors.New("positional arguments are not supported")
 	}
 
-	urls := splitPeers(*peersFlag)
+	urls, err := fetch.ParsePeers(*peersFlag)
+	if err != nil {
+		return err
+	}
 	if len(urls) < 2 {
 		return errors.New("at least two --peers required (single-peer = no cross-check)")
 	}
@@ -316,18 +319,3 @@ func validateObservedHeader(h chain.Header, chainID uint64) error {
 // importing "io" at top level (it would be unused if main were
 // trimmed further).
 type writer interface{ Write(p []byte) (int, error) }
-
-func splitPeers(s string) []string {
-	if s == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := parts[:0]
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}

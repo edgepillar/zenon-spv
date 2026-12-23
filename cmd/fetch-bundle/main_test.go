@@ -319,8 +319,8 @@ func TestSegmentQueryBoundaries(t *testing.T) {
 		{address + ":18446744073709551615", 1, 1},
 		{address + ":18446744073709551614-18446744073709551615", 1, 2},
 		{address + ":1-10000", 1, 10000},
-		{strings.Repeat(address+":1-10000,", 10), 10, 100000},
-		{strings.Repeat(address+":1,", 1000), 1000, 1000},
+		{strings.Repeat(address+":1-10000,", 9) + address + ":1-10000", 10, 100000},
+		{strings.Repeat(address+":1,", 999) + address + ":1", 1000, 1000},
 	} {
 		specs, err := parseSegmentSpecs(tc.spec)
 		if err != nil || len(specs) != tc.segments {
@@ -345,12 +345,13 @@ func TestSegmentSelectionErrors(t *testing.T) {
 		address: "missing ':'", "z1invalid:1": "address", address + ":": "height", address + ":x": "height", address + ":0": "positive",
 		address + ":x-2": "start", address + ":1-x": "end", address + ":0-2": "positive", address + ":5-4": "end 4 < start 5",
 		address + ":1," + address: "missing ':'", address + ":-1": "start", address + ":1-18446744073709551616": "end",
+		address + ":1,": "entry 2 of 2 is empty", ",": "entry 1 of 2 is empty",
 	} {
 		if specs, err := parseSegmentSpecs(spec); err == nil || specs != nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want an error about %q", strings.TrimPrefix(spec, address), err, want)
 		}
 	}
-	for _, empty := range []string{"", " ", ","} {
+	for _, empty := range []string{"", " "} {
 		if specs, err := parseSegmentSpecs(empty); err != nil || len(specs) != 0 {
 			t.Errorf("%q: %d segments, %v", empty, len(specs), err)
 		}

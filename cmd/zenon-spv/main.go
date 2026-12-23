@@ -624,14 +624,18 @@ func runWatch(args []string) int {
 		return 64
 	}
 
-	urls := splitWatchPeers(*peersFlag)
 	var rpcSet, peersSet bool
 	fs.Visit(func(f *flag.Flag) {
 		rpcSet = rpcSet || f.Name == "rpc"
 		peersSet = peersSet || f.Name == "peers"
 	})
 	if rpcSet && !peersSet {
-		urls = nil // Explicit RPC selection overrides the environment peer list.
+		*peersFlag = "" // Explicit RPC selection overrides the environment peer list.
+	}
+	urls, err := fetch.ParsePeers(*peersFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "watch:", err) // It names only the position in the list.
+		return 64
 	}
 	// Trim like fetch-bundle so a copied value with spaces selects the same peer.
 	if rpc := strings.TrimSpace(*rpcURL); len(urls) == 0 && rpc != "" {
@@ -741,21 +745,6 @@ func parseWindowPolicy(tier string) (verify.Policy, error) {
 	default:
 		return verify.Policy{}, errors.New("--window must be low, medium, or high")
 	}
-}
-
-func splitWatchPeers(s string) []string {
-	if s == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := parts[:0]
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // printAcceptCaveat writes the producer-auth caveat for an ACCEPT

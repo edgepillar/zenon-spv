@@ -161,6 +161,10 @@ an inclusion accepted without its evidence. On `main`:
   ran without the producer check and could end in `ACCEPT`, and an empty `--state` saved
   nothing. An empty `ProducerScheduleJSON` that is not nil had the same effect in the Go
   package. A pinned fingerprint already noticed the missing schedule.
+- An empty entry in `--peers` or `ZENON_SPV_PEERS` is an error in every program. With
+  `--peers "$NODE1,$NODE2"` and an unset second variable, the first node decided alone.
+  `fetch-bundle` also refuses an empty entry in `--commitments` and `--segments`. It left
+  this evidence out, and the verifier accepted the rest.
 - A header for another chain is `REJECT / ReasonChainIDMismatch` with a
   protocol profile too. It was `REFUSED / ReasonProtocolProfileMismatch`.
 - A mainnet anchor at an embedded checkpoint height must match that checkpoint.
