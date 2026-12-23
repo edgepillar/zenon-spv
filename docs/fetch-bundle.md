@@ -87,8 +87,10 @@ to each selected peer. Each peer must supply a complete usable range before
 it can contribute to quorum; pages from different incomplete peers are not
 combined.
 `--timeout` must be positive and bounds the overall fetch phase. One request may
-use all of it. With a `--quorum` below the number of peers, a peer that is silent for
-half of `--timeout` is not asked again, so that the others can finish in the rest. In
+use all of it. With a `--quorum` below the number of peers, the command does not wait
+long for a peer that it can do without. Once the quorum has answered, it waits for the
+others until half of `--timeout` has passed, but at most 30 seconds, because a late
+answer can still disagree. A peer that is silent then is not asked again. In
 `v0.1.0-rc2` and earlier every request ended after 30 seconds, even with a longer
 `--timeout`, and a silent peer could use up all the time of the others.
 

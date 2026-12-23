@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -312,28 +313,79 @@ func TestSilentPeerLeavesTimeForTheQuorum(t *testing.T) {
 	defer silent.Close()
 	defer close(done)
 	healthy, _ := twoServers(t, nil)
-	for _, tc := range []struct {
-		quorum   int
-		requests int64
-		limit    time.Duration
-	}{{1, 1, 200 * time.Millisecond}, {2, 3, 400 * time.Millisecond}} {
+	for quorum, requests := range map[int]int64{1: 1, 2: 3} {
 		asked.Store(0)
 		mc := NewMultiClient([]string{healthy, silent.URL})
-		mc.Quorum = tc.quorum
+		mc.Quorum = quorum
 		mc.LimitRequests(400 * time.Millisecond)
-		for _, p := range mc.Peers {
-			if p.HTTP.Timeout != tc.limit {
-				t.Errorf("quorum %d: a request may take %s, want %s", tc.quorum, p.HTTP.Timeout, tc.limit)
-			}
+		if quorum == 1 {
+			// Only the end of the patience can end this wait early.
+			mc.LimitRequests(20 * time.Second)
+			mc.patience = 100 * time.Millisecond
 		}
+		start := time.Now()
 		for range 3 {
 			headers, err := mc.FetchByHeight(context.Background(), 99, 1)
-			if tc.quorum == 1 && (err != nil || len(headers) != 1) || tc.quorum == 2 && !errors.Is(err, ErrNotEnoughPeers) {
-				t.Errorf("quorum %d: %d headers, %v", tc.quorum, len(headers), err)
+			if quorum == 1 && (err != nil || len(headers) != 1) || quorum == 2 && !errors.Is(err, ErrNotEnoughPeers) {
+				t.Errorf("quorum %d: %d headers, %v", quorum, len(headers), err)
 			}
 		}
-		if got := asked.Load(); got != tc.requests {
-			t.Errorf("quorum %d: silent peer got %d requests, want %d", tc.quorum, got, tc.requests)
+		if got := asked.Load(); got != requests || time.Since(start) > 15*time.Second {
+			t.Errorf("quorum %d: silent peer got %d requests in %s, want %d", quorum, got, time.Since(start), requests)
+		}
+		if mc.AskAllPeers(); mc.Peers[1].silent.Load() {
+			t.Errorf("quorum %d: a new run still leaves the silent peer out", quorum)
+		}
+	}
+}
+
+// delayed passes each request on to the server at target and holds its answer back.
+func delayed(t *testing.T, target string, delay time.Duration) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		response, err := http.Post(target, "application/json", r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = response.Body.Close() }()
+		time.Sleep(delay)
+		_, _ = io.Copy(w, response.Body)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+// While the quorum is not reached, a slow peer must keep all of its time.
+func TestSlowPeersAreNotGivenUpBeforeTheQuorum(t *testing.T) {
+	healthy, _ := twoServers(t, nil)
+	mc := NewMultiClient([]string{delayed(t, healthy, 200*time.Millisecond), delayed(t, healthy, 200*time.Millisecond)})
+	mc.Quorum = 1
+	mc.LimitRequests(time.Minute)
+	mc.patience = 10 * time.Millisecond
+	if headers, err := mc.FetchByHeight(context.Background(), 99, 1); err != nil || len(headers) != 1 {
+		t.Fatalf("%d headers, %v", len(headers), err)
+	}
+}
+
+// Reaching the quorum must not end the wait at once. A later peer can disagree.
+func TestLateAnswerCanStillDisagree(t *testing.T) {
+	healthy, other := twoServers(t, func(m map[string]any) { m["timestamp"] = uint64(1700001234) })
+	mc := NewMultiClient([]string{healthy, delayed(t, other, 200*time.Millisecond)})
+	mc.Quorum = 1
+	mc.LimitRequests(time.Minute)
+	if headers, err := mc.FetchByHeight(context.Background(), 99, 1); headers != nil || !errors.Is(err, ErrPeerDisagreement) {
+		t.Fatalf("%d headers, %v", len(headers), err)
+	}
+}
+
+func TestLimitRequestsDividesTheTime(t *testing.T) {
+	for total, patience := range map[time.Duration]time.Duration{
+		30 * time.Second: 15 * time.Second, 5 * time.Minute: 30 * time.Second, 10 * time.Second: 5 * time.Second,
+	} {
+		mc := NewMultiClient([]string{"http://a.invalid", "http://b.invalid"})
+		if mc.LimitRequests(total); mc.patience != patience || mc.Peers[0].HTTP.Timeout != total || mc.Peers[1].HTTP.Timeout != total {
+			t.Errorf("total %s: patience %s, request %s", total, mc.patience, mc.Peers[0].HTTP.Timeout)
 		}
 	}
 }

@@ -46,10 +46,11 @@ type Client struct {
 	URL  string
 	HTTP *http.Client
 
-	// See MultiClient.AskAllPeers.
-	leaveSilent bool
-	silent      atomic.Bool
+	silent atomic.Bool // see MultiClient.AskAllPeers
 }
+
+// usualRequestLimit is the time for one request unless a caller changes it.
+const usualRequestLimit = 30 * time.Second
 
 var errSilentPeer = errors.New("not asked again, because an earlier request got no answer in time")
 
@@ -68,7 +69,7 @@ func NewClient(url string) *Client {
 	return &Client{
 		URL: url,
 		HTTP: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout: usualRequestLimit,
 			Transport: &http.Transport{
 				Proxy:              http.ProxyFromEnvironment,
 				DisableCompression: true,
@@ -121,16 +122,9 @@ func (c *Client) callWithBudget(ctx context.Context, method string, params any, 
 
 // callResultWithBudget gives internal decoders the result span of the validated,
 // bounded response. A caller that retains a value copies the portion it owns.
-func (c *Client) callResultWithBudget(ctx context.Context, method string, params any, budget *rpcResponseBudget) (_ json.RawMessage, failure error) {
-	if c.leaveSilent {
-		if c.silent.Load() {
-			return nil, errSilentPeer
-		}
-		defer func() {
-			if errors.Is(failure, context.DeadlineExceeded) {
-				c.silent.Store(true)
-			}
-		}()
+func (c *Client) callResultWithBudget(ctx context.Context, method string, params any, budget *rpcResponseBudget) (json.RawMessage, error) {
+	if c.silent.Load() {
+		return nil, errSilentPeer
 	}
 	if budget.remaining <= 0 {
 		return nil, ErrResponseTooLarge
