@@ -35,6 +35,70 @@ bundle loading and direct JSON decoding; unambiguous case variants and unrelated
 extension fields remain compatible. Successful decoding replaces the object;
 failed decoding leaves the existing receiver unchanged.
 
+## Check a payment from another language
+
+A Go program can use [`VerifyAccountBlock`](public-go-api.md#check-a-payment). In
+another language, start the two programs. The Go page also says how to find the payer,
+the height and the momentum of a payment, what to compare, and what a missing producer
+schedule permits.
+
+For recent payments, let [`watch`](public-go-api.md#open-the-state-of-watch) maintain
+the state. The example below checks the payment of 41 ZNN from the README. Its first
+three steps [there](../README.md#try-it-against-live-mainnet) make the two files that
+this command turns into a state:
+
+```sh
+cp /tmp/anchor.json .
+zenon-spv verify-headers --genesis-config anchor.json --retain-headers 4096 \
+  --state state.json /tmp/bundle.json
+```
+
+This Python program needs only the standard library:
+
+```python
+import json, subprocess
+
+NODES = "https://my.hc1node.com:35997,https://node.zenonhub.io:35997"
+SETTINGS = ["--genesis-config", "anchor.json"]
+
+
+def raw(text):
+    """The bytes of a z1... or zts1... text in hexadecimal, as in a bundle."""
+    values = ["qpzry9x8gf2tvdw0s3jn54khce6mua7l".index(c) for c in text.split("1", 1)[1][:-6]]
+    bits = "".join(f"{value:05b}" for value in values)
+    return f"{int(bits, 2):0{len(bits) // 4}x}"
+
+
+def payment(payer, height, momentum):
+    """The verified block, or None if it is not confirmed deeply enough yet."""
+    subprocess.run(["fetch-bundle", "--peers", NODES, *SETTINGS, "--proof-only", "--height", str(momentum),
+                    "--count", "1", "--segments", f"{payer}:{height}", "--out", "payment.json"], check=True)
+    check = subprocess.run(["zenon-spv", "verify-segment", "--retained-only", "--state", "state.json", *SETTINGS,
+                            "--retain-headers", "4096", "--json", "payment.json"], capture_output=True, text=True)
+    if check.returncode == 0:
+        with open("payment.json") as file:
+            return json.load(file)["segments"][0]["blocks"][0]
+    reasons = [row["reason"] for row in json.loads(check.stdout)["results"]]
+    if reasons == ["ReasonInsufficientFinality"]:
+        return None
+    raise RuntimeError(f"exit {check.returncode}: {reasons}")
+
+
+block = payment("z1qz3n2ezt9uxk2zeus3sy550tyr8la4vhgfq48v", 771, 1000344)
+if block is None:
+    print("wait")
+elif (block["blockType"] == 2 and block["toAddress"] == raw("z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7")
+        and block["tokenStandard"] == raw("zts1znnxxxxxxxxxxxxx9z4ulx") and block["amount"] >= 41 * 10**8):
+    print("paid by block", block["hash"])
+else:
+    print("another block")
+```
+
+The JSON report names the address, height and hash of the accepted block, but not its
+recipient and amount. The program reads them from the bundle that its own `fetch-bundle`
+wrote and `zenon-spv` accepted. Do not read them from a bundle that someone else made.
+It can contain a name twice, and two JSON parsers can then see different values.
+
 ## Checks and outcomes
 
 The normal bounded loader rechecks the state file's supported layouts, header

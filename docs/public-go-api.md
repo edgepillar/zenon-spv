@@ -18,8 +18,10 @@ revision to use them.
 
 A payment is a send block in the payer's account chain. The payer's address and the
 height of the block in that chain identify it. The
-[package example](../example_test.go) shows the whole check with recorded data. With
-live data there are four steps.
+[package example](../example_test.go) shows the whole check with recorded data. A
+program in another language can [use the command
+line](retained-state-queries.md#check-a-payment-from-another-language). With live data
+there are four steps.
 
 **1. Follow the chain.** The state must contain the momentum that confirmed the payment
 and `W` momentums after it. Open the state file of a running [`zenon-spv

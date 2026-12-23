@@ -10,8 +10,9 @@ audit history.
   [trial](operator-pilot.md#trial-inputs-from-public-nodes), and then the
   [query consumer](query-report-consumer.md#try-it-on-the-trial-report).
 - **Use it in a program:** the [Go API](public-go-api.md), for example to
-  [check a payment](public-go-api.md#check-a-payment), or the
-  [CLI workflow](operator-pilot.md).
+  [check a payment](public-go-api.md#check-a-payment), also
+  [from another language](retained-state-queries.md#check-a-payment-from-another-language),
+  or the [CLI workflow](operator-pilot.md).
 - **Understand a result:** [what `ACCEPT` proves](trust-model.md), and the fields
   and reason codes in [JSON reports](verification-reports.md).
 - **Check the release:** the [host recipe](independent-host-evidence.md) and the

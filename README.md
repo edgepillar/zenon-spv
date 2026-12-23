@@ -192,15 +192,25 @@ CANONICALITY.
 ## Try it against live mainnet
 
 `fetch-bundle` collects headers and a proof from two public nodes, and `zenon-spv`
-verifies them offline. Pick an account block first. This one is used in the example
-traces of the repository:
+verifies them offline. This example checks a payment of 41 ZNN from March 2022. It takes
+a few seconds:
 
 ```bash
-ADDR=z1qrztagl9rukq3ltdflnvg4zrvpfp84mydfejk9 HEIGHT=1466
+ADDR=z1qz3n2ezt9uxk2zeus3sy550tyr8la4vhgfq48v HEIGHT=771
 PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
 ```
 
-**Step 1.** Ask a node which momentum confirmed the block. This only locates the
+**Step 1.** Choose the starting point. This momentum is one of the checkpoints that
+are built into the program, so it does not come from a node.
+`./zenon-spv inspect-config --json` lists them:
+
+```bash
+START=1000000
+echo "{\"chain_id\": 1, \"height\": $START, \"header_hash\":
+  \"9ac060c14855568922a877853ee347fcd68f42d354545919869d742d9f79b7f7\"}" > /tmp/anchor.json
+```
+
+**Step 2.** Ask a node which momentum confirmed the block. This only locates the
 momentum and proves nothing:
 
 ```bash
@@ -210,16 +220,17 @@ MOMENTUM=$(curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
 echo "confirmed by momentum $MOMENTUM"
 ```
 
-**Step 2.** Fetch a bundle that both nodes agree on. The verifier needs six headers
-after that momentum, the default of `Policy.W`:
+**Step 3.** Fetch the headers and the proof that both nodes agree on. The headers start
+right after the starting point. The verifier needs six of them after the momentum of
+the block, the default of `Policy.W`:
 
 ```bash
-./fetch-bundle --peers "$PEERS" --height $((MOMENTUM + 6)) --count 7 \
-  --segments "$ADDR:$HEIGHT" \
-  --checkpoint /tmp/anchor.json --out /tmp/bundle.json
+./fetch-bundle --peers "$PEERS" --genesis-config /tmp/anchor.json \
+  --height $((MOMENTUM + 6)) --count $((MOMENTUM + 6 - START)) \
+  --segments "$ADDR:$HEIGHT" --out /tmp/bundle.json
 ```
 
-**Step 3.** Verify it offline. `verify-segment` checks the headers, the proof that the
+**Step 4.** Verify it offline. `verify-segment` checks the headers, the proof that the
 momentum lists the block, and the block itself:
 
 ```bash
@@ -228,16 +239,25 @@ momentum lists the block, and the block itself:
 
 A successful run prints `ACCEPT ReasonOK` twice, for the headers and for the block.
 The block has `CONTENT_INCLUSION` and `SIGNATURE_AUTHENTICITY` in `proven:`. The
-output shows the address as raw bytes, `00c4bea3…`, instead of its `z1` form, and `at`
+output shows the address as raw bytes, `00a33564…`, instead of its `z1` form, and `at`
 is the position of the block in the list.
 
-`/tmp/anchor.json` comes from the nodes that you check, so this run shows only that
-their data is consistent. For an anchor that does not come from them,
-[start from a built-in checkpoint](docs/anchor-configuration.md#start-from-a-built-in-checkpoint).
-See [bundle fetching](docs/fetch-bundle.md) for peer selection and input limits.
+So the block belongs to a chain of signed momentums that begins at the checkpoint. The
+output also says what is not proven. Above all, nobody checked who was allowed to
+produce these momentums, because that needs a
+[producer schedule](docs/producer-set-verification.md). [Check a
+payment](docs/public-go-api.md#check-a-payment) shows how a program compares the
+recipient and the amount.
 
-To check blocks in a larger range, add `--retain-headers` to Step 3 with a number
-above `--count`, for example 256. By default the verifier keeps seven headers, and
+For a recent block, let `watch` follow the chain [from the latest
+checkpoint](docs/anchor-configuration.md#start-from-a-built-in-checkpoint). A quick test
+can also take its starting point from the nodes. Replace `--genesis-config
+/tmp/anchor.json` in Step 3 with `--checkpoint /tmp/anchor.json`, and the count with 7.
+This shows only that the data of the nodes is consistent. See
+[bundle fetching](docs/fetch-bundle.md) for peer selection and input limits.
+
+To check several blocks in a larger range, add `--retain-headers` to Step 4 with a number
+above `--count`, for example 1024. By default the verifier keeps seven headers, and
 a block in an older momentum returns `REFUSED ReasonHeightOutOfWindow`.
 
 Verification cost depends on the selected input, retained history and host.
