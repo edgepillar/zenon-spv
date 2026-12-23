@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -19,24 +18,38 @@ type peerAnswer[T any] struct {
 // waitLimits bounds how long a run of several requests waits for peers that can no
 // longer change whether there is a quorum.
 type waitLimits struct {
-	left time.Duration   // for all waits in the rest of the run
-	next []time.Duration // longest next wait for each peer
+	left time.Duration // for all waits in the rest of the run
+	late []int         // by peer: requests since its last answer in time
 }
-
-const usualWait = 10 * time.Second
 
 var errLatePeer = errors.New("no answer in time")
 
 // LimitWaits starts a run of several requests. Each request goes to all peers. When
 // it is clear whether there is a quorum, the request still waits for the others,
-// because a late answer can disagree. The wait lasts 10 seconds, or as long again
-// as it took to get there. After a wait in vain the next one for the same peer lasts
-// 1 second, then half a second and so on, until the peer answers in time.
+// because a late answer can disagree. The wait lasts 10 seconds, or a quarter of the
+// time that it took to get there. After a peer was late, only the 1st, 2nd, 4th, 8th
+// ... request waits 1 second for it, until it answers in time.
 //
-// A wait uses at most half of what is left of total. All waits of the run together
-// therefore stay below total, whatever the peers do.
+// A wait uses at most half of what is left of total, so all waits of the run
+// together stay below total, whatever the peers do. In a run of many requests, a
+// peer that is late on purpose can therefore shorten the later waits for all. Only
+// the segments of fetch-bundle need so many, and the verifier checks each segment
+// against the headers.
 func (m *MultiClient) LimitWaits(total time.Duration) {
-	m.waits = &waitLimits{left: total, next: slices.Repeat([]time.Duration{usualWait}, len(m.Peers))}
+	m.waits = &waitLimits{left: total, late: make([]int, len(m.Peers))}
+}
+
+// next returns how long to wait for a peer after a request that took so long until
+// it was clear whether there is a quorum.
+func (w *waitLimits) next(peer int, took time.Duration) time.Duration {
+	wait := took / 4
+	switch late := w.late[peer]; {
+	case late == 0:
+		wait = max(wait, 10*time.Second)
+	case late&(late-1) == 0: // 1, 2, 4, 8, ...
+		wait = max(wait, time.Second)
+	}
+	return min(wait, w.left/2)
 }
 
 // LimitRequests starts a run for work that must end after total. One request may use
@@ -81,24 +94,21 @@ func askPeers[T any](ctx context.Context, m *MultiClient, q int, ask func(contex
 			continue
 		}
 		if err == errLatePeer || timedOut(err) {
-			m.waits.next[i] = min(m.waits.next[i], 2*time.Second) / 2
+			m.waits.late[i]++
 		} else {
-			m.waits.next[i] = usualWait
+			m.waits.late[i] = 0
 		}
 		if !decided.IsZero() || usable < q && usable+len(giveUp) >= q {
 			continue // It is clear already, or still depends on the other peers.
 		}
 		decided = time.Now()
 		for j, cancel := range giveUp {
-			limit := m.waits.next[j]
-			if limit == usualWait {
-				limit = max(limit, decided.Sub(started))
-			}
-			defer time.AfterFunc(min(limit, m.waits.left/2), func() { cancel(errLatePeer) }).Stop()
+			defer time.AfterFunc(m.waits.next(j, decided.Sub(started)), func() { cancel(errLatePeer) }).Stop()
 		}
 	}
 	if !decided.IsZero() {
-		m.waits.left -= time.Since(decided)
+		// Decoding an answer that has arrived can take longer than the wait.
+		m.waits.left -= min(time.Since(decided), m.waits.left/2)
 	}
 	return answers
 }

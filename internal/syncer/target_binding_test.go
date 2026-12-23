@@ -208,7 +208,7 @@ func TestSilentPeerDelaysEveryTickOnlyOnce(t *testing.T) {
 			if err != nil || result.Outcome != verify.OutcomeAccept || len(result.FetchedHeights) == 0 {
 				t.Fatalf("tick %d: %s with %d headers, %v", tick+1, result.Outcome, len(result.FetchedHeights), err)
 			}
-			if took := time.Since(start); took != 11500*time.Millisecond {
+			if took := time.Since(start); took != 12*time.Second {
 				t.Fatalf("tick %d took %s", tick+1, took)
 			}
 		}

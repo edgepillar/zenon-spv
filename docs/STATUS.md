@@ -171,7 +171,7 @@ finding showed an inclusion accepted without its evidence. On `main`:
   use the proxy environment variables. A query that finds its reused connection
   closed by the peer is sent again on a new one. It was reported as a failure.
 - `fetch-bundle --timeout` also applies to a single slow request. Every request
-  ended after 30 seconds before.
+  ended after 30 seconds before, and still does in the `experimental-*` subcommands.
 - `fetch-bundle --quorum` also tolerates a silent or very slow peer. With the default
   `--timeout` such a peer used up the time of the others, and the command failed. In
   `watch` all peers beyond the quorum together delay a tick by less than 30 seconds,

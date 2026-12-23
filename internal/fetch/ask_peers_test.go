@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -17,6 +18,7 @@ import (
 type reply struct {
 	after time.Duration
 	err   error
+	deaf  bool // ends only after this time, like the decoding of an answer
 }
 
 const silent = 24 * time.Hour
@@ -25,7 +27,7 @@ var errBroken = errors.New("http 502")
 
 func after(seconds ...float64) (replies []reply) {
 	for _, s := range seconds {
-		replies = append(replies, reply{after: time.Duration(s * float64(time.Second))})
+		replies = append(replies, reply{after: time.Duration(math.Round(s * 1e9))})
 	}
 	return replies
 }
@@ -40,6 +42,10 @@ func askInTurn(t *testing.T, peers [][]reply, quorum int, waits time.Duration, r
 		results := askPeers(t.Context(), mc, quorum, func(ctx context.Context, p *Client) (int, error) {
 			replies := peers[slices.Index(mc.Peers, p)]
 			r := replies[min(n, len(replies)-1)]
+			if r.deaf {
+				time.Sleep(r.after)
+				return 0, r.err
+			}
 			select {
 			case <-time.After(r.after):
 				return 0, r.err
@@ -61,7 +67,7 @@ func askInTurn(t *testing.T, peers [][]reply, quorum int, waits time.Duration, r
 // These cases run on a synthetic clock, so the times are exact.
 func TestWaitForPeersThatCannotChangeTheQuorum(t *testing.T) {
 	const second = time.Second
-	hostDown := []reply{{connectLimit, os.ErrDeadlineExceeded}}
+	hostDown := []reply{{after: connectLimit, err: os.ErrDeadlineExceeded}}
 	for name, tc := range map[string]struct {
 		peers  [][]reply
 		quorum int
@@ -72,33 +78,41 @@ func TestWaitForPeersThatCannotChangeTheQuorum(t *testing.T) {
 		"a late answer counts": {
 			[][]reply{after(1), after(1), after(6)}, 2, 30 * second, []float64{6, 6}, []int{3, 3}},
 		"a long request is followed by a long wait": {
-			[][]reply{after(40), after(40), after(75, 81)}, 2, 150 * second, []float64{75, 80}, []int{3, 2}},
+			[][]reply{after(80), after(80), after(99, 101)}, 2, 150 * second, []float64{99, 100}, []int{3, 2}},
 		"slow peers keep their time until there is a quorum": {
 			[][]reply{after(1), after(28), after(29)}, 2, 15 * second, []float64{29}, []int{3}},
-		"a silent peer costs less each time": {
-			[][]reply{after(1), after(1), {{silent, nil}}}, 2, 30 * second, []float64{11, 2, 1.5, 1.25}, []int{2, 2, 2, 2}},
-		"until it answers in time": {
-			[][]reply{after(1), after(1), {{silent, nil}, {second, nil}, {silent, nil}}}, 2, 30 * second, []float64{11, 1, 11}, []int{2, 3, 2}},
-		"a host that is down costs less each time": {
-			[][]reply{after(1), after(1), hostDown}, 2, 30 * second, []float64{10, 2, 1.5}, []int{2, 2, 2}},
+		"a silent peer gets a second again after 1, 2, 4, 8 requests": {
+			[][]reply{after(1), after(1), {{after: silent}}}, 2, 30 * second,
+			[]float64{11, 2, 2, 1.25, 2, 1.25, 1.25, 1.25, 2, 1.25}, []int{2, 2, 2, 2, 2, 2, 2, 2, 2, 2}},
+		"and the usual time when it has answered": {
+			[][]reply{after(1), after(1), {{after: silent}, {after: second}, {after: silent}}}, 2, 30 * second, []float64{11, 1, 11}, []int{2, 3, 2}},
+		"a peer that comes back a little slower is heard again": {
+			[][]reply{after(0.2), after(0.2), {{after: silent}, {after: silent}, {after: silent}, {after: silent}, {after: silent}, {after: silent}, {after: 300 * time.Millisecond}}},
+			2, 60 * second, []float64{10.2, 1.2, 1.2, 0.25, 1.2, 0.25, 0.25, 0.25, 0.3, 0.3}, []int{2, 2, 2, 2, 2, 2, 2, 2, 3, 3}},
+		"a late peer gets more time in a long request": {
+			[][]reply{after(1, 80), after(1, 80), {{after: silent}, {after: 82 * second}}}, 2, 150 * second, []float64{11, 82}, []int{2, 3}},
+		"a host that is down costs no more than a silent one": {
+			[][]reply{after(1), after(1), hostDown}, 2, 30 * second, []float64{10, 2, 2, 1.25}, []int{2, 2, 2, 2}},
 		"late answers cannot use up the limit": {
-			[][]reply{after(1), after(1), after(10)}, 2, 30 * second, []float64{10, 10, 7, 2, 1.5}, []int{3, 3, 2, 2, 2}},
+			[][]reply{after(1), after(1), after(10)}, 2, 30 * second, []float64{10, 10, 7, 2, 2, 1.25}, []int{3, 3, 2, 2, 2, 2}},
 		"nor can several peers in turn": {
-			[][]reply{after(1), after(1), {{silent, nil}}, {{second, nil}, {silent, nil}}, {{second, nil}, {second, nil}, {silent, nil}}},
+			[][]reply{after(1), after(1), {{after: silent}}, {{after: second}, {after: silent}}, {{after: second}, {after: second}, {after: silent}}},
 			2, 30 * second, []float64{11, 11, 6, 2}, []int{4, 3, 2, 2}},
+		"nor can an answer that takes long to decode": {
+			[][]reply{after(1), after(1), {{after: 31 * second, deaf: true}, {after: silent}}}, 2, 30 * second, []float64{31, 8.5}, []int{3, 2}},
 		"a peer that the quorum needs is awaited, late before or not": {
-			[][]reply{{{second, nil}, {0, errBroken}}, {{silent, nil}, {20 * second, nil}}}, 1, 30 * second, []float64{11, 20}, []int{1, 1}},
+			[][]reply{{{after: second}, {err: errBroken}}, {{after: silent}, {after: 20 * second}}}, 1, 30 * second, []float64{11, 20}, []int{1, 1}},
 		"an early error costs nothing": {
-			[][]reply{after(1), {{0, errBroken}}}, 1, 30 * second, []float64{1, 1}, []int{1, 1}},
+			[][]reply{after(1), {{err: errBroken}}}, 1, 30 * second, []float64{1, 1}, []int{1, 1}},
 		"without a quorum the wait is the same": {
-			[][]reply{{{0, errBroken}}, {{silent, nil}}}, 2, 15 * second, []float64{7.5}, []int{0}},
+			[][]reply{{{err: errBroken}}, {{after: silent}}}, 2, 15 * second, []float64{7.5}, []int{0}},
 		"and ends with the last answer": {
-			[][]reply{{{0, errBroken}}, after(3)}, 2, 15 * second, []float64{3}, []int{1}},
+			[][]reply{{{err: errBroken}}, after(3)}, 2, 15 * second, []float64{3}, []int{1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				took, usable := askInTurn(t, tc.peers, tc.quorum, tc.waits, len(tc.took))
-				same := func(d time.Duration, seconds float64) bool { return d.Seconds() == seconds }
+				same := func(d time.Duration, seconds float64) bool { return d == time.Duration(math.Round(seconds*1e9)) }
 				if !slices.EqualFunc(took, tc.took, same) || !slices.Equal(usable, tc.usable) {
 					t.Errorf("took %v with %v answers, want %v seconds with %v", took, usable, tc.took, tc.usable)
 				}
