@@ -56,7 +56,7 @@ zenon-spv verify-headers --genesis-config anchor.json --retain-headers 4096 \
 This Python program needs only the standard library:
 
 ```python
-import json, subprocess
+import json, subprocess, tempfile
 
 NODES = "https://my.hc1node.com:35997,https://node.zenonhub.io:35997"
 SETTINGS = ["--genesis-config", "anchor.json"]
@@ -71,17 +71,22 @@ def raw(text):
 
 def payment(payer, height, momentum):
     """The verified block, or None if it is not confirmed deeply enough yet."""
-    subprocess.run(["fetch-bundle", "--peers", NODES, *SETTINGS, "--proof-only", "--height", str(momentum),
-                    "--count", "1", "--segments", f"{payer}:{height}", "--out", "payment.json"], check=True)
-    check = subprocess.run(["zenon-spv", "verify-segment", "--retained-only", "--state", "state.json", *SETTINGS,
-                            "--retain-headers", "4096", "--json", "payment.json"], capture_output=True, text=True)
-    if check.returncode == 0:
-        with open("payment.json") as file:
-            return json.load(file)["segments"][0]["blocks"][0]
-    reasons = [row["reason"] for row in json.loads(check.stdout)["results"]]
-    if reasons == ["ReasonInsufficientFinality"]:
+    with tempfile.TemporaryDirectory() as folder:  # each check needs a file of its own
+        bundle = folder + "/bundle.json"
+        subprocess.run(["fetch-bundle", "--peers", NODES, *SETTINGS, "--proof-only", "--height", str(momentum),
+                        "--count", "1", "--segments", f"{payer}:{height}", "--out", bundle], check=True)
+        check = subprocess.run(["zenon-spv", "verify-segment", "--retained-only", "--state", "state.json", *SETTINGS,
+                                "--retain-headers", "4096", "--json", bundle], capture_output=True, text=True)
+        if check.returncode == 0:
+            with open(bundle) as file:
+                return json.load(file)["segments"][0]["blocks"][0]
+    report = json.loads(check.stdout)
+    reasons = [row["reason"] for row in report["results"]]
+    # Too few momentums follow the payment, or the state has not reached it yet.
+    if reasons == ["ReasonInsufficientFinality"] or (
+            reasons == ["ReasonHeightOutOfWindow"] and momentum > report["verification_tip"]["height"]):
         return None
-    raise RuntimeError(f"exit {check.returncode}: {reasons}")
+    raise RuntimeError(f"exit {check.returncode}: {reasons} {report['error']}")
 
 
 block = payment("z1qz3n2ezt9uxk2zeus3sy550tyr8la4vhgfq48v", 771, 1000344)
@@ -96,8 +101,12 @@ else:
 
 The JSON report names the address, height and hash of the accepted block, but not its
 recipient and amount. The program reads them from the bundle that its own `fetch-bundle`
-wrote and `zenon-spv` accepted. Do not read them from a bundle that someone else made.
-It can contain a name twice, and two JSON parsers can then see different values.
+wrote and `zenon-spv` accepted. This is safe under two conditions:
+
+- Each check has a file of its own. With a shared name, another check could replace the
+  file after the verification and before the program reads it.
+- The bundle comes from your own `fetch-bundle`. A bundle that someone else made can
+  contain a name twice, and two JSON parsers can then see different values.
 
 ## Checks and outcomes
 
