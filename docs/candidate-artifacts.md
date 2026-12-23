@@ -109,7 +109,8 @@ NAME=zenon-spv-v0.1.0-rc2-$TARGET-amd64
 curl -LO "https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc2/$NAME.$ENDING"
 ```
 
-Unpack the archive, with `unzip` for the Windows programs:
+Unpack the archive. On macOS, `tar` can unpack the zip file too. On Linux use `unzip`
+for it, and `/c/Windows/System32/tar.exe -xf` in Git Bash:
 
 ```bash
 tar -xf "$NAME.$ENDING"
