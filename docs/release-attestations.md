@@ -16,21 +16,39 @@ A run adds permanent, public entries to the Sigstore transparency log and the
 repository's attestation store. Only this job receives the `id-token` and
 `attestations` write permissions. Pull requests and pushes never run it.
 
-## Verify a downloaded asset
+## Verify the release files
+
+You need [`gh`](https://cli.github.com) with a GitHub login, about 180 MB and a minute.
+Start in an empty directory. First download the release and check its files against
+its list:
+
+```sh
+gh release download v0.1.0-rc2 --repo edgepillar/zenon-spv
+sha256sum -c SHA256SUMS 2> /dev/null || shasum -a 256 -c SHA256SUMS
+```
+
+Then check the attestation of each file:
+
+```sh
+for file in *.tar.gz *.zip; do
+  gh attestation verify "$file" --repo edgepillar/zenon-spv \
+    --signer-workflow edgepillar/zenon-spv/.github/workflows/release-attest.yml \
+    > /dev/null && echo "$file: attested"
+done
+```
+
+The first block must print `OK` and the second `attested` for all six files. A changed
+file fails with `HTTP 404`, because there is no attestation for its digest. If you did
+not take part in this project, your result is useful evidence. Please post both lists
+and `gh --version` on [#527](https://github.com/edgepillar/zenon-spv/issues/527), also
+if something differs.
 
 `v0.1.0-rc2` was attested on 18 December 2026 by
 [run 50304855992](https://github.com/edgepillar/zenon-spv/actions/runs/50304855992/attempts/1).
 One attestation covers its three archives and three tested candidates, at
-Rekor log index 4465707889. `SHA256SUMS` itself is not a subject: check the
-files with it as usual, then verify each file. `v0.1.0-rc1` was published
-before this workflow existed and is [not signed](STATUS.md), so the command
-fails for its assets. For an attested release, name one of its assets:
-
-```sh
-gh attestation verify <asset-file> \
-  --repo edgepillar/zenon-spv \
-  --signer-workflow edgepillar/zenon-spv/.github/workflows/release-attest.yml
-```
+Rekor log index 4465707889. `SHA256SUMS` itself is not a subject. `v0.1.0-rc1` was
+published before this workflow existed and is [not signed](STATUS.md), so the second
+block fails for its files.
 
 ### Download on macOS
 

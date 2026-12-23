@@ -13,8 +13,10 @@ audit history.
   [CLI workflow](operator-pilot.md).
 - **Understand a result:** [what `ACCEPT` proves](trust-model.md), and the fields
   and reason codes in [JSON reports](verification-reports.md).
-- **Check the release:** the [host recipe](independent-host-evidence.md) and the
-  [attestations](release-attestations.md).
+- **Check the release**, in three independent steps of a few minutes each:
+  [files and attestation](release-attestations.md#verify-the-release-files),
+  [rebuild the programs](candidate-artifacts.md#rebuild-the-programs), and
+  [build and test on your own computer](independent-host-evidence.md).
 - **Report a problem:** [`SECURITY.md`](SECURITY.md) for a vulnerability, and an
   issue for everything else.
 
