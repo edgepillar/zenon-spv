@@ -348,7 +348,7 @@ type ProducerSupport struct {
 // the headers can make up momentums. They cannot reach the minimum without the keys of
 // that many known producers. Before relying on a block, check that its MomentumHeight is
 // not above ThroughHeight. Use a minimum of 10 or more, because one operator can run
-// several producers. Support is not finality.
+// several producers, and retain more headers than that. Support is not finality.
 //
 // knownProducersJSON is a producer schedule file. Only the producers in it count, not its
 // heights, so a file from an earlier time still works for later momentums. The caller is

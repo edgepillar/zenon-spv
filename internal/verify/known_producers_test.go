@@ -112,6 +112,18 @@ func TestProducerSupportRefusesUnusableLists(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
+	// The default keeps W+1 headers. Ten producers could never show there.
+	small, err := NewVerifiedState(GenesisTrustRoot{ChainID: 3, Height: 100, HeaderHash: chain.Hash{1}}, VerifyOptions{Policy: DefaultPolicy()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eight := knownTestProducers(t, 3, "ABCDEFGH")
+	if got, err := small.ProducerSupport(eight, 8); err == nil || got != (ProducerSupport{}) {
+		t.Errorf("more producers than retained headers: %+v %v", got, err)
+	}
+	if got, err := small.ProducerSupport(eight, 7); err != nil || got != (ProducerSupport{Listed: 8}) {
+		t.Errorf("as many producers as retained headers: %+v %v", got, err)
+	}
 	empty, err := NewVerifiedState(GenesisTrustRoot{ChainID: 3, Height: 100, HeaderHash: chain.Hash{1}}, VerifyOptions{Policy: DefaultPolicy()})
 	if err != nil {
 		t.Fatal(err)

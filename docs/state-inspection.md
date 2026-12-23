@@ -71,8 +71,9 @@ verification requirement.
 `--known-producers <path>` reads the producers from a schedule file, and
 `--min-known-producers <N>` sets how many different ones must support a momentum. It is
 10 by default. The nodes that supplied the momentums can have made up those above
-`through_height`. A list that cannot be used ends in exit 70 at `known_producers`, and an
-incomplete selection in exit 64. See [known
+`through_height`. The state must keep more headers than this number, so select
+`--retain-headers` too. A list or a number that cannot be used ends in exit 70 at
+`known_producers`, and an incomplete selection in exit 64. See [known
 producers](producer-set-verification.md#11-known-producers).
 
 Missing and initialized-but-empty files return `refused` with

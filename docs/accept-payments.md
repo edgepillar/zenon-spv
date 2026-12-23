@@ -47,10 +47,12 @@ and a momentum takes 10 to 15 seconds.
 
   It must print the `schedule_hash`
   `0009e6ae0df4233060b4515851d5077e5e2ed346ee9a62ff1e6284f7408332bf`. Then the list does
-  not depend on your nodes. A payment counts only when ten of these producers support it,
-  so all your nodes together cannot make one up without the keys of ten producers. See
-  [known producers](producer-set-verification.md#11-known-producers). `v0.1.0-rc2` does not
-  have this option. Build the programs from `main`, or set `PRODUCERS = []`.
+  not depend on your nodes. If it prints another one, delete the file and use other nodes.
+  A payment counts only when ten of these producers support it, so all your nodes together
+  cannot make one up without the keys of ten producers. See [known
+  producers](producer-set-verification.md#11-known-producers). `v0.1.0-rc2` does not have
+  this option, so build the programs from `main`. With `PRODUCERS = []` the program runs
+  without it, and your nodes together can then make up a payment.
 
 ## The program
 
@@ -209,15 +211,19 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
 | `later:` with `known_producers` | `producers.json` is missing or damaged, or it names fewer producers than required. |
-| `later:` with `exit 1` | The nodes contradict the state. Stop the program, and find out which of them is right. |
-| `too few known producers` | The nodes may supply made-up momentums. Stop the program, and compare the hash of the latest momentum with an explorer or another node. Do not make a new list before that, because it would contain the made-up producers. |
+| `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state. Stop the program, and find out who is right. |
+| `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. |
 | `is older than the state` | The payment was confirmed before the first momentum in the state. The [live example](../README.md#try-it-against-live-mainnet) shows how to check an old block. |
 | `ReasonMissingProof` | A node named a wrong momentum. The entry of the other node counts. |
 | `ReasonProtocolProfileRequired` | The network has started version 2 momentums. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2), and add `"--protocol-profile"` with its file to `STATE`. |
 
 If your nodes did supply made-up momentums, they are in `state.json`. Choose other nodes,
 and put back an older copy of this file. Keep `shop.db` and `producers.json`. The program
-then finds the real payments since that copy. So copy `state.json` from time to time.
+then finds the real payments since that copy. So copy `state.json` every day and keep
+several copies. This is safe while the program runs. In a good copy, `inspect-state
+--known-producers producers.json` shows support up to about 20 momentums below the tip.
+Without a copy, make a new state from the checkpoint. Payments before its first momentum
+are then not checked.
 
 After a pause the program catches up by 1,000 momentums in each pass. Because the state
 holds more than that, it also finds the payments of a pause that was longer than the
@@ -231,9 +237,11 @@ state. Two limits belong to the lists of the nodes:
 ## What this does not check
 
 - **Which branch survives.** A node replaces up to 30 of its momentums with a longer
-  branch, and a split of the network can last longer. For a large amount add `"--window",
-  "medium"` to `STATE`, and require 20 known producers. The payment then waits for 60
-  momentums, about 15 minutes.
+  branch. For a large amount add `"--window", "medium"` to `STATE`, and require 20 known
+  producers. The payment then waits for 60 momentums, about 15 minutes. This does not
+  settle a split of the network, as on 15 November 2026, when both branches had many
+  producers. Then only an updated node of your own tells which branch counts, and `shop.db`
+  can contain payments of the other one.
 - **The honesty of ten producers.** One operator can run several. See [known
   producers](producer-set-verification.md#11-known-producers) and the [trust
   model](trust-model.md#what-accept-does-not-prove).

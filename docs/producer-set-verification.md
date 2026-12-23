@@ -649,7 +649,8 @@ the producer of each momentum. So none of these momentums is made up.
   have real producers. On 15 November 2026, at momentum 14,671,390, the number of
   producers fell from 86 to 42 at once. That momentum confirmed a transaction that older
   versions of the node refuse. A node also replaces up to 30 of its momentums with a longer
-  branch. So wait for more than 30 momentums when a block has to be permanent.
+  branch, so a block with more than 30 momentums after it cannot be replaced this way. In a
+  split, only an updated node of your own tells which branch your version follows.
 - **Old keys.** A producer that has stopped can lose or sell its key. The report shows how
   many of the listed producers are active, which means that they signed a momentum in the
   state.
@@ -668,10 +669,12 @@ On 23 December 2026, two public nodes gave the `schedule_hash`
 same hash, you have the same 86 producers. You then trust this page for the list, as you
 trust the program for the checkpoint.
 
-**A new list.** Make one when few of the listed producers are still active. First compare
-the hash of the latest momentum with an explorer or a node that the program does not use.
-A list that is made while the nodes supply made-up momentums contains their keys, and
-switches the protection off.
+**A new list.** Make one when few of the listed producers are still active. Make it twice,
+once with your nodes and once only with nodes that your program does not use. Both must
+print the same `schedule_hash`. It is not enough to compare the hash of a momentum with an
+explorer. That hash does not cover the key, so dishonest nodes can serve the real
+momentums with signatures of their own. A list from them would contain their keys and
+switch the protection off.
 
 **Measurement.** In the 5,000 momentums up to 14,886,752, on 23 December 2026, 47 of the 98
 registered producers signed, none more than 3.3 percent, and 34 percent of the slots were

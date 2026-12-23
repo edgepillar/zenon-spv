@@ -358,8 +358,9 @@ Optional flags shared across all verify-* subcommands:
 
 - `--window {low|medium|high}` — retained-window depth `W`. low=6, medium=60,
   high=360. Default `low`; names are case sensitive. Empty or unknown values
-  fail with exit 64 instead of selecting a lower depth. This depth is not a
-  consensus finality certificate.
+  fail with exit 64 instead of selecting a lower depth. A node replaces up to 30 of
+  its momentums with a longer branch, so select `medium` or `high` when a block has to be
+  permanent. No depth is a consensus finality certificate.
 - `--retain-headers <K>` — number of verified headers to keep, `W < K <= 4096`. The
   default is `W+1`, so only the momentum exactly `W` below the last header can be
   checked. See [retention policy](docs/retention-policy.md).

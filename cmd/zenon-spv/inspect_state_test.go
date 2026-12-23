@@ -284,7 +284,7 @@ func TestInspectStateReportsKnownProducerSupport(t *testing.T) {
 		t.Errorf("the report changed without the option: %s", &plain)
 	}
 
-	const hint = ": the list of known producers cannot be read, is for another chain, or names fewer producers than required\n"
+	const hint = ": the list of known producers cannot be read or is for another chain, or more producers are required than the list or the retained headers can show\n"
 	for name, args := range map[string][]string{
 		"no file": with("--known-producers", "PRIVATE_MISSING"),
 		// The default minimum is ten.

@@ -55,7 +55,7 @@ var inspectionHints = map[string]string{
 	"genesis":          "the anchor cannot be read or is invalid",
 	"protocol_profile": "the activation profile cannot be read or does not fit the anchor",
 	"schedule":         "the producer schedule cannot be read or is for another chain",
-	"known_producers":  "the list of known producers cannot be read, is for another chain, or names fewer producers than required",
+	"known_producers":  "the list of known producers cannot be read or is for another chain, or more producers are required than the list or the retained headers can show",
 	"configuration":    "the anchor differs from the built-in checkpoint at its height",
 	"state":            "the file is unreadable or damaged",
 	"context_pin":      "the settings do not have the expected fingerprint",

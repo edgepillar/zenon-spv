@@ -55,6 +55,9 @@ func (s VerifiedState) ProducerSupport(known KnownProducers, minimum int) (Produ
 	if minimum < 1 || minimum > known.Count() {
 		return ProducerSupport{}, fmt.Errorf("the required number of known producers is %d, but it must be between 1 and the %d that are listed", minimum, known.Count())
 	}
+	if minimum > s.data.state.Capacity {
+		return ProducerSupport{}, fmt.Errorf("a state that keeps %d headers cannot show the support of %d producers; retain more headers", s.data.state.Capacity, minimum)
+	}
 	support := ProducerSupport{Listed: known.Count()}
 	window := s.data.state.RetainedWindow
 	seen := make(map[chain.Address]bool)
