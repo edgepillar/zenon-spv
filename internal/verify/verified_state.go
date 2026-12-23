@@ -175,6 +175,7 @@ func (s VerifiedState) VerifyStateValue(evidence proof.StateValueProof) Result {
 	if s.data == nil {
 		return uninitializedStateResult()
 	}
+	// No state value is accepted today. If one is, its momentum needs support like that of a block.
 	r := VerifyStateValue(s.data.state, evidence, s.data.opts.Policy)
 	return s.withStateTrust(s.requireSupport(evidence.MomentumHeight, r))
 }

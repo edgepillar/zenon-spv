@@ -347,8 +347,12 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 		_, _ = fmt.Fprintln(out.diagnostics, "--retained-only requires a proof command and --state <path>")
 		return verifierContext{}, 64
 	}
-	if known.incomplete() || known.selected() && !proofCommand {
-		_, _ = fmt.Fprintln(out.diagnostics, "--min-known-producers must be at least 1 and requires --known-producers <path>, and both require a proof command")
+	if known.selected() && !proofCommand {
+		_, _ = fmt.Fprintf(out.diagnostics, "%s does not take --known-producers, because headers need no support\n", name)
+		return verifierContext{}, 64
+	}
+	if known.incomplete() {
+		_, _ = fmt.Fprintln(out.diagnostics, "--known-producers needs the path of a list, and --min-known-producers needs that list and a number of at least 1")
 		return verifierContext{}, 64
 	}
 	bundlePath := fs.Arg(0)

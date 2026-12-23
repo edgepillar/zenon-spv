@@ -4,6 +4,7 @@ package verify
 
 import (
 	"crypto/ed25519"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -187,7 +188,8 @@ func TestBlocksWaitForKnownProducers(t *testing.T) {
 			case r.FailedAt != failedAt:
 				t.Errorf("%s: %s failed at %d", name, where, r.FailedAt)
 			case through != 0 && height > through:
-				if r.Outcome != OutcomeRefused || r.Reason != ReasonTooFewKnownProducers || len(r.Proven) != 0 || len(r.TrustAssumptions) != 0 {
+				message := fmt.Sprintf("fewer than %d known producers support momentum %d; the last one with enough support is %d", state.data.opts.KnownProducers.Minimum, height, through)
+				if r.Outcome != OutcomeRefused || r.Reason != ReasonTooFewKnownProducers || r.Message != message || len(r.Proven) != 0 || len(r.TrustAssumptions) != 0 {
 					t.Errorf("%s: %s in %d gave %s %v", name, where, height, r, r.TrustAssumptions)
 				}
 			case r.Outcome != OutcomeAccept || r.commitment.Height != height || slices.Contains(r.TrustAssumptions, TrustKnownProducers) != (through != 0):
@@ -238,6 +240,11 @@ func TestBlocksWaitForKnownProducers(t *testing.T) {
 	}
 	none, _ := start(KnownProducerOptions{}, "xxxx")
 	check("no known producers", none, 0)
+	// The second block is in the first momentum without enough support, and then in the last one with it.
+	next, _ := start(known, "xAxB")
+	check("support ends before the second block", next, 102)
+	last, _ := start(known, "xxAB")
+	check("support ends with the second block", last, 103)
 
 	// Nothing has support here. Other reasons come first, and a contradiction stays one.
 	made, _ := start(known, "xxxx")
@@ -256,5 +263,8 @@ func TestBlocksWaitForKnownProducers(t *testing.T) {
 		if r := made.VerifyCommitment(tc.evidence); r.Outcome != tc.outcome || r.Reason != tc.reason {
 			t.Errorf("%s: %s", name, r)
 		}
+	}
+	if r := made.VerifyCommitment(evidence[1]); r.Message != "fewer than 2 known producers support momentum 101" {
+		t.Errorf("no momentum has support: %q", r.Message)
 	}
 }
