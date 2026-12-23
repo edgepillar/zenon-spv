@@ -177,6 +177,11 @@ an inclusion accepted without its evidence. On `main`:
   before it, is `REJECT / ReasonTimestampNotIncreasing`. Every node refuses such a
   momentum, but the verifier accepted it.
 - A mainnet anchor at an embedded checkpoint height must match that checkpoint.
+- The [commands for the switch to version 2
+  momentums](header-versions.md#continue-after-a-network-starts-v2) start the new state at
+  the oldest momentum of the old one. They used its tip, so a payment of the last minutes
+  before the switch could no longer be checked. They also failed for a state with
+  `--retain-headers`.
 - Encoding `spv.VerifiedState` as JSON fails instead of writing `{}`.
 - On Linux and macOS a state path through `symlink/..` locks the directory that
   the state file is in. Two writers could hold different locks for one file.

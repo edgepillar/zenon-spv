@@ -62,34 +62,44 @@ checks each momentum against the state before it, so the first v2 momentum comes
 right after the enforcement height of the network's Dynamic Plasma spork. A node
 that you trust lists sporks and their heights with `embedded.spork.getAll`.
 
-A saved state is bound to its profile, so continue with a new state. Its anchor
-can be the tip of the old state, which you have already verified. Set `V2` to the
-confirmed height and `PEERS` to your peers:
+A saved state is bound to its profile, so continue with a new state. Its anchor is
+the oldest momentum of the old state, which you have already verified. Then the new
+state soon holds the last momentums before the switch too. With the tip as the anchor,
+a payment in these momentums could no longer be checked.
+
+Set `V2` to the confirmed height and `PEERS` to your peers. Run this in the folder with
+the programs and the old files. Leave out `./` for installed programs:
 
 ```bash
-./zenon-spv inspect-state --state state.json --genesis-config anchor.json --json \
+./zenon-spv inspect-state --state state.json --genesis-config anchor.json \
+  --retain-headers 4096 --json \
   | jq '{chain_id: .verification_context.anchor.chain_id,
-         height: .retained_window.tip.height,
-         header_hash: .retained_window.tip.hash}' > anchor-v2.json
-jq --argjson v2 "$V2" '{version: 1, anchor: ., valid_through: (.height + 1000000),
+         height: .retained_window.oldest.height,
+         header_hash: .retained_window.oldest.hash}' > anchor-v2.json
+jq --argjson v2 "$V2" '{version: 1, anchor: ., valid_through: (.height + 10000000),
   v2_from_height: $v2, source: "say how you confirmed the height"}' \
   anchor-v2.json > activation-v2.json
-TIP=$(jq .height anchor-v2.json)
+START=$(jq .height anchor-v2.json)
 ./fetch-bundle --genesis-config anchor-v2.json --peers "$PEERS" \
-  --height $((TIP + 10)) --count 10 --out headers-v2.json
-./zenon-spv verify-headers --genesis-config anchor-v2.json \
+  --height $((START + 10)) --count 10 --out headers-v2.json
+./zenon-spv verify-headers --genesis-config anchor-v2.json --retain-headers 4096 \
   --protocol-profile activation-v2.json --state state-v2.json headers-v2.json
 ```
 
 If the old state used other options, such as `--protocol-profile`, give them to
-`inspect-state` too. Then run `watch` with the three new files. The profile covers
-one million momentums, which take at least 115 days. The new anchor is no more
-trustworthy than the state it comes from. Keep the old files for `--retained-only`
-queries on the old state.
+`inspect-state` too. Then run `watch` with `--retain-headers 4096` and the three new
+files. It catches up with the old state first. The [payment
+program](accept-payments.md#when-a-payment-does-not-arrive) needs the new files too. The
+new anchor is no more trustworthy than the state it comes from.
 
-A Go application can do the same. Make a `GenesisTrustRoot` from the height and
-hash that `VerifiedState.Tip` returns, write a profile for that anchor, and pass
-both to `NewVerifiedState`.
+The profile covers ten million momentums, which take at least three years. After that,
+the verifier refuses new headers with `ReasonProtocolProfileCoverage`. Repeat the
+commands then, with the present files and profile as the old ones and with new names for
+the new ones. `V2` stays the same.
+
+A Go application can do the same. `HeaderAtHeight` returns the hash of an old momentum
+that the state still holds, for example 1,000 below `Tip`. Make a `GenesisTrustRoot` from
+it, write a profile for that anchor, and pass both to `NewVerifiedState`.
 
 ## Source basis and height semantics
 
