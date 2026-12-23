@@ -3,12 +3,14 @@ package main
 import "slices"
 
 const inclusion = "CONTENT_INCLUSION"
+const knownProducers = "TRUST_KNOWN_PRODUCERS"
 
 var guarantees = []string{"HEADER_CHAIN_INTEGRITY", "SIGNATURE_AUTHENTICITY", inclusion, "PRODUCER_AUTHORIZATION"}
 var allGuarantees = append(slices.Clone(guarantees), "CANONICALITY", "STATE_TRANSITION", "STATE_VALUE_INCLUSION")
 var trustNames = []string{
 	"TRUST_CONFIGURED_ANCHOR", "TRUST_PERSISTED_STATE", "TRUST_EXTERNAL_PROTOCOL_PROFILE",
 	"TRUST_CHECKPOINT_ANCHOR", "TRUST_RPC_QUORUM", "TRUST_EXTERNAL_PRODUCER_SCHEDULE", "TRUST_RETAINED_WINDOW_DEPTH",
+	knownProducers,
 }
 
 type hashHeight struct {
@@ -137,7 +139,11 @@ func matchReport(r queryReport, e expectations) string {
 		r.Error != nil || r.Outcome != "ACCEPT" || r.Context.Fingerprint != e.Context || r.Tip != e.Tip {
 		return "report_mismatch"
 	}
-	if !allowedTrust(r.StateTrust, e.AllowedTrust) {
+	trusted := func(labels []string) bool {
+		// Exactly the reports with known producers name them.
+		return allowedTrust(labels, e.AllowedTrust) && slices.Contains(labels, knownProducers) == (r.Context.Version == 3)
+	}
+	if !trusted(r.StateTrust) {
 		return "trust_mismatch"
 	}
 	if len(r.Results) != len(e.Targets) {
@@ -165,7 +171,7 @@ func matchReport(r queryReport, e expectations) string {
 				return "guarantee_mismatch"
 			}
 		}
-		if !allowedTrust(item.Trust, e.AllowedTrust) {
+		if !trusted(item.Trust) {
 			return "trust_mismatch"
 		}
 	}

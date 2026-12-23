@@ -66,12 +66,11 @@ The exact proof depends on the verifier path that returned `ACCEPT`.
      embedded contracts, which have no signature. Required schedule
      matching restricts accepted signers relative to an additional
      externally trusted input.
-   - **With known producers**: `inspect-state --known-producers` and
-     `ProducerSupport` in the Go package tell how far at least ten producers
-     of a list support the headers. A program that relies only on blocks up
-     to there is protected against made-up headers, unless ten of these
-     producers cooperate or have lost their keys. The list must be right.
-     It can be old, so new momentums need no schedule. See
+   - **With `--known-producers`**: a block is accepted only in a momentum
+     that at least ten producers of a list support. This protects against
+     made-up headers, unless ten of these producers cooperate or have lost
+     their keys. The list must be right. It can be old, so new momentums
+     need no schedule. See
      [known producers](producer-set-verification.md#11-known-producers).
    - **With `--schedule`**: each header's
      `(height, TimestampUnix, PubKeyToAddress(PublicKey))` triple

@@ -78,14 +78,15 @@ There is no transaction spanning the state file and the report destination.
 | `outcome` | `ACCEPT`, `REJECT`, `REFUSED`, or `null` when no overall verification outcome is available. |
 | `error` | `null`, or `{ "stage": "...", "category": "usage" or "operational" }`. |
 | `persistence` | `not_requested`, `not_attempted`, `read_only`, `saved`, or `failed`; see below. |
-| `verification_context` | Existing context schema version 1, or `null` if setup stopped before context capture. |
+| `verification_context` | The [settings](verification-context.md) in context schema version 1, 2 or 3, or `null` if setup stopped before context capture. |
 | `verification_tip` | `{ "hash": "...", "height": ... }` for the state used after successful extension or retained-state validation; otherwise `null`. This is not a freshness claim. |
 | `state_trust` | External assumptions of that state, as an array. |
 | `results` | Ordered result rows for checks actually performed, including setup refusals/rejections. |
 | `caveats` | Existing acceptance caveats when the overall verification accepted, even if saving subsequently failed. |
 
-Error stages are `arguments`, `genesis`, `protocol_profile`, `bundle`,
-`schedule`, `state_lock`, `state`, `context`, `verification`, or `persistence`. These are
+Error stages are `arguments`, `genesis`, `protocol_profile`, `bundle`, `schedule`,
+`known_producers`, `state_lock`, `state`, `context_pin`, `context`, `verification`, or
+`persistence`. These are
 diagnostic stages, not proof reasons. Decoding an invalid/ambiguous bundle is
 an operational error; an oversized bundle is a resource REFUSED result.
 Byte or array-count refusals during decoding use the `bundle` scope with the
@@ -185,6 +186,7 @@ Some of these also apply to the account blocks of a segment.
 | --- | --- | --- | --- |
 | `ReasonHeightOutOfWindow` | `REFUSED` | The state does not hold the header of this momentum. It is older than the retained headers or above the tip. In `watch`, the peers are behind the oldest retained header. | Retain more headers with `--retain-headers`, or start a state just before the block. |
 | `ReasonInsufficientFinality` | `REFUSED` | Fewer than W headers follow the momentum. | Extend the state and query again. |
+| `ReasonTooFewKnownProducers` | `REFUSED` | Only with [known producers](producer-set-verification.md#11-known-producers): fewer than the required number of them signed the momentum or a later one. | Extend the state and query again. If the state grows and the reason stays, the headers may be made up. Compare them with other nodes. |
 | `ReasonMissingProof` | `REFUSED` | The bundle has no commitment for this block, or the commitment has no content list. | Collect the range that contains the momentum of the block. |
 | `ReasonInvalidContent` | `REJECT` | The content list does not match the content hash in the header. | Do not trust this source. |
 | `ReasonNotMember` | `REJECT` | The block is not in the content of this momentum. | Check the height, the address and the hash. |

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -221,48 +222,169 @@ func TestAccountBlockMustBeTheSelectedOne(t *testing.T) {
 	}
 }
 
+// producerList returns a schedule file that names one producer.
+func producerList(t testing.TB, chainID uint64, producer chain.Address) []byte {
+	t.Helper()
+	schedule, err := verify.NewProducerSchedule(chainID, []verify.ProducerCoverage{{FromHeight: 7, ThroughHeight: 7}},
+		[]verify.ProducerEntry{{Height: 7, TimestampUnix: 70, ProducingAddr: producer}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 // All headers of the fixture have one producer.
-func TestPublicProducerSupport(t *testing.T) {
-	anchor, opts, headers, _ := publicFixture(t)
-	state := extendFixture(t, anchor, opts, wire(t, headers))
-	list := func(chainID uint64, producer chain.Address) []byte {
-		t.Helper()
-		schedule, err := verify.NewProducerSchedule(chainID, []verify.ProducerCoverage{{FromHeight: 7, ThroughHeight: 7}},
-			[]verify.ProducerEntry{{Height: 7, TimestampUnix: 70, ProducingAddr: producer}}, nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := json.Marshal(schedule)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return raw
-	}
+func TestPublicKnownProducers(t *testing.T) {
+	anchor, plain, headers, proofs := publicFixture(t)
+	plain.Policy.RetainHeaders = 16
+	address, block := acceptedSegment(t)
+	proofs.Segments = []proof.AccountSegment{{Address: address, Blocks: []chain.AccountBlock{block}}}
+	evidence, headerWire := wire(t, proofs), wire(t, headers)
 	producer := chain.PubKeyToAddress(headers.Headers[0].PublicKey)
-	known := list(anchor.ChainID, producer)
-	if got, err := state.ProducerSupport(known, 1); err != nil || got != (spv.ProducerSupport{Listed: 1, Active: 1, ThroughHeight: 5017}) {
-		t.Errorf("known producer: %+v %v", got, err)
+	stranger := producer
+	stranger[3] ^= 1
+	with := func(list []byte, minimum int) spv.VerifyOptions {
+		opts := plain
+		opts.KnownProducersJSON, opts.MinKnownProducers = list, minimum
+		return opts
 	}
-	producer[3] ^= 1
-	if got, err := state.ProducerSupport(list(anchor.ChainID, producer), 1); err != nil || got != (spv.ProducerSupport{Listed: 1}) {
-		t.Errorf("unknown producer: %+v %v", got, err)
+	inclusion := func(state spv.VerifiedState) map[string]spv.Result {
+		t.Helper()
+		results := make(map[string]spv.Result)
+		for name, check := range map[string]func() (spv.Result, error){
+			"block":       func() (spv.Result, error) { return state.VerifyAccountBlock(evidence, address, block.Height) },
+			"segment":     func() (spv.Result, error) { return state.VerifySegment(evidence, 0) },
+			"commitment":  func() (spv.Result, error) { return state.VerifyCommitment(evidence, 0) },
+			"commitments": func() (spv.Result, error) { return state.VerifyCommitments(evidence) },
+		} {
+			result, err := check()
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			results[name] = result
+		}
+		return results
 	}
-	for name, tc := range map[string]struct {
-		state   spv.VerifiedState
-		list    []byte
-		minimum int
-	}{
-		"minimum above the list": {state, known, 2},
-		"no minimum":             {state, known, 0},
-		"no list":                {state, nil, 1},
-		"a changed list":         {state, bytes.Replace(known, []byte("70"), []byte("71"), 1), 1},
-		"another chain":          {state, list(1, producer), 1},
-		"zero state":             {spv.VerifiedState{}, known, 1},
-	} {
-		if got, err := tc.state.ProducerSupport(tc.list, tc.minimum); err == nil || got != (spv.ProducerSupport{}) {
-			t.Errorf("%s: %+v %v", name, got, err)
+
+	known := with(producerList(t, anchor.ChainID, producer), 1)
+	state := extendFixture(t, anchor, known, headerWire)
+	if got, ok := state.ProducerSupport(); !ok || got != (spv.ProducerSupport{Listed: 1, Active: 1, Required: 1, ThroughHeight: 5017}) {
+		t.Errorf("known producer: %+v %v", got, ok)
+	}
+	for name, result := range inclusion(state) {
+		if result.Outcome != spv.OutcomeAccept {
+			t.Errorf("known producer, %s: %+v", name, result)
 		}
 	}
+	if result := inclusion(state)["block"]; !slices.Contains(result.TrustAssumptions, spv.TrustKnownProducers) {
+		t.Errorf("the result does not name the known producers: %v", result.TrustAssumptions)
+	}
+
+	// The same headers and the same evidence, but nobody knows their producer.
+	doubtful := extendFixture(t, anchor, with(producerList(t, anchor.ChainID, stranger), 1), headerWire)
+	if got, ok := doubtful.ProducerSupport(); !ok || got != (spv.ProducerSupport{Listed: 1, Required: 1}) {
+		t.Errorf("unknown producer: %+v %v", got, ok)
+	}
+	for name, result := range inclusion(doubtful) {
+		if result.Outcome != spv.OutcomeRefused || result.Reason != spv.ReasonTooFewKnownProducers || result.HasTarget || result.Block != nil || len(result.Proven) != 0 {
+			t.Errorf("unknown producer, %s: %+v", name, result)
+		}
+	}
+	if got, ok := extendFixture(t, anchor, plain, headerWire).ProducerSupport(); ok || got != (spv.ProducerSupport{}) {
+		t.Errorf("no known producers: %+v %v", got, ok)
+	}
+
+	// Another depth or a producer schedule does not switch the check off.
+	var entries []verify.ProducerEntry
+	for _, h := range headers.Headers {
+		entries = append(entries, verify.ProducerEntry{Height: h.Height, TimestampUnix: h.TimestampUnix, ProducingAddr: producer})
+	}
+	schedule, err := verify.NewProducerSchedule(anchor.ChainID, []verify.ProducerCoverage{{FromHeight: 5001, ThroughHeight: 5017}}, entries, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheduled, err := json.Marshal(schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*spv.VerifyOptions){
+		"schedule": func(o *spv.VerifyOptions) { o.ProducerScheduleJSON = scheduled },
+		"depth":    func(o *spv.VerifyOptions) { o.Policy.W = 5 },
+		"both":     func(o *spv.VerifyOptions) { o.ProducerScheduleJSON, o.Policy.W = scheduled, 5 },
+	} {
+		accepting, refusing := known, with(producerList(t, anchor.ChainID, stranger), 1)
+		change(&accepting)
+		change(&refusing)
+		if result := inclusion(extendFixture(t, anchor, accepting, headerWire))["block"]; result.Outcome != spv.OutcomeAccept {
+			t.Errorf("%s with the known producer: %+v", name, result)
+		}
+		if result := inclusion(extendFixture(t, anchor, refusing, headerWire))["block"]; result.Reason != spv.ReasonTooFewKnownProducers {
+			t.Errorf("%s with an unknown producer: %+v", name, result)
+		}
+	}
+
+	// The pin of a state with the check does not fit options without it.
+	pin, ok := state.ContextFingerprint()
+	if expected, err := spv.ContextFingerprint(anchor, known); !ok || err != nil || expected != pin {
+		t.Fatalf("fingerprint: %x %x %v", expected, pin, err)
+	}
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := state.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	for name, opts := range map[string]spv.VerifyOptions{"the same options": known, "no known producers": plain} {
+		opts.ExpectedContext = &pin
+		loaded, err := spv.LoadTrustedState(path, anchor, opts)
+		if fits := name == "the same options"; (err == nil) != fits {
+			t.Errorf("%s: %v", name, err)
+		} else if fits && inclusion(loaded)["block"].Outcome != spv.OutcomeAccept {
+			t.Error("the loaded state lost its support")
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		opts spv.VerifyOptions
+		want string
+	}{
+		"more than are listed": {with(known.KnownProducersJSON, 2), "is 2, but it must be between 1 and the 1 that are listed"},
+		"a negative number":    {with(known.KnownProducersJSON, -1), "is -1, but"},
+		"no number":            {with(known.KnownProducersJSON, 0), "needs MinKnownProducers"},
+		// A program that drops the error of os.ReadFile passes nil.
+		"no list":            {with(nil, 1), "KnownProducersJSON is empty"},
+		"an empty file":      {with([]byte{}, 1), "KnownProducersJSON is empty"},
+		"only an empty file": {with([]byte{}, 0), "KnownProducersJSON is empty"},
+		"a changed list":     {with(bytes.Replace(known.KnownProducersJSON, []byte("70"), []byte("71"), 1), 1), "known producers"},
+		"another chain":      {with(producerList(t, 1, producer), 1), "for chain 1, and this state for chain 99"},
+	} {
+		_, err := spv.NewVerifiedState(anchor, tc.opts)
+		_, fingerprint := spv.ContextFingerprint(anchor, tc.opts)
+		if err == nil || fingerprint == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, %v", name, err, fingerprint)
+		}
+	}
+}
+
+// os.ReadFile gives an empty slice for an empty file. That must not switch the producer
+// check off. Only nil means that there is no schedule.
+func TestEmptyProducerScheduleIsAnError(t *testing.T) {
+	anchor, opts, headers, _ := publicFixture(t)
+	opts.ProducerScheduleJSON = []byte{}
+	if _, err := spv.NewVerifiedState(anchor, opts); err == nil {
+		t.Error("NewVerifiedState took an empty schedule")
+	}
+	if _, err := spv.ContextFingerprint(anchor, opts); err == nil {
+		t.Error("ContextFingerprint took an empty schedule")
+	}
+	opts.ExpectedContext = &[32]byte{1}
+	if _, err := spv.LoadTrustedState(filepath.Join(t.TempDir(), "state.json"), anchor, opts); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("LoadTrustedState took an empty schedule: %v", err)
+	}
+	opts.ProducerScheduleJSON, opts.ExpectedContext = nil, nil
+	extendFixture(t, anchor, opts, wire(t, headers))
 }
 
 func TestPublicBundleRefusalsErrorsAndRollback(t *testing.T) {
@@ -599,6 +721,9 @@ func FuzzPublicBundleInputs(f *testing.F) {
 	if !ok {
 		f.Fatal("fixture state has no tip")
 	}
+	// Nobody knows the producer of these headers, so no input can make a block count.
+	opts.KnownProducersJSON, opts.MinKnownProducers = producerList(f, anchor.ChainID, chain.Address{1}), 1
+	doubtful := extendFixture(f, anchor, opts, headerWire)
 	for _, seed := range []struct {
 		data  []byte
 		index int
@@ -631,6 +756,18 @@ func FuzzPublicBundleInputs(f *testing.F) {
 		checkPublicResult(t, "account block", result, err)
 		if result.HasTarget && (result.TargetAddress != address || result.TargetHeight != block.Height || result.TargetHash != block.BlockHash) {
 			t.Fatalf("another block was accepted: %+v", result)
+		}
+		for _, check := range []func() (spv.Result, error){
+			func() (spv.Result, error) { return doubtful.VerifyCommitment(data, index) },
+			func() (spv.Result, error) { return doubtful.VerifyCommitments(data) },
+			func() (spv.Result, error) { return doubtful.VerifySegment(data, index) },
+			func() (spv.Result, error) { return doubtful.VerifyAccountBlock(data, address, block.Height) },
+		} {
+			result, err := check()
+			checkPublicResult(t, "without support", result, err)
+			if err == nil && (result.Outcome == spv.OutcomeAccept || result.HasTarget) {
+				t.Fatalf("accepted without support: %+v", result)
+			}
 		}
 
 		var zero spv.VerifiedState

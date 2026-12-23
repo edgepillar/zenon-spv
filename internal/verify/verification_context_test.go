@@ -3,6 +3,7 @@ package verify
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -92,6 +93,36 @@ func TestVerificationContextBindsEveryPolicyLimit(t *testing.T) {
 		if *contextFor(t, changed, base).Fingerprint == want {
 			t.Fatal("anchor change did not change the fingerprint")
 		}
+	}
+}
+
+func TestVerificationContextBindsKnownProducers(t *testing.T) {
+	base := VerifyOptions{Policy: Policy{W: 1, RetainHeaders: 16}, KnownProducers: KnownProducerOptions{knownTestProducers(t, 3, "ABC"), 2}}
+	want := contextFor(t, supportAnchor, base)
+	if want.SchemaVersion != 3 || want.KnownProducers == nil || want.KnownProducers.Minimum != 2 {
+		t.Fatalf("%+v", want)
+	}
+	for name, change := range map[string]func(*VerifyOptions){
+		"without them": func(o *VerifyOptions) { o.KnownProducers = KnownProducerOptions{} },
+		"minimum":      func(o *VerifyOptions) { o.KnownProducers.Minimum = 3 },
+		"list":         func(o *VerifyOptions) { o.KnownProducers.Known = knownTestProducers(t, 3, "ABD") },
+		"capacity":     func(o *VerifyOptions) { o.Policy.RetainHeaders = 17 },
+		"legacy": func(o *VerifyOptions) {
+			o.Policy.RetainHeaders, o.KnownProducers.Minimum = 0, 2
+		},
+	} {
+		opts := base
+		change(&opts)
+		if got := contextFor(t, supportAnchor, opts); *got.Fingerprint == *want.Fingerprint {
+			t.Errorf("%s: the fingerprint stays the same", name)
+		}
+	}
+	state, err := NewVerifiedState(supportAnchor, VerifyOptions{Policy: base.Policy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.RequireContextFingerprint(*want.Fingerprint); !errors.Is(err, ErrContextFingerprintMismatch) {
+		t.Errorf("a state without known producers matches: %v", err)
 	}
 }
 
@@ -251,7 +282,21 @@ func TestVerificationContextIndependentGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for file, state := range map[string]VerifiedState{"v1.json": state, "v1-schedule-checkpoints.json": mainnet, "v2-retention.json": explicit} {
+	list, err := NewProducerSchedule(3, []ProducerCoverage{{101, 102}}, entries, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.KnownProducers = KnownProducerOptions{Known: KnownProducersIn(list), Minimum: 1}
+	known, err := NewVerifiedState(state.Snapshot().Genesis, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Python gave this one too. Schema 3 encodes the legacy capacity W+1 as zero.
+	opts.Policy.RetainHeaders = 0
+	if got := fmt.Sprintf("%x", *contextFor(t, state.Snapshot().Genesis, opts).Fingerprint); got != "38876b53c1a2de1be2dc094489949a1663c91b23c3ceae94cd7e298fbfcb355f" {
+		t.Errorf("known producers with the legacy capacity: %s", got)
+	}
+	for file, state := range map[string]VerifiedState{"v1.json": state, "v1-schedule-checkpoints.json": mainnet, "v2-retention.json": explicit, "v3-known-producers.json": known} {
 		t.Run(file, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join("../testdata/verification-context", file))
 			if err != nil {

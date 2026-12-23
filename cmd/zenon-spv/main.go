@@ -94,7 +94,7 @@ const usage = `zenon-spv — resource-bounded Zenon SPV verifier
 
 Usage:
   zenon-spv version            [--json]
-  zenon-spv inspect-config     [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--json]
+  zenon-spv inspect-config     [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--json]
   zenon-spv inspect-state      --state <path> [--genesis-config <path>] [--window ...] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--json]
   zenon-spv inspect-experimental-batch-config --config <path>
   zenon-spv query-experimental-batch-entry --config <path> --request <path> --expect-header-context <64-hex> --expect-query-context <64-hex> [--compare-gateway] <bundle.json>
@@ -104,9 +104,9 @@ Usage:
   zenon-spv inspect-experimental-snapshot-root --config <path> --expect-header-context <64-hex> --expect-height <height> --expect-header-hash <64-hex> [--trusted-state <path> --expect-state-sha256 <64-hex>] [--projection-report <path> --expect-projection-sha256 <64-hex>] [<momentums.json>]
   zenon-spv export-experimental-snapshot-header-state --config <path> --expect-header-context <64-hex> --expect-height <height> --expect-header-hash <64-hex> [--trusted-state <path> --expect-state-sha256 <64-hex>] [--projection-report <path> --expect-projection-sha256 <64-hex>] [<momentums.json>]
   zenon-spv verify-headers     [--window {low|medium|high}] [--genesis-config <path>] [--state <path>] [--schedule <path>] <bundle.json>
-  zenon-spv verify-commitment  [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] <bundle.json>
-  zenon-spv verify-segment     [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] <bundle.json>
-  zenon-spv verify-state-value [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] <bundle.json>
+  zenon-spv verify-commitment  [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] [--known-producers <path>] <bundle.json>
+  zenon-spv verify-segment     [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] [--known-producers <path>] <bundle.json>
+  zenon-spv verify-state-value [--window ...] [--genesis-config ...] [--state <path>] [--schedule <path>] [--known-producers <path>] <bundle.json>
   zenon-spv watch              [--peers <urls>|--rpc <url>] --state <path> [--schedule <path>] [--genesis-config ...]
                                [--window ...] [--interval <dur>] [--safety-margin <n>] [--batch-size <n>] [--quorum <k>]
 
@@ -175,6 +175,9 @@ including identical repeats or mixed single/double-dash spellings. A repeated
 --retained-only cannot disable read-only mode, and a repeated watch --once
 cannot start a continuous loop. Repeats exit 64 before files, writer locks or
 RPC. --json and --show-context retain their ordinary presentation semantics.
+An empty path for --genesis-config, --protocol-profile, --schedule,
+--known-producers or --state also exits 64, so an unset shell variable cannot turn
+a check off.
 
 --retain-headers <K> selects retained capacity independently of depth W.
 Available on verify-*, inspect-config, inspect-state, and watch. Requires
@@ -219,12 +222,14 @@ retained range, depth-eligible heights, settings, and external trust inputs.
 No bundle is accepted or proof outcome reported. A missing/empty state exits 2.
 See docs/state-inspection.md for interpretation and read-only boundaries.
 
---known-producers <path> with inspect-state reports the last momentum that at least
---min-known-producers <N> (default 10) different producers of a schedule file have
-signed, themselves or through a later momentum. Nodes cannot make up momentums that
-reach this number without the keys of so many producers. The heights of the file do
-not matter, so a schedule from an earlier time works. This is not finality. See
-docs/producer-set-verification.md#11-known-producers.
+--known-producers <path> lets the commands for proofs accept a block only in a
+momentum that --min-known-producers <N> (default 10) different producers of a
+schedule file have signed, themselves or through a later momentum. Until then the
+result is ReasonTooFewKnownProducers. Nodes cannot make up momentums that reach this
+number without the keys of so many producers. The heights of the file do not matter,
+so a schedule from an earlier time works. inspect-state reports the last momentum
+with this support. Requires --retain-headers with at least N. Uses context schema 3.
+This is not finality. See docs/producer-set-verification.md#11-known-producers.
 
 --retained-only is available on verify-commitment, verify-segment, and
 verify-state-value. It requires --state pointing to a nonempty trusted local
@@ -319,6 +324,7 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 	statePath := fs.String("state", "", "path to persisted HeaderState; load if present, save after ACCEPT")
 	retainedOnly := fs.Bool("retained-only", false, "query an existing trusted state without new headers or state writes (proof commands only)")
 	schedulePath := fs.String("schedule", "", "path to producer schedule JSON; when set, header producer authorization is required (tier-2 caveat)")
+	known := registerKnownProducers(fs)
 	selections := registerSelectionGuards(fs)
 	if err := parsePrivateFlags(fs, args, out.diagnostics); err != nil {
 		return verifierContext{}, 64
@@ -342,6 +348,14 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 	proofCommand := name == "verify-commitment" || name == "verify-segment" || name == "verify-state-value"
 	if *retainedOnly && (!proofCommand || *statePath == "") {
 		_, _ = fmt.Fprintln(out.diagnostics, "--retained-only requires a proof command and --state <path>")
+		return verifierContext{}, 64
+	}
+	if known.selected() && !proofCommand {
+		_, _ = fmt.Fprintf(out.diagnostics, "%s does not take --known-producers, because headers need no support\n", name)
+		return verifierContext{}, 64
+	}
+	if known.incomplete() {
+		_, _ = fmt.Fprintln(out.diagnostics, "--known-producers needs the path of a list, and --min-known-producers needs that list and a number of at least 1")
 		return verifierContext{}, 64
 	}
 	bundlePath := fs.Arg(0)
@@ -407,6 +421,11 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 			Mode:       verify.ProducerAuthRequired,
 			Authorizer: verify.NewScheduleAuthorizer(sched),
 		}
+	}
+	out.stage = "known_producers"
+	if opts.KnownProducers, err = known.load(genesis, policy); err != nil {
+		_, _ = fmt.Fprintf(out.diagnostics, "known producers: %v\n", err)
+		return verifierContext{}, 70
 	}
 
 	if *statePath != "" && !*retainedOnly {

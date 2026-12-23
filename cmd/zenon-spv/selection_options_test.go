@@ -5,6 +5,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -65,7 +66,7 @@ func TestSelectionGuardsPreserveFirstValuesAndFlagGrammar(t *testing.T) {
 }
 
 func TestRepeatedVerifierSelectionsArePrivate(t *testing.T) {
-	for _, name := range []string{"genesis-config", "protocol-profile", "schedule", "state", "window", "retain-headers"} {
+	for _, name := range []string{"genesis-config", "protocol-profile", "schedule", "state", "window", "retain-headers", "known-producers", "min-known-producers"} {
 		t.Run(name, func(t *testing.T) {
 			args := []string{"--" + name + "=PRIVATE_FIRST", "-" + name + "=PRIVATE_LAST"}
 			for _, command := range []string{"verify-headers", "verify-commitment", "verify-segment", "verify-state-value"} {
@@ -84,6 +85,63 @@ func TestRepeatedVerifierSelectionsArePrivate(t *testing.T) {
 				t.Fatal("inspection disclosed a repeated selector")
 			}
 		})
+	}
+}
+
+// An unset shell variable gives an empty path. The check or the file that the option
+// selects would then be missing, although the command succeeds.
+func TestEmptyPathsAreRefused(t *testing.T) {
+	f := nodeRetainedQueryFixture(t, true)
+	extended := f.bundle
+	extended.Headers = f.headers
+	bundle := filepath.Join(t.TempDir(), "bundle.json")
+	writeQueryJSON(t, bundle, extended)
+	base := append(slices.Clone(f.args[:2]), f.args[4:]...) // without --state
+	without := func(name string) []string {
+		args := slices.Clone(base)
+		if i := slices.Index(args, "--"+name); i >= 0 {
+			args = slices.Delete(args, i, i+2)
+		}
+		return args
+	}
+	for _, name := range []string{"genesis-config", "protocol-profile", "schedule", "known-producers", "state"} {
+		message := "--" + name + " needs a path, but the given one is empty\n"
+		for _, option := range [][]string{{"--" + name, ""}, {"-" + name + "="}} {
+			args := append(without(name), option...)
+			for _, command := range []string{"verify-headers", "verify-commitment", "verify-segment", "verify-state-value"} {
+				var out, diagnostics bytes.Buffer
+				if code := runVerification(command, append(slices.Clone(args), bundle), &out, &diagnostics); code != 64 || out.Len() != 0 || diagnostics.String() != message {
+					t.Errorf("%s %v: exit %d: %s%s", command, option, code, &out, &diagnostics)
+				}
+				if r := readVerificationReport(t, command, append(slices.Clone(args), bundle), 64); r.Error == nil || r.Error.Stage != "arguments" || r.Outcome != nil {
+					t.Errorf("%s --json %v: %+v", command, option, r)
+				}
+			}
+			if name != "state" {
+				if r := configurationJSON(t, args, 64); r.Error.Stage != "arguments" {
+					t.Errorf("inspect-config %v: %+v", option, r.Error)
+				}
+			}
+			if name != "state" {
+				args = append(args, "--state", f.statePath)
+			}
+			if r := inspectionJSON(t, args, 64); r.Error == nil || r.Error.Stage != "arguments" {
+				t.Errorf("inspect-state %v: %+v", option, r.Error)
+			}
+			if name == "known-producers" {
+				continue // watch does not have it
+			}
+			code, out, diagnostics := captureSetupRun(t, func() int {
+				return runWatch(append(slices.Clone(args), "--once", "--rpc", "http://127.0.0.1:1"))
+			})
+			if code != 64 || out != "" || diagnostics != message {
+				t.Errorf("watch %v: exit %d: %s%s", option, code, out, diagnostics)
+			}
+		}
+	}
+	// The same commands work without the empty option.
+	if code := runVerification("verify-segment", append(slices.Clone(base), bundle), io.Discard, io.Discard); code != 0 {
+		t.Fatalf("exit %d", code)
 	}
 }
 

@@ -58,14 +58,35 @@ type Policy struct {
 
 // VerifyOptions carries caller-selected verification settings. The profile
 // and schedule use the native CLI JSON formats. An empty profile selects v1.
-// A supplied schedule makes producer-slot authorization required. The
+// A supplied schedule makes producer-slot authorization required, and an
+// empty one that is not nil is an error. The
 // optional ExpectedContext pins these settings and is required for resume.
 // Inputs must remain stable during construction and may be reused afterward.
 type VerifyOptions struct {
 	Policy               Policy
 	ProtocolProfileJSON  []byte
 	ProducerScheduleJSON []byte
-	ExpectedContext      *[32]byte
+
+	// KnownProducersJSON is a producer schedule file with producers that are known to be
+	// real. A block is then accepted only in a momentum that MinKnownProducers different
+	// ones of them have signed, either this momentum or a later one. Until then the
+	// result is ReasonTooFewKnownProducers.
+	//
+	// Without known producers and without a producer schedule, a header with any key is
+	// accepted, so whoever supplies the headers can make up momentums with payments in
+	// them. With known producers, this needs the keys of that many of them. Only the
+	// producers in the file count, not its heights, so a file from an earlier time still
+	// works for later momentums. The caller is responsible for a trustworthy list.
+	// Support is not finality.
+	KnownProducersJSON []byte
+
+	// MinKnownProducers goes with KnownProducersJSON. Either one without the other is an
+	// error, so a file that could not be read does not turn the check off. Use 10 or more
+	// on mainnet, because one operator can run several producers. One producer often
+	// signs several momentums, so set Policy.RetainHeaders to a much larger number.
+	MinKnownProducers int
+
+	ExpectedContext *[32]byte
 }
 
 // Outcome is the verifier's tri-state decision. An empty Outcome has no result.
@@ -105,6 +126,7 @@ const (
 	TrustExternalProducerSchedule = TrustAssumption(verify.TrustExternalProducerSchedule)
 	TrustRetainedWindowDepth      = TrustAssumption(verify.TrustRetainedWindowDepth)
 	TrustCheckpointAnchor         = TrustAssumption(verify.TrustCheckpointAnchor)
+	TrustKnownProducers           = TrustAssumption(verify.TrustKnownProducers)
 )
 
 // Result carries a decision, native reason code and diagnostic details.
@@ -333,33 +355,21 @@ func (s VerifiedState) VerifyAccountBlock(proofs HeaderBundle, account [20]byte,
 		fmt.Sprintf("the bundle does not contain block %d of %s", height, FormatAddress(account))), nil
 }
 
-// ProducerSupport tells how far known producers support the retained momentums.
+// ProducerSupport tells how far the known producers support the retained momentums.
 type ProducerSupport struct {
-	Listed        int    // different producers in the list
+	Listed        int    // different producers in KnownProducersJSON
 	Active        int    // how many of them signed a retained momentum
+	Required      int    // MinKnownProducers
 	ThroughHeight uint64 // last momentum with the required support, or 0 for none
 }
 
-// ProducerSupport finds the last retained momentum that at least minimum different known
-// producers have signed, either this momentum or a later one. Every earlier retained
-// momentum is supported too.
-//
-// Without a producer schedule, a header with any key is accepted, so whoever supplies
-// the headers can make up momentums. They cannot reach the minimum without the keys of
-// that many known producers. Before relying on a block, check that its MomentumHeight is
-// not above ThroughHeight. Use a minimum of 10 or more, because one operator can run
-// several producers, and retain more headers than that. Support is not finality.
-//
-// knownProducersJSON is a producer schedule file. Only the producers in it count, not its
-// heights, so a file from an earlier time still works for later momentums. The caller is
-// responsible for a trustworthy list.
-func (s VerifiedState) ProducerSupport(knownProducersJSON []byte, minimum int) (ProducerSupport, error) {
-	schedule, err := verify.DecodeProducerScheduleJSON(knownProducersJSON)
-	if err != nil {
-		return ProducerSupport{}, err
-	}
-	support, err := s.state.ProducerSupport(verify.KnownProducersIn(schedule), minimum)
-	return ProducerSupport(support), err
+// ProducerSupport tells how far the known producers of VerifyOptions support the retained
+// momentums. If ThroughHeight stays behind the tip while the state grows, the headers may
+// be made up. It does not replace the check of a block, which also needs Policy.W later
+// momentums. Without known producers, ok is false.
+func (s VerifiedState) ProducerSupport() (support ProducerSupport, ok bool) {
+	native, ok := s.state.ProducerSupport()
+	return ProducerSupport(native), ok
 }
 
 // Save atomically replaces the given local checkpoint. The caller coordinates
@@ -412,7 +422,10 @@ func nativeOptions(opts VerifyOptions) (verify.VerifyOptions, error) {
 		policy.ProtocolProfile = &profile
 	}
 	native := verify.VerifyOptions{Policy: policy}
-	if len(opts.ProducerScheduleJSON) > 0 {
+	if opts.ProducerScheduleJSON != nil { // an empty file must not turn this check off
+		if len(opts.ProducerScheduleJSON) == 0 {
+			return verify.VerifyOptions{}, errors.New("ProducerScheduleJSON is empty; without a schedule it must be nil")
+		}
 		schedule, err := verify.DecodeProducerScheduleJSON(opts.ProducerScheduleJSON)
 		if err != nil {
 			return verify.VerifyOptions{}, err
@@ -420,6 +433,19 @@ func nativeOptions(opts VerifyOptions) (verify.VerifyOptions, error) {
 		native.ProducerAuth = verify.ProducerAuthOptions{
 			Mode: verify.ProducerAuthRequired, Authorizer: verify.NewScheduleAuthorizer(schedule),
 		}
+	}
+	if opts.KnownProducersJSON != nil || opts.MinKnownProducers != 0 {
+		switch {
+		case len(opts.KnownProducersJSON) == 0:
+			return verify.VerifyOptions{}, errors.New("KnownProducersJSON is empty; without known producers it must be nil, and MinKnownProducers must be 0")
+		case opts.MinKnownProducers == 0:
+			return verify.VerifyOptions{}, errors.New("KnownProducersJSON needs MinKnownProducers; use 10 or more on mainnet")
+		}
+		schedule, err := verify.DecodeProducerScheduleJSON(opts.KnownProducersJSON)
+		if err != nil {
+			return verify.VerifyOptions{}, fmt.Errorf("known producers: %w", err)
+		}
+		native.KnownProducers = verify.KnownProducerOptions{Known: verify.KnownProducersIn(schedule), Minimum: opts.MinKnownProducers}
 	}
 	return native, nil
 }

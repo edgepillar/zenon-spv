@@ -60,6 +60,10 @@ height with independently justified values; it is not an executable trust preset
 }
 ```
 
+With `--known-producers` also allow `TRUST_KNOWN_PRODUCERS`. The approved fingerprint then
+shows that the report used the reviewed list. A report with context schema 3 has to name
+this label in `state_trust` and in every row, and another report must not.
+
 For commitments, use `command: "verify-commitment"`, `scope: "commitment"`,
 the zero-based commitment `index`, and `momentum_height`; omit `block_index`.
 For segments, include the zero-based segment `index` and `block_index`; omit
@@ -210,7 +214,7 @@ expectations.
 
 Matching requires report schema 1, the expected command, `retained_only`, actual
 verifier exit zero, internal exit zero, `error: null`, `persistence: "read_only"`,
-and a supported context schema 1 or 2. The consumer independently recomputes
+and a supported context schema 1, 2 or 3. The consumer independently recomputes
 the context digest using the published binary encoding and compares it with
 the expected pin. It also requires the exact expected tip hash and height;
 that comparison is not a canonicality or freshness test.

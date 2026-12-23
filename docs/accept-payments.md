@@ -42,7 +42,7 @@ and a momentum takes 10 to 15 seconds.
   ```sh
   go build ./tools/derive-producer-schedule
   ./derive-producer-schedule --peers "$PEERS" --from 12995905 --through 13000000 \
-    --out "$DIR/producers.json"
+    --out "$DIR/known-producers.json"
   ```
 
   It must print the `schedule_hash`
@@ -69,7 +69,7 @@ TOKEN = "zts1znnxxxxxxxxxxxxx9z4ulx"  # ZNN
 PEERS = ["--peers", "https://my.hc1node.com:35997,https://node.zenonhub.io:35997"]
 ANCHOR = ["--genesis-config", "anchor.json"]
 STATE = ["--state", "state.json", *ANCHOR, "--retain-headers", "4096"]
-PRODUCERS = ["--known-producers", "producers.json", "--min-known-producers", "10"]
+PRODUCERS = ["--known-producers", "known-producers.json", "--min-known-producers", "10"]
 
 
 def raw(text):
@@ -142,7 +142,7 @@ def verified(payer, height, momentum):
         bundle = folder + "/bundle.json"
         run("fetch-bundle", *PEERS, *ANCHOR, "--proof-only", "--height", str(momentum), "--count", "1",
             "--segments", f"{payer}:{height}", "--out", bundle)
-        run("zenon-spv", "verify-segment", "--retained-only", *STATE, bundle)
+        run("zenon-spv", "verify-segment", "--retained-only", *STATE, *PRODUCERS, bundle)
         with open(bundle) as file:
             return json.load(file)["segments"][0]["blocks"][0]
 
@@ -210,7 +210,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | nothing | It is too early, or the payment went to another address. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
-| `later:` with `known_producers` | `producers.json` is missing or damaged, or it names fewer producers than required. |
+| `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state. Stop the program, and find out who is right. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. |
 | `is older than the state` | The payment was confirmed before the first momentum in the state. The [live example](../README.md#try-it-against-live-mainnet) shows how to check an old block. |
@@ -218,10 +218,11 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `ReasonProtocolProfileRequired` | The network has started version 2 momentums. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2), and add `"--protocol-profile"` with its file to `STATE`. |
 
 If your nodes did supply made-up momentums, they are in `state.json`. Choose other nodes,
-and put back an older copy of this file. Keep `shop.db` and `producers.json`. The program
-then finds the real payments since that copy. So copy `state.json` every day and keep
-several copies. This is safe while the program runs. In a good copy, `inspect-state
---known-producers producers.json` shows support up to about 20 momentums below the tip.
+and put back an older copy of this file. Keep `shop.db` and `known-producers.json`. The
+program then finds the real payments since that copy. So copy `state.json` every day and
+keep several copies. This is safe while the program runs. In a good copy, `inspect-state
+--known-producers known-producers.json` shows support up to about 20 momentums below the
+tip.
 Without a copy, make a new state from the checkpoint. Payments before its first momentum
 are then not checked.
 

@@ -9,6 +9,7 @@ const (
 
 	// The evidence is not sufficient yet, or it answers another question.
 	ReasonInsufficientFinality = "ReasonInsufficientFinality" // fewer than W momentums follow
+	ReasonTooFewKnownProducers = "ReasonTooFewKnownProducers" // fewer than MinKnownProducers support the momentum
 	ReasonHeightOutOfWindow    = "ReasonHeightOutOfWindow"    // above the tip, or no longer retained
 	ReasonMissingEvidence      = "ReasonMissingEvidence"      // nothing to check, or not the requested block
 	ReasonMissingProof         = "ReasonMissingProof"         // no commitment for this block

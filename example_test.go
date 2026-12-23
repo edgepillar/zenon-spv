@@ -45,6 +45,9 @@ func ExampleVerifiedState_VerifyAccountBlock() {
 	state, err := spv.NewVerifiedState(anchor, spv.VerifyOptions{
 		Policy:              spv.Policy{RetainHeaders: 4096}, // otherwise only one momentum can be checked
 		ProtocolProfileJSON: read("profile.json"),            // only for a network with version 2 momentums
+		// Without known producers, the nodes that supply the headers could make them up.
+		KnownProducersJSON: read("known-producers.json"),
+		MinKnownProducers:  1, // this recorded network has one producer; use 10 on mainnet
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -64,22 +67,13 @@ func ExampleVerifiedState_VerifyAccountBlock() {
 		log.Fatal(err)
 	}
 	if result.Outcome != spv.OutcomeAccept {
+		// ReasonInsufficientFinality and ReasonTooFewKnownProducers usually mean that it is too early.
 		log.Fatalf("payment: %s %s: %s", result.Outcome, result.Reason, result.Message)
 	}
 	payment := result.Block
 	if payment.BlockType != spv.BlockTypeUserSend || payment.ToAddress != me ||
 		payment.TokenStandard != znn || payment.Amount.Cmp(price) < 0 {
 		log.Fatal("this block is not the expected payment")
-	}
-
-	// Without this check, the nodes that supplied the headers could have made them up.
-	// This recorded network has one producer. On mainnet, require at least 10.
-	support, err := state.ProducerSupport(read("producers.json"), 1)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if result.MomentumHeight > support.ThroughHeight {
-		log.Fatal("wait: too few known producers support this momentum")
 	}
 	fmt.Printf("%s base units of ZNN from %s, confirmed by momentum %d\n",
 		payment.Amount, spv.FormatAddress(result.TargetAddress), result.MomentumHeight)

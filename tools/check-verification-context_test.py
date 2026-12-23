@@ -26,6 +26,7 @@ GOLDEN = {
     "v1": "3f474880411601e44f9978c0b7e1bc1fe78817f421a2b2a50b4b524edaef12f4",
     "v1-schedule-checkpoints": "7951c89b57addd9905a3decf2240dbfca8a0429ad3264d0023149ebab25d8037",
     "v2-retention": "ef9f08a47c655657f2a2bcdce2c2f69f1fda7e53a88f17a887a33555c998be15",
+    "v3-known-producers": "a1ed4358232219df606548340c2b88e16c91f626377235d8380370f8f74e7107",
 }
 
 
@@ -49,7 +50,7 @@ class ContextByteTests(unittest.TestCase):
                 self.assertEqual(CHECKER.fingerprint(context), expected)
 
     def test_schema_requires_an_exact_supported_integer(self):
-        for value in (True, False, 1.0, 2.0, "1", None, [], {}, -1, 0, 3, 1 << 32, 1 << 64):
+        for value in (True, False, 1.0, 2.0, "1", None, [], {}, -1, 0, 3, 4, 1 << 32, 1 << 64):
             with self.subTest(value=value):
                 context = vector("v1")
                 context["schema_version"] = value
@@ -67,6 +68,21 @@ class ContextByteTests(unittest.TestCase):
                 with self.subTest(vector=name, field=path, value=value):
                     context = vector(name)
                     replace(context, path, value)
+                    with self.assertRaises(ValueError):
+                        CHECKER.fingerprint(context)
+
+    def test_known_producers_belong_to_schema_3(self):
+        for version in (1, 2):
+            context = vector("v3-known-producers")
+            context["schema_version"] = version
+            with self.assertRaises(ValueError):
+                CHECKER.fingerprint(context)
+        for field, values in (("minimum", (True, None, "1", 1.0, -1, 1 << 63)),
+                              ("schedule_hash", (None, "", "00", "g" * 64, " " + "0" * 63))):
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    context = vector("v3-known-producers")
+                    context["known_producers"][field] = value
                     with self.assertRaises(ValueError):
                         CHECKER.fingerprint(context)
 

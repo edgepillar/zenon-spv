@@ -141,6 +141,8 @@ func (o ProducerAuthOptions) validate() error {
 type VerifyOptions struct {
 	Policy       Policy
 	ProducerAuth ProducerAuthOptions
+	// KnownProducers only matter for the blocks that a VerifiedState accepts.
+	KnownProducers KnownProducerOptions
 }
 
 // ProducerCoverage declares a contiguous height range the schedule

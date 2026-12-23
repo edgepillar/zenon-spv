@@ -625,16 +625,31 @@ that do not exist yet. A program that follows the chain, for example a
 of an old schedule can serve as *known producers*.
 
 **The rule.** A producer supports the momentum that it signed and every earlier one,
-because each momentum contains the hash of the one before it. `inspect-state
---known-producers <schedule>` and `ProducerSupport` in the
-[Go package](public-go-api.md#check-a-payment) return the last momentum that at least N
-different known producers support. N is 10 by default. A program then relies only on
-blocks up to this momentum.
+because each momentum contains the hash of the one before it. With known producers, a
+block is accepted only in a momentum that at least N different ones of them support. N is
+10 by default. Until then the result is `REFUSED` with `ReasonTooFewKnownProducers`.
+Headers are accepted as before, because the support comes from later headers.
+
+| Where | How |
+| --- | --- |
+| `verify-segment`, `verify-commitment` | `--known-producers <schedule>`, and `--min-known-producers <N>` for another number |
+| `inspect-state` | The same options. The report names the last momentum with this support. |
+| `inspect-config` | The same options, for the fingerprint of the settings. |
+| [Go package](public-go-api.md#check-a-payment) | `KnownProducersJSON` and `MinKnownProducers` in `VerifyOptions`. Set both. |
+
+A block also needs W later momentums, as without known producers. One producer often signs
+several momentums, so the state must keep many more headers than N. Select 4096 with
+`--retain-headers` or `RetainHeaders`.
+
+The [fingerprint](verification-context.md) contains the list and N. A pin with
+`--expect-context` or `ExpectedContext` therefore notices when they are missing. `watch`
+and `verify-headers` do not take the options, so they need the pin of the settings without
+them.
 
 **What it achieves.** Without a schedule, the verifier accepts momentums with any key, so
 the nodes that supply the headers can make them up. Assume that the list is right, and
 that fewer than N of its producers cooperate with these nodes or have lost their keys.
-Then at least one honest producer supports every momentum up to the returned height. An
+Then at least one honest producer supports every momentum with this support. An
 honest producer adds a momentum only to a chain that its own node has checked, including
 the producer of each momentum. So none of these momentums is made up.
 
@@ -649,11 +664,11 @@ the producer of each momentum. So none of these momentums is made up.
   can have real producers. On 15 November 2026, at momentum 14,671,390, the number of
   producers on this chain fell from 86 to 42 at once. That momentum confirmed a
   transaction that older versions of the node refuse. We do not know whether the others
-  went on with a branch of their own. A node also replaces up to 30 of its momentums with a longer
-  branch, so a block with more than 30 momentums after it cannot be replaced this way. In a
-  split, only an updated node of your own tells which branch your version follows.
-- **Old keys.** A producer that has stopped can lose or sell its key. The report shows how
-  many of the listed producers are active, which means that they signed a momentum in the
+  went on with a branch of their own. A node also replaces up to 30 of its momentums with
+  a longer branch, so a block with more than 30 momentums after it cannot be replaced this
+  way. In a split, only an updated node of your own tells which branch your version follows.
+- **Old keys.** A producer that has stopped can lose or sell its key. `inspect-state` shows
+  how many of the listed producers are active, which means that they signed a momentum in the
   state.
 - **No slot check.** The rule does not show that a producer was elected for its slot.
 
@@ -662,7 +677,7 @@ producers before the built-in checkpoint 13,000,000:
 
 ```sh
 derive-producer-schedule --peers "$PEERS" --from 12995905 --through 13000000 \
-  --out producers.json
+  --out known-producers.json
 ```
 
 On 23 December 2026, two public nodes gave the `schedule_hash`

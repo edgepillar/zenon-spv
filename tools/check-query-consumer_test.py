@@ -382,6 +382,35 @@ class OracleControls(unittest.TestCase):
                 context = json.loads(vector.read_bytes())
                 self.assertEqual(oracle.context_fingerprint(context), context["fingerprint"])
 
+    def test_known_producers_belong_to_schema_3(self):
+        root = Path(__file__).resolve().parents[1] / "internal/testdata/verification-context"
+        known = json.loads((root / "v3-known-producers.json").read_bytes())
+        base = next(case for case in oracle.pinned_cases() if case["wanted"][0] == 0)
+        plain = json.loads(base["report"])["verification_context"]
+        for context, in_state, in_rows, wanted in (
+                (known, True, True, None), (known, False, True, "trust_mismatch"), (known, True, False, "trust_mismatch"),
+                (plain, True, True, "trust_mismatch"), (plain, False, False, None)):
+            with self.subTest(schema=context["schema_version"], in_state=in_state, in_rows=in_rows):
+                report, expected = json.loads(base["report"]), json.loads(base["expectations"])
+                report["verification_context"], expected["context_fingerprint"] = context, context["fingerprint"]
+                expected["allowed_trust_assumptions"].append(oracle.KNOWN_PRODUCERS)
+                if in_state:
+                    report["state_trust"].append(oracle.KNOWN_PRODUCERS)
+                if in_rows:
+                    for row in report["results"]:
+                        row["trust_assumptions"].append(oracle.KNOWN_PRODUCERS)
+                result = oracle.consume(oracle.encoded(report), oracle.encoded(expected), 0)
+                self.assertEqual(result, oracle.summary(wanted, 0 if wanted else len(expected["targets"]), 2 if wanted else 0))
+        for change in (lambda c: c.pop("known_producers"), lambda c: c["known_producers"].update(minimum=0),
+                       lambda c: c["known_producers"].update(minimum=17), lambda c: c["policy"].update(retain_headers=0),
+                       lambda c: c["known_producers"].update(schedule_hash="0" * 64), lambda c: c.update(schema_version=2),
+                       lambda c: c.update(schema_version=4)):
+            context = json.loads(json.dumps(known))
+            change(context)
+            if context["schema_version"] != 3 or "known_producers" in context:
+                context["fingerprint"] = oracle.context_fingerprint(context)
+            self.assertFalse(oracle.valid_context(context), context)
+
     def test_decoded_duplicate_keys(self):
         for raw in (b'{"x":0,"x":1}', b'{"x":0,"\\u0078":1}', b'{"\\ud800":0,"\\udfff":1}'):
             with self.subTest(raw=raw):

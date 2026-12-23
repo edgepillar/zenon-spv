@@ -9,7 +9,7 @@ Pin the source revision you reviewed. The
 [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
 pre-release tag pins `a834515`:
 `go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. That tag lacks
-`VerifyAccountBlock`, `ProducerSupport`, `Result.Block`, `AccountBlock`, the
+`VerifyAccountBlock`, `KnownProducersJSON`, `Result.Block`, `AccountBlock`, the
 `BlockType` and `Reason` constants, `ParseGenesisConfigJSON`, and the functions that
 read and write addresses and token standards as text. They were added on `main` later,
 so pin a later reviewed revision to use them.
@@ -33,7 +33,12 @@ default only one momentum can be checked.
 
 Without more, whoever supplies the headers can make up momentums, with payments in them.
 With [known producers](producer-set-verification.md#11-known-producers) this takes the keys
-of at least ten real producers. Make their list `producers.json` [once](accept-payments.md#prepare).
+of at least ten real producers. Make their list `known-producers.json`
+[once](accept-payments.md#prepare). Pass its bytes as `KnownProducersJSON`, together with
+`MinKnownProducers: 10`, when you create or open the state. A payment is then refused until
+ten producers of the list have signed its momentum or a later one. Always set both fields.
+If the list is missing, for example because the program ignored an error of `os.ReadFile`,
+the number alone gives an error. Without both, nothing is checked.
 
 **2. Find the payment.** [A node lists](accept-payments.md#how-it-works) the payments to
 an address. Each entry has the payer's `address`, the `height` and the `hash` of the
@@ -58,13 +63,6 @@ if err != nil {
 }
 if result.Outcome != spv.OutcomeAccept {
 	return fmt.Errorf("not confirmed: %s: %s", result.Reason, result.Message)
-}
-support, err := state.ProducerSupport(knownProducers, 10) // the bytes of producers.json
-if err != nil {
-	return err
-}
-if result.MomentumHeight > support.ThroughHeight {
-	return errors.New("wait: fewer than ten known producers support this momentum")
 }
 payment := result.Block
 if payment.BlockType != spv.BlockTypeUserSend || payment.ToAddress != me ||
@@ -91,6 +89,7 @@ constant for each name, for example `spv.ReasonInsufficientFinality`:
 | `Reason` | What to do |
 | --- | --- |
 | `ReasonInsufficientFinality` | Fewer than `W` momentums follow the payment. Wait, extend the state and check the same evidence again. |
+| `ReasonTooFewKnownProducers` | Fewer than ten known producers support the momentum. Wait as above, usually for about eleven momentums after the payment. If `ThroughHeight` of `state.ProducerSupport()` stays behind while the state grows, the headers may be made up. |
 | `ReasonHeightOutOfWindow` | Compare the momentum with `Tip()`. If it is newer, extend the state. If it is older, this state no longer has it. A larger `RetainHeaders`, up to 4096, prevents that from now on. To check it anyway, use a second state: start from an anchor before the payment, stop fewer than `RetainHeaders` momentums after it, and collect the evidence with that anchor. |
 | `ReasonMissingEvidence` | The bundle does not contain this block. Check the address and height, and collect again. |
 | `ReasonMissingProof` | The bundle contains the block, but not the momentum that confirmed it. `fetch-bundle` already says so in a `NOTE`. Ask another node for the momentum. |
@@ -106,8 +105,10 @@ and leave `watch` running. A Go program opens the state file with the same setti
 
 ```go
 state, err := spv.LoadTrustedState("state.json", anchor, spv.VerifyOptions{
-	Policy:          spv.Policy{RetainHeaders: 4096},
-	ExpectedContext: &pin,
+	Policy:             spv.Policy{RetainHeaders: 4096},
+	KnownProducersJSON: knownProducers, // the bytes of known-producers.json
+	MinKnownProducers:  10,
+	ExpectedContext:    &pin,
 })
 ```
 
@@ -115,8 +116,12 @@ state, err := spv.LoadTrustedState("state.json", anchor, spv.VerifyOptions{
 and [store the pin](#persist-and-resume):
 
 ```sh
-zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 --json
+zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 \
+  --known-producers known-producers.json --json
 ```
+
+`watch` itself does not take the list. It only follows the headers, and the state file does
+not name the list.
 
 A loaded state does not follow the file. Load it again to see newer momentums.
 
@@ -130,14 +135,20 @@ authenticate the file.
 Provide `ProtocolProfileJSON` for v2 using the same [anchor-bound activation
 profile](header-versions.md) as the CLI.
 `ProducerScheduleJSON` makes authorization under a finite, operator-attested
-schedule mandatory. Select these inputs independently of evidence providers.
+schedule mandatory. Leave it nil without a schedule. An empty file is an error.
+Select these inputs independently of evidence providers.
 With the profile omitted, header verification supports v1.
 
 Without a schedule, headers signed by any key are accepted. Whoever supplies the
 headers can then make up momentums after your anchor, with payments in them. A schedule
-cannot cover momentums that do not exist yet. For new momentums use
-[known producers](producer-set-verification.md#11-known-producers) with
-`ProducerSupport`, or take headers only from nodes that you trust.
+cannot cover momentums that do not exist yet. For new momentums pass
+[known producers](producer-set-verification.md#11-known-producers) in
+`KnownProducersJSON`, or take headers only from nodes that you trust.
+
+`ProducerScheduleJSON` and `KnownProducersJSON` take files of the same format, which
+`derive-producer-schedule` writes. The package checks the `schedule_hash` in them. Do not
+use a schedule of recent momentums from your nodes as the list of known producers. If the
+nodes make up momentums, their own keys are in it.
 
 To try the API on live data first, make the three files with the operator
 guide's [trial inputs](operator-pilot.md#trial-inputs-from-public-nodes). Pass
@@ -186,7 +197,8 @@ check blocks of different ages. An older block otherwise returns `REFUSED` with
    `HEADER_CHAIN_INTEGRITY` and `PRODUCER_AUTHORIZATION` under `NotProven`.
    They belong to the headers, and the result of `Extend` lists them. A state
    with a schedule adds `TRUST_EXTERNAL_PRODUCER_SCHEDULE` to the
-   `TrustAssumptions` of every accepted result.
+   `TrustAssumptions` of every accepted result. A state with known producers adds
+   `TRUST_KNOWN_PRODUCERS` to every accepted inclusion.
    Addresses, hashes and token standards are raw byte arrays. `FormatAddress` and
    `FormatTokenStandard` give the `z1…` and `zts1…` forms, and `ParseAddress` and
    `ParseTokenStandard` read them. Nodes write a hash as `%x` does.

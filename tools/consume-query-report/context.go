@@ -44,6 +44,10 @@ type settings struct {
 		Kind         string  `json:"kind"`
 		ScheduleHash *string `json:"schedule_hash"`
 	} `json:"producer"`
+	KnownProducers *struct {
+		ScheduleHash string `json:"schedule_hash"`
+		Minimum      int64  `json:"minimum"`
+	} `json:"known_producers,omitempty"`
 	Checkpoints []struct {
 		Height uint64 `json:"height"`
 		Hash   string `json:"header_hash"`
@@ -57,11 +61,23 @@ func resourceLimits(c settings) []int64 {
 }
 
 func validContext(c settings) bool {
-	if c.Version != 1 && c.Version != 2 || c.FingerprintStatus != "available" || !hexString(c.Fingerprint, 64) ||
+	if c.Version < 1 || c.Version > 3 || c.FingerprintStatus != "available" || !hexString(c.Fingerprint, 64) ||
 		c.Anchor.Height == 0 || !hexString(c.Anchor.Hash, 64) || !nonzeroHex(c.Anchor.Hash) || c.Policy.W == 0 {
 		return false
 	}
 	if c.Version == 1 && c.Policy.RetainHeaders != nil || c.Version == 2 && (c.Policy.RetainHeaders == nil || *c.Policy.RetainHeaders <= 0) {
+		return false
+	}
+	if known := c.KnownProducers; c.Version == 3 {
+		capacity := c.Policy.W + 1
+		if k := c.Policy.RetainHeaders; k != nil {
+			capacity = uint64(max(*k, 0))
+		}
+		if known == nil || known.Minimum <= 0 || uint64(known.Minimum) > capacity ||
+			!hexString(known.ScheduleHash, 64) || !nonzeroHex(known.ScheduleHash) {
+			return false
+		}
+	} else if known != nil {
 		return false
 	}
 	for _, limit := range resourceLimits(c) {
@@ -97,8 +113,11 @@ func validContext(c settings) bool {
 // Stream the encoding and reuse scratch buffers after each synchronous Write.
 func settingsFingerprint(c settings) string {
 	domain := "zenon-spv/verification-context/v1\x00"
-	if c.Version == 2 {
+	switch c.Version {
+	case 2:
 		domain = "zenon-spv/verification-context/v2\x00"
+	case 3:
+		domain = "zenon-spv/verification-context/v3\x00"
 	}
 	digest := sha3.New256()
 	_, _ = digest.Write([]byte(domain))
@@ -118,8 +137,10 @@ func settingsFingerprint(c settings) string {
 	u64(c.Anchor.Height)
 	hash(c.Anchor.Hash)
 	u64(c.Policy.W)
-	if c.Version == 2 {
+	if c.Policy.RetainHeaders != nil {
 		u64(uint64(*c.Policy.RetainHeaders))
+	} else if c.Version == 3 {
+		u64(0)
 	}
 	for _, limit := range resourceLimits(c) {
 		u64(uint64(limit))
@@ -140,6 +161,10 @@ func settingsFingerprint(c settings) string {
 	} else {
 		u64(1)
 		hash(*c.Producer.ScheduleHash)
+	}
+	if c.KnownProducers != nil {
+		hash(c.KnownProducers.ScheduleHash)
+		u64(uint64(c.KnownProducers.Minimum))
 	}
 	u64(uint64(len(c.Checkpoints)))
 	for _, cp := range c.Checkpoints {

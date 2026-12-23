@@ -122,10 +122,17 @@ hash, so a payment check need not parse the bundle a second time.
 caller names, and refuses evidence for any other block. Four functions read and write
 addresses and token standards as `z1…` and `zts1…` text, and the reason codes have
 constants.
-`spv.ProducerSupport` and `inspect-state --known-producers` tell how far at least ten
-[known producers](producer-set-verification.md#11-known-producers) support the headers.
-A program that relies only on blocks up to this momentum needs no schedule for new
-momentums. Its nodes cannot make up such a block without the keys of ten producers.
+With `--known-producers`, or `KnownProducersJSON` in the Go package, a block is accepted
+only in a momentum that at least ten
+[known producers](producer-set-verification.md#11-known-producers) support. This needs no
+schedule for new momentums, and the nodes cannot make up such a block without the keys of
+ten producers. The setting is off by default, and it has its own
+[context schema](verification-context.md#fingerprint-encodings).
+An empty path for `--schedule`, `--state`, `--genesis-config` or `--protocol-profile` is
+now a usage error. Before, also in rc2, a script with an unset variable, such as
+`--schedule "$SCHEDULE"`, ran without the producer check and could end in `ACCEPT`. An
+empty `ProducerScheduleJSON` that is not nil had the same effect in the Go package.
+A pinned fingerprint already noticed both.
 `fetch-bundle --genesis-config` now refuses a header window that starts below
 the anchor height and a proof-only range that ends at or below it, because a
 state from that anchor cannot use them. On Windows, a retained-only query or
