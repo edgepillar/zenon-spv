@@ -37,6 +37,7 @@ func (s HeaderState) validateRetainedState() error {
 	if s.Genesis.ChainID == MainnetChainID {
 		checkpoints = MainnetCheckpoints()
 	}
+	var previousTime uint64
 	for i, h := range s.RetainedWindow {
 		bad := func(reason string) error {
 			return fmt.Errorf("%w: header[%d]: %s", ErrInvalidRetainedState, i, reason)
@@ -62,6 +63,10 @@ func (s HeaderState) validateRetainedState() error {
 		if len(h.PublicKey) != ed25519.PublicKeySize || !ed25519.Verify(h.PublicKey, hash[:], h.Signature) {
 			return bad("invalid signature")
 		}
+		if h.TimestampUnix <= previousTime {
+			return bad("the time does not increase")
+		}
+		previousTime = h.TimestampUnix
 		if checkpoint, ok := CheckpointAtHeight(checkpoints, h.Height); ok && checkpoint.HeaderHash != h.HeaderHash {
 			return bad("checkpoint mismatch")
 		}

@@ -32,7 +32,8 @@ The exact proof depends on the verifier path that returned `ACCEPT`.
   its claimed `PublicKey`.
 - Header verification proves the header chain links contiguously from a
   trusted anchor (the embedded mainnet genesis, an embedded checkpoint,
-  or a previously persisted `HeaderState` tip).
+  or a previously persisted `HeaderState` tip), and that every momentum is
+  later than the one before it.
 - Commitment verification proves each verified commitment's
   `MomentumContent` recomputes to the same `ContentHash` the
   verifier-bound header committed.

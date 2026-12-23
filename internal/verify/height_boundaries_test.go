@@ -13,7 +13,7 @@ import (
 func boundaryHeader(anchor GenesisTrustRoot, height uint64, content chain.Hash) chain.Header {
 	key := ed25519.NewKeyFromSeed(fixtureSeed)
 	h := chain.Header{Version: 1, ChainIdentifier: anchor.ChainID, PreviousHash: anchor.HeaderHash,
-		Height: height, TimestampUnix: 1700000000, ContentHash: content, PublicKey: key.Public().(ed25519.PublicKey)}
+		Height: height, TimestampUnix: 1700000000 + height%1000000, ContentHash: content, PublicKey: key.Public().(ed25519.PublicKey)}
 	h.HeaderHash = h.ComputeHash()
 	h.Signature = ed25519.Sign(key, h.HeaderHash[:])
 	return h

@@ -259,6 +259,8 @@ Header-chain layer:
 - [x] Tampered header hash → REJECT.
 - [x] Invalid Ed25519 signature → REJECT.
 - [x] Height non-monotonic / gap → REJECT.
+- [x] Time missing, or not later than the time of the previous momentum →
+      REJECT/`ReasonTimestampNotIncreasing`, also when a state is loaded or saved.
 - [x] Window not satisfied (k < w) → REFUSED.
 - [x] Empty input → REFUSED.
 - [x] Unsupported incoming or retained momentum version →
