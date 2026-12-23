@@ -646,9 +646,10 @@ the producer of each momentum. So none of these momentums is made up.
 - **One operator can run several producers.** In December 2026, five producers with 13
   percent of the momentums had names from one series. Therefore N is 10 and not 5.
 - **It does not say which branch survives.** After a split of the network, both branches
-  have real producers. On 15 November 2026, at momentum 14,671,390, the number of
-  producers fell from 86 to 42 at once. That momentum confirmed a transaction that older
-  versions of the node refuse. A node also replaces up to 30 of its momentums with a longer
+  can have real producers. On 15 November 2026, at momentum 14,671,390, the number of
+  producers on this chain fell from 86 to 42 at once. That momentum confirmed a
+  transaction that older versions of the node refuse. We do not know whether the others
+  went on with a branch of their own. A node also replaces up to 30 of its momentums with a longer
   branch, so a block with more than 30 momentums after it cannot be replaced this way. In a
   split, only an updated node of your own tells which branch your version follows.
 - **Old keys.** A producer that has stopped can lose or sell its key. The report shows how

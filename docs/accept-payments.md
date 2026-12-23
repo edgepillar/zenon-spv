@@ -239,9 +239,10 @@ state. Two limits belong to the lists of the nodes:
 - **Which branch survives.** A node replaces up to 30 of its momentums with a longer
   branch. For a large amount add `"--window", "medium"` to `STATE`, and require 20 known
   producers. The payment then waits for 60 momentums, about 15 minutes. This does not
-  settle a split of the network, as on 15 November 2026, when both branches had many
-  producers. Then only an updated node of your own tells which branch counts, and `shop.db`
-  can contain payments of the other one.
+  settle a split of the network. On 15 November 2026, 44 of 86 producers left at once,
+  because their node versions refused a transaction. After such an event only an updated
+  node of your own tells which branch counts, and `shop.db` can contain payments of another
+  one.
 - **The honesty of ten producers.** One operator can run several. See [known
   producers](producer-set-verification.md#11-known-producers) and the [trust
   model](trust-model.md#what-accept-does-not-prove).

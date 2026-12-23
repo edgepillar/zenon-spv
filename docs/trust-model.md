@@ -96,9 +96,10 @@ rationale.)_
 4. **Canonical chain determination (NG6).** This verifier sees one
    chain. It cannot tell whether that chain is the network's
    canonical history versus a peer-coordinated fork — multi-peer
-   agreement narrows but does not close this gap. On 15 November 2026 the
-   mainnet producers split over a transaction that older node versions
-   refuse. Both branches had many real producers, so
+   agreement narrows but does not close this gap. On 15 November 2026, 44 of
+   86 mainnet producers left this chain at one momentum. It confirmed a
+   transaction that older node versions refuse. If such producers go on with
+   a branch of their own, both branches have real producers, so
    [known producers](producer-set-verification.md#11-known-producers) do not
    decide this either.
 
