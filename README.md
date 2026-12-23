@@ -27,7 +27,7 @@ Zeno, state-root and node research is collected under
 
 The native verifier's main surfaces are:
 
-- **`verify-headers`** — header-chain integrity, signatures, linkage, height monotonicity, policy window (`Policy.W`), embedded mainnet checkpoints.
+- **`verify-headers`** — header-chain integrity, signatures, linkage, increasing heights and times, policy window (`Policy.W`), embedded mainnet checkpoints.
 - **`verify-commitment`** — account-header inclusion under `MomentumContent.Hash` via flat sorted-content evidence (O(m) bandwidth in the supported native inclusion path).
 - **`verify-segment`** — per-block hash recompute, Ed25519 signature, account-chain linkage, F1 `PubKeyToAddress` binding, commitment lookup.
 - **`verify-state-value`** — wire envelope + verifier skeleton for state-value proofs. **Refused by design** for every `StateCommitmentKind` today: supported native v1/v2 profiles have no accepted state-root path in this production command. The separate experimental [owned-v3 header path](docs/experimental-v3-owned-state.md) and [typed-query CLI](docs/experimental-batch-entry-cli.md) are implemented under explicit local profiles and context pins; selected-network qualification remains open. See the [historical native audit](docs/state-commitment-audit.md) and [typed-state plan](docs/typed-state-roadmap.md).
@@ -349,7 +349,7 @@ relevant to that command. Proof commands normally extend the header chain first;
 
 | Subcommand | Verifies | Returns ACCEPT when |
 |---|---|---|
-| `verify-headers` | Headers' linkage, hashes, signatures, checkpoint matches | The bundle's header chain is internally consistent against the genesis trust root. |
+| `verify-headers` | Headers' linkage, times, hashes, signatures, checkpoint matches | The bundle's header chain is internally consistent against the genesis trust root. |
 | `verify-commitment` | Every supplied commitment against a retained momentum's `ContentHash` and depth policy | The target account-header triple is included under the content hash of that trusted header view. |
 | `verify-segment` | Block hashes, user signatures, account linkage, and matching commitment candidates for each segment block | The implemented block and inclusion checks pass under the trusted header view; embedded blocks do not gain an account-signature guarantee. |
 | `verify-state-value` | Context and structural checks on each `StateValueProof` | **Never** today. Unsupported commitment kinds refuse; malformed or invalid input can fail earlier checks. |

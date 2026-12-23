@@ -29,6 +29,7 @@ const (
 	// Headers. Some of these also apply to account blocks.
 	ReasonBrokenLinkage            = "ReasonBrokenLinkage"
 	ReasonHeightNonMonotonic       = "ReasonHeightNonMonotonic"
+	ReasonTimestampNotIncreasing   = "ReasonTimestampNotIncreasing"
 	ReasonInvalidHash              = "ReasonInvalidHash"
 	ReasonPublicKeyMissing         = "ReasonPublicKeyMissing"
 	ReasonSignatureMissing         = "ReasonSignatureMissing"

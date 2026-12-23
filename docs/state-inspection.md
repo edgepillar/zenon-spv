@@ -14,10 +14,10 @@ authorization as verification. Supply the same trusted anchor and profile used
 to create the file. A producer schedule is required only when selected with
 `--schedule`; the file does not remember or mandate that optional policy.
 
-Inspection rechecks retained header layout, hashes, signatures, linkage, and
-applicable checkpoints before describing the effective window. It cannot
-authenticate the file's origin or reconstruct evicted ancestry. Protect the
-local state and configuration as trust inputs.
+Inspection rechecks retained header layout, hashes, signatures, linkage,
+increasing times, and applicable checkpoints before describing the effective
+window. It cannot authenticate the file's origin or reconstruct evicted
+ancestry. Protect the local state and configuration as trust inputs.
 
 ## Read-only behavior
 

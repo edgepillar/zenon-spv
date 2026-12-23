@@ -178,7 +178,7 @@ func replaceStateFile(tmpPath, path string) error {
 // use LoadOrInit). Refuses unknown wire versions per ADR 0001's
 // versioning policy. It bounds input size and decoded header count, and rechecks
 // every retained header's layout, activation profile, identity, hash, signature,
-// linkage, and applicable checkpoints before any policy-driven truncation.
+// linkage, time, and applicable checkpoints before any policy-driven truncation.
 // Only regular file targets are accepted; stream inputs have no read deadline.
 // This cannot authenticate the source of the file or re-prove evicted ancestry.
 func LoadHeaderState(path string) (HeaderState, error) {

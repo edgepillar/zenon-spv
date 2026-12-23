@@ -32,7 +32,7 @@ An integration must record these inputs alongside its verification result:
 | Network and anchor | Pin chain ID, anchor height/hash, and their provenance. A matching chain ID is not remote identity authentication. A hash fetched from the same untrusted peer is not an independent trust root. |
 | Header layout and activation | Layouts v1 and v2 are implemented. Without a profile, verification accepts only v1 and makes no activation claim. An explicit anchor-bound profile enforces the first v2 height and a coverage limit under external operator trust. Unsupported versions still refuse. |
 | Producer policy | Without an authorizer, signatures bind the claimed key only. With an operator schedule, authorization is relative to that schedule and inherits its external trust. Elected-producer derivation from authenticated chain data is not implemented. |
-| Checkpoints and retained state | Treat configured checkpoints and the persisted retained window as trusted local inputs. Save/load recheck hashes, signatures, identity, links, profiles, and applicable checkpoints within resource limits. Protect provenance: these checks do not re-prove evicted history or authenticate a substituted, internally valid file. |
+| Checkpoints and retained state | Treat configured checkpoints and the persisted retained window as trusted local inputs. Save/load recheck hashes, signatures, identity, links, increasing times, profiles, and applicable checkpoints within resource limits. Protect provenance: these checks do not re-prove evicted history or authenticate a substituted, internally valid file. |
 | Resource and depth policy | Choose explicit `Policy` limits and `W` appropriate to the experiment. `W` is a strict-past depth requirement for commitments, not a consensus finality certificate. Header-chain ACCEPT alone does not establish that depth for a selected target. |
 | Peer observations | k-of-n RPC agreement detects disagreement. It cannot establish elected-producer quorum or canonical history. Record peer assumptions separately from cryptographic evidence. |
 
@@ -70,7 +70,7 @@ receipt, or a substitute for the result's guarantees and trust assumptions.
 
 | Path | Bounded meaning of ACCEPT |
 | --- | --- |
-| Header verification | Implemented layout hashes, signatures, chain identity, links, height progression, configured checkpoint matches, and the retained-window requirement pass relative to the supplied state. |
+| Header verification | Implemented layout hashes, signatures, chain identity, links, height progression, increasing times, configured checkpoint matches, and the retained-window requirement pass relative to the supplied state. |
 | Required operator schedule | In addition, retained or newly verified headers match the configured schedule. This does not prove that the network elected that schedule. |
 | Content commitment | A target account-header triple belongs to the content bound by a retained header, with the required strict-past depth, assuming retained-state provenance. |
 | Account segment | The implemented account-block checks and commitment checks pass. This does not prove state-transition execution or a balance. |

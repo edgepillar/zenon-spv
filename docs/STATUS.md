@@ -169,6 +169,9 @@ an inclusion accepted without its evidence. On `main`:
   this evidence out, and the verifier accepted the rest.
 - A header for another chain is `REJECT / ReasonChainIDMismatch` with a
   protocol profile too. It was `REFUSED / ReasonProtocolProfileMismatch`.
+- A header without a time, or with one that is not later than the time of the header
+  before it, is `REJECT / ReasonTimestampNotIncreasing`. Every node refuses such a
+  momentum, but the verifier accepted it.
 - A mainnet anchor at an embedded checkpoint height must match that checkpoint.
 - Encoding `spv.VerifiedState` as JSON fails instead of writing `{}`.
 - On Linux and macOS a state path through `symlink/..` locks the directory that

@@ -170,6 +170,7 @@ Some of these also apply to the account blocks of a segment.
 | --- | --- | --- | --- |
 | `ReasonBrokenLinkage` | `REJECT` | `previous_hash` is not the hash of the header or block before it. | At `failed_at` 0 the bundle usually does not start right after the state's tip, for example because it was used before. Collect the next headers. |
 | `ReasonHeightNonMonotonic` | `REJECT` | The height is not one above the previous height. | As above. |
+| `ReasonTimestampNotIncreasing` | `REJECT` | The header has no time, or its time is not later than the time of the header before it. No node accepts such a momentum. | Do not trust this source. |
 | `ReasonInvalidHash` | `REJECT` | The hash calculated from the fields is not the claimed hash. | Do not trust this source. |
 | `ReasonPublicKeyMissing` | `REJECT` | There is no public key. | As above. |
 | `ReasonSignatureMissing` | `REJECT` | There is no signature. | As above. |

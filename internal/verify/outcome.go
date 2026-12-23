@@ -94,7 +94,8 @@ const (
 	ReasonRetainedHeaderMismatch // agreed RPC target conflicts with a trusted retained header
 	ReasonTargetHeaderMismatch   // fetched range conflicts with the previously selected RPC target
 	ReasonInvalidRetentionPolicy
-	ReasonTooFewKnownProducers // not enough known producers signed the momentum of a block or a later one
+	ReasonTooFewKnownProducers   // not enough known producers signed the momentum of a block or a later one
+	ReasonTimestampNotIncreasing // the time of a momentum is missing, or not later than the time of the previous one
 )
 
 // String returns a stable, snake-case-equivalent name for serialization.
@@ -196,6 +197,8 @@ func (r ReasonCode) String() string {
 		return "ReasonInvalidRetentionPolicy"
 	case ReasonTooFewKnownProducers:
 		return "ReasonTooFewKnownProducers"
+	case ReasonTimestampNotIncreasing:
+		return "ReasonTimestampNotIncreasing"
 	case ReasonUnsupportedHeaderVersion:
 		return "ReasonUnsupportedHeaderVersion"
 	default:

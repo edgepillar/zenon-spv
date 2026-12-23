@@ -59,7 +59,7 @@ func VerifyHeaders(headers []chain.Header, state HeaderState, policy Policy) (Re
 //     ReasonUnauthorizedProducer; Unknown → REFUSED /
 //     ReasonProducerSetUnknown.
 //
-// All other verification semantics (linkage, hash, signature,
+// All other verification semantics (linkage, hash, signature, time,
 // checkpoint, window) are identical to VerifyHeaders.
 func VerifyHeadersWithOptions(headers []chain.Header, state HeaderState, opts VerifyOptions) (Result, HeaderState) {
 	return verifyHeadersWithOptions(headers, state, opts, true)
@@ -115,10 +115,12 @@ func verifyHeadersWithOptions(headers []chain.Header, state HeaderState, opts Ve
 	var (
 		prevHash   chain.Hash
 		prevHeight uint64
+		prevTime   uint64 // 0 for an anchor, whose time is not known
 	)
 	if tip, ok := state.Tip(); ok {
 		prevHash = tip.HeaderHash
 		prevHeight = tip.Height
+		prevTime = tip.TimestampUnix
 	} else {
 		prevHash = working.Genesis.HeaderHash
 		prevHeight = working.Genesis.Height
@@ -180,6 +182,13 @@ func verifyHeadersWithOptions(headers []chain.Header, state HeaderState, opts Ve
 			return reject(ReasonInvalidSignature, i, "ed25519 verify failed"), state
 		}
 
+		// A node refuses such a momentum too (ErrMTimestampNotIncreasing), and one without
+		// a time.
+		if h.TimestampUnix <= prevTime {
+			return reject(ReasonTimestampNotIncreasing, i,
+				fmt.Sprintf("timestamp=%d is not later than previous=%d", h.TimestampUnix, prevTime)), state
+		}
+
 		if cp, ok := CheckpointAtHeight(checkpoints, h.Height); ok && cp.HeaderHash != h.HeaderHash {
 			return reject(ReasonCheckpointMismatch, i,
 				fmt.Sprintf("header at checkpoint h=%d: claimed=%x embedded=%x", h.Height, h.HeaderHash, cp.HeaderHash)), state
@@ -212,6 +221,7 @@ func verifyHeadersWithOptions(headers []chain.Header, state HeaderState, opts Ve
 		}
 		prevHash = h.HeaderHash
 		prevHeight = h.Height
+		prevTime = h.TimestampUnix
 	}
 
 	// VerifyHeaders ACCEPT requires the policy window to be built up
