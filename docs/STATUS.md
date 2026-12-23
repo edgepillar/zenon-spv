@@ -172,10 +172,14 @@ finding showed an inclusion accepted without its evidence. On `main`:
   closed by the peer is sent again on a new one. It was reported as a failure.
 - `fetch-bundle --timeout` also applies to a single slow request. Every request
   ended after 30 seconds before.
-- `fetch-bundle --quorum` also tolerates a peer that never answers. With the default
+- `fetch-bundle --quorum` also tolerates a silent or very slow peer. With the default
   `--timeout` such a peer used up the time of the others, and the command failed. In
-  `watch` it delays each tick by 30 seconds at most, or by 10 if its host is down, not
-  by 90.
+  `watch` all peers beyond the quorum together delay a tick by less than 30 seconds,
+  usually by about 12 for a silent peer. It was 90 for each tick.
+- `watch` ends a connection to an HTTPS peer that never completes the TLS handshake.
+  Every tick left another one open.
+- Bytes that a peer sends after a complete answer no longer appear on stderr. Go's HTTP
+  client quoted them there.
 - `derive-producer-schedule` records only the scheme and host of each peer in the
   schedule file. It recorded the full URL, as documented, with any password or
   key in it.

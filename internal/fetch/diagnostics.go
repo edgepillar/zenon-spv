@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"syscall"
@@ -28,6 +29,10 @@ type rpcCallFailure struct {
 
 func (e *rpcCallFailure) Error() string { return e.message }
 func (e *rpcCallFailure) Unwrap() error { return e.cause }
+
+// net/http writes bytes that a peer sends after a complete answer to the standard
+// logger. No program of this module uses that logger, so discard its output.
+func init() { log.SetOutput(io.Discard) }
 
 // timedOut reports whether a request ended because its peer was too slow or silent.
 func timedOut(err error) bool {

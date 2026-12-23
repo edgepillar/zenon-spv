@@ -6,11 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -255,21 +252,21 @@ func TestReconciliationComparesEveryField(t *testing.T) {
 	} {
 		other := base
 		edit(&other)
-		headers, err := reconcileByHeight([]peerResult{{headers: []chain.Header{base}}, {headers: []chain.Header{other}}}, 2)
+		headers, err := reconcileByHeight([]peerAnswer[[]chain.Header]{{value: []chain.Header{base}}, {value: []chain.Header{other}}}, 2)
 		if (err == nil) != (name == "nothing") || (err != nil && (headers != nil || !errors.Is(err, ErrPeerDisagreement))) {
 			t.Errorf("headers with another %s: %v", name, err)
 		}
-		detailed, err := reconcileDetailed([]peerDetailedResult{
-			{detailed: []DetailedHeader{{Header: base}}}, {detailed: []DetailedHeader{{Header: other}}}}, 2)
+		detailed, err := reconcileDetailed([]peerAnswer[[]DetailedHeader]{
+			{value: []DetailedHeader{{Header: base}}}, {value: []DetailedHeader{{Header: other}}}}, 2)
 		if (err == nil) != (name == "nothing") || (err != nil && (detailed != nil || !errors.Is(err, ErrPeerDisagreement))) {
 			t.Errorf("detailed headers with another %s: %v", name, err)
 		}
 	}
 	short := []chain.Header{base}
-	if _, err := reconcileByHeight([]peerResult{{headers: append(short, base)}, {headers: short}}, 2); !errors.Is(err, ErrPeerDisagreement) {
+	if _, err := reconcileByHeight([]peerAnswer[[]chain.Header]{{value: append(short, base)}, {value: short}}, 2); !errors.Is(err, ErrPeerDisagreement) {
 		t.Errorf("missing header: %v", err)
 	}
-	if _, err := reconcileDetailed([]peerDetailedResult{{detailed: make([]DetailedHeader, 2)}, {detailed: make([]DetailedHeader, 1)}}, 2); !errors.Is(err, ErrPeerDisagreement) {
+	if _, err := reconcileDetailed([]peerAnswer[[]DetailedHeader]{{value: make([]DetailedHeader, 2)}, {value: make([]DetailedHeader, 1)}}, 2); !errors.Is(err, ErrPeerDisagreement) {
 		t.Errorf("missing detailed header: %v", err)
 	}
 }
@@ -306,65 +303,29 @@ func TestAccountBlockQuorumComparesHashKeyAndSignature(t *testing.T) {
 
 // A quorum must also tolerate a peer that never answers, not only one that fails.
 func TestSilentPeerLeavesTimeForTheQuorum(t *testing.T) {
-	var asked atomic.Int64
 	done := make(chan struct{})
-	silent := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		asked.Add(1)
-		<-done
-	}))
+	silent := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-done }))
 	defer silent.Close()
 	defer close(done)
 	healthy, _ := twoServers(t, nil)
-	for quorum, requests := range map[int]int64{1: 1, 2: 3} {
-		asked.Store(0)
+	for quorum, want := range map[int]error{1: nil, 2: ErrNotEnoughPeers} {
 		mc := NewMultiClient([]string{healthy, silent.URL})
 		mc.Quorum = quorum
-		mc.LimitRequests(400 * time.Millisecond)
-		if quorum == 1 {
-			// Only the end of the patience can end this wait early.
-			mc.LimitRequests(20 * time.Second)
-			mc.patience = 100 * time.Millisecond
-		}
-		start := time.Now()
-		for range 3 {
-			headers, err := mc.FetchByHeight(context.Background(), 99, 1)
-			if quorum == 1 && (err != nil || len(headers) != 1) || quorum == 2 && !errors.Is(err, ErrNotEnoughPeers) {
-				t.Errorf("quorum %d: %d headers, %v", quorum, len(headers), err)
+		mc.LimitRequests(time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		for n := range 3 {
+			headers, err := mc.FetchByHeight(ctx, 99, 1)
+			if !errors.Is(err, want) || want == nil && len(headers) != 1 {
+				t.Errorf("quorum %d, request %d: %d headers, %v", quorum, n+1, len(headers), err)
 			}
 		}
-		if got := asked.Load(); got != requests || time.Since(start) > 15*time.Second {
-			t.Errorf("quorum %d: silent peer got %d requests in %s, want %d", quorum, got, time.Since(start), requests)
-		}
-		if mc.AskAllPeers(); mc.Peers[1].silent.Load() {
-			t.Errorf("quorum %d: a new run still leaves the silent peer out", quorum)
-		}
+		cancel()
 	}
 }
 
-// The limits for a connection and its TLS handshake end before those of a request.
-// Such a peer must not cost its time again in the same run.
-func TestPeerWithoutConnectionIsAskedOnce(t *testing.T) {
-	healthy, _ := twoServers(t, nil)
-	_, down := (&net.Dialer{Timeout: time.Nanosecond}).Dial("tcp", "127.0.0.1:1")
-	for name, failure := range map[string]error{"connection": down, "handshake": os.ErrDeadlineExceeded} {
-		var asked atomic.Int64
-		mc := NewMultiClient([]string{healthy, "http://down.invalid"})
-		mc.Quorum = 1
-		mc.LimitRequests(time.Minute)
-		mc.Peers[1].HTTP.Transport = diagnosticTransport(func(*http.Request) (*http.Response, error) {
-			asked.Add(1)
-			return nil, failure
-		})
-		for range 3 {
-			if headers, err := mc.FetchByHeight(context.Background(), 99, 1); err != nil || len(headers) != 1 {
-				t.Errorf("%s: %d headers, %v", name, len(headers), err)
-			}
-		}
-		if got := asked.Load(); got != 1 {
-			t.Errorf("%s: asked %d times", name, got)
-		}
-	}
-	transport := NewClient(healthy).HTTP.Transport.(*http.Transport)
+// A host that is down must not use up the time of a request.
+func TestConnectionHasItsOwnLimit(t *testing.T) {
+	transport := NewClient("https://a.invalid").HTTP.Transport.(*http.Transport)
 	if transport.DialContext == nil || transport.TLSHandshakeTimeout != connectLimit {
 		t.Error("a connection has no limit of its own")
 	}
@@ -387,36 +348,22 @@ func delayed(t *testing.T, target string, delay time.Duration) string {
 	return server.URL
 }
 
-// While the quorum is not reached, a slow peer must keep all of its time.
-func TestSlowPeersAreNotGivenUpBeforeTheQuorum(t *testing.T) {
-	healthy, _ := twoServers(t, nil)
-	mc := NewMultiClient([]string{delayed(t, healthy, 200*time.Millisecond), delayed(t, healthy, 200*time.Millisecond)})
-	mc.Quorum = 1
-	mc.LimitRequests(time.Minute)
-	mc.patience = 10 * time.Millisecond
-	if headers, err := mc.FetchByHeight(context.Background(), 99, 1); err != nil || len(headers) != 1 {
-		t.Fatalf("%d headers, %v", len(headers), err)
-	}
-}
-
-// Reaching the quorum must not end the wait at once. A later peer can disagree.
+// Reaching the quorum must not end the wait at once, however long that took. A later
+// peer can disagree.
 func TestLateAnswerCanStillDisagree(t *testing.T) {
 	healthy, other := twoServers(t, func(m map[string]any) { m["timestamp"] = uint64(1700001234) })
-	mc := NewMultiClient([]string{healthy, delayed(t, other, 200*time.Millisecond)})
+	mc := NewMultiClient([]string{delayed(t, healthy, 600*time.Millisecond), delayed(t, other, 700*time.Millisecond)})
 	mc.Quorum = 1
-	mc.LimitRequests(time.Minute)
+	mc.LimitRequests(3 * time.Second)
 	if headers, err := mc.FetchByHeight(context.Background(), 99, 1); headers != nil || !errors.Is(err, ErrPeerDisagreement) {
 		t.Fatalf("%d headers, %v", len(headers), err)
 	}
 }
 
 func TestLimitRequestsDividesTheTime(t *testing.T) {
-	for total, patience := range map[time.Duration]time.Duration{
-		30 * time.Second: 15 * time.Second, 5 * time.Minute: 30 * time.Second, 10 * time.Second: 5 * time.Second,
-	} {
-		mc := NewMultiClient([]string{"http://a.invalid", "http://b.invalid"})
-		if mc.LimitRequests(total); mc.patience != patience || mc.Peers[0].HTTP.Timeout != total || mc.Peers[1].HTTP.Timeout != total {
-			t.Errorf("total %s: patience %s, request %s", total, mc.patience, mc.Peers[0].HTTP.Timeout)
-		}
+	mc := NewMultiClient([]string{"http://a.invalid", "http://b.invalid"})
+	mc.LimitRequests(5 * time.Minute)
+	if mc.waits.left != 150*time.Second || mc.Peers[0].HTTP.Timeout != 5*time.Minute || mc.Peers[1].HTTP.Timeout != 5*time.Minute {
+		t.Errorf("%s for waits, %s for a request", mc.waits.left, mc.Peers[0].HTTP.Timeout)
 	}
 }

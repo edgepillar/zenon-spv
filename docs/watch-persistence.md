@@ -28,9 +28,12 @@ all four fetch methods, including frontier selection. If too few frontiers
 are usable, the request returns `ErrNotEnoughPeers` before selecting a target;
 an outage does not produce a frontier or advance retained state. Any
 disagreement among usable target responses still fails, even when the
-configured quorum is smaller than the peer count. In that case a peer that gives no
-answer within 30 seconds, or no connection within 10, is not asked again in the same
-tick. The next tick asks it again.
+configured quorum is smaller than the peer count. Every request goes to all peers.
+When it is clear whether there is a quorum, the tick still waits up to 10 seconds for
+the others, because a late answer can disagree. After a wait in vain, the next one for
+the same peer is shorter, and all waits of a tick together stay below 30 seconds. The
+[bundle page](fetch-bundle.md#input-bounds) describes the rule in full. A single
+request ends after 30 seconds in any case, and after 10 if the host does not answer.
 
 `MultiClient.Validate` and every fetch method reject an empty peer set,
 negative or excessive quorum, nil peer, missing HTTP client, empty URL, or

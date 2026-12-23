@@ -372,6 +372,7 @@ func TestExpiredTimeoutIsNamed(t *testing.T) {
 		"two silent peers": {[]string{"--peers", silent.URL + "/a," + silent.URL + "/b"}, true},
 		"broken peer":      {[]string{"--rpc", broken.URL}, false},
 		"broken peers":     {[]string{"--peers", broken.URL + "/a," + broken.URL + "/b"}, false},
+		"one of each":      {[]string{"--peers", broken.URL + "," + silent.URL}, false}, // More time cannot help.
 	} {
 		err := run(append(tc.peers, "--height", "100", "--count", "5", "--timeout", "150ms", "--out", filepath.Join(t.TempDir(), "bundle.json")))
 		if err == nil || strings.Contains(err.Error(), "--timeout 150ms ended this fetch") != tc.named {

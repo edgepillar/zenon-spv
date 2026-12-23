@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -86,6 +87,12 @@ func TestUnreachablePeerIsExplainedWithoutItsAddress(t *testing.T) {
 		if want := "rpc " + test.stage + " failed" + test.want; err.Error() != want || !errors.Is(err, test.cause) {
 			t.Errorf("got %q, want %q", err, want)
 		}
+	}
+}
+
+func TestStandardLoggerDiscardsWhatNetHTTPQuotesFromPeers(t *testing.T) {
+	if log.Writer() != io.Discard {
+		t.Fatal("net/http can write bytes that a peer chose to stderr")
 	}
 }
 
@@ -249,7 +256,7 @@ func TestFrontierQuorumFailureSummarizesOnlyFailedPositions(t *testing.T) {
 		t.Fatalf("failed frontier quorum continued with evidence: %v", err)
 	}
 	message := err.Error()
-	for _, want := range []string{"1/4 peers reached on frontier", "quorum=2", "503", "-32000", "invalid JSON-RPC response"} {
+	for _, want := range []string{"1 of 4 peers usable", "quorum 2", "503", "-32000", "invalid JSON-RPC response"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("frontier failure omitted %q: %s", want, message)
 		}

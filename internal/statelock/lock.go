@@ -92,6 +92,9 @@ func Acquire(path string) (*Lock, error) {
 	}
 	lockPath := canonical + ".lock"
 	f, err := openLockFile(lockPath)
+	if errors.Is(err, ErrInvalidPath) {
+		return nil, ErrInvalidPath
+	}
 	if err != nil {
 		return nil, &operationError{err}
 	}
