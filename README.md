@@ -263,7 +263,7 @@ python3 -c "import json,sys; print(json.load(sys.stdin)['segments'][0]['blocks']
 ```
 
 A build of `main` shows it itself, with the recipient, the token and the time of the
-payment, if you add `--show-blocks` to Step 4.
+momentum, if Step 4 begins with `./zenon-spv verify-segment --show-blocks`.
 
 [Accept payments](docs/accept-payments.md) shows a complete program for a shop.
 

@@ -126,7 +126,7 @@ def checkable():
     state = json.loads(run("zenon-spv", "inspect-state", *STATE, *PRODUCERS, "--json"))
     age = time.time() - state["retained_window"]["tip_timestamp_unix"]
     if not 0 < age < 600:
-        print(f"the newest momentum is {age / 60:.0f} minutes old: the nodes stand still, or this clock is wrong")
+        print(f"the newest momentum is {age / 60:.0f} minutes old: still catching up, nodes that stand still, or a wrong clock")
     span = state["retained_window"]["depth_eligible"]
     last = span["through_height"]
     if PRODUCERS:
@@ -163,22 +163,22 @@ def check_payments(db):
             continue
         try:
             block, momentum = verified(payer, height, confirmed)
+            ours = block["to_address"] == SHOP and block["token_standard"] == TOKEN and block["block_type"] in (2, 4)
+            amount = int(block["amount"]) if ours else 0
+            with db:  # one transaction, so settle the order here as well
+                new = db.execute("INSERT OR IGNORE INTO payments (hash, amount, momentum, time, data_hash) VALUES (?, ?, ?, ?, ?)",
+                                 (block["hash"], amount, momentum["height"], momentum["timestamp_unix"], block["data_hash"])).rowcount
         except Exception as error:
             print(f"block {height} of {payer}:", error)
             continue
-        ours = block["to_address"] == SHOP and block["token_standard"] == TOKEN and block["block_type"] in (2, 4)
-        amount = block["amount"] if ours else "0"
-        with db:  # one transaction, so settle the order here as well
-            new = db.execute("INSERT OR IGNORE INTO payments (hash, amount, momentum, time, data_hash) VALUES (?, ?, ?, ?, ?)",
-                             (block["hash"], amount, momentum["height"], momentum["timestamp_unix"], block["data_hash"])).rowcount
-        if new and amount != "0":
+        if new and amount:
             print("paid:", amount, "by", payer, "in block", block["hash"])
 
 
 if __name__ == "__main__":
     check(SHOP), check(TOKEN)
     db = sqlite3.connect("shop.db")
-    db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount TEXT, momentum INTEGER, time INTEGER, data_hash TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, time INTEGER, data_hash TEXT)")
     while True:
         try:
             check_payments(db)
@@ -204,8 +204,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   cannot separate the two.
 - Calculate prices with integers or `Decimal`. `1.1 * 10**8` is 110000000.00000001, and an
   exact payment would be too small. ZNN and QSR have 8 decimals, and another token can
-  have another number. `amount` is stored as text, because an amount with 18 decimals can
-  be too large for an integer of SQLite.
+  have another number.
 
 ## When a payment does not arrive
 
@@ -216,7 +215,8 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
 | `later: 'tip_timestamp_unix'` | The programs are older than this page. Build them again from `main`. |
-| `later:` with `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
+| `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
+| `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Store `block["amount"]` in a text column instead, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. |
 | `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state. Stop the program, and find out who is right. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. |

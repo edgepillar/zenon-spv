@@ -135,8 +135,12 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	if rows := database("SELECT momentum, time, amount FROM payments ORDER BY momentum"); rows != "(5003, 1700000020, '1000') (5007, 1700000060, '2000')" {
+	if rows := database("SELECT momentum, time, amount FROM payments ORDER BY momentum"); rows != "(5003, 1700000020, 1000) (5007, 1700000060, 2000)" {
 		t.Errorf("recorded payments: %s", rows)
+	}
+	// Amounts compare as numbers. As texts, 1000 would be less than 999.
+	if rows := database("SELECT momentum FROM payments WHERE amount > 999 ORDER BY momentum"); rows != "(5003,) (5007,)" {
+		t.Errorf("payments of more than 999: %s", rows)
 	}
 	// A new process does not count them again.
 	if out := pass(); out != "" {
@@ -149,7 +153,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 		clock = now
 		want := ""
 		if minutes != "" {
-			want = "the newest momentum is " + minutes + " minutes old: the nodes stand still, or this clock is wrong"
+			want = "the newest momentum is " + minutes + " minutes old: still catching up, nodes that stand still, or a wrong clock"
 		}
 		if out := pass(); strings.TrimSpace(out) != want {
 			t.Errorf("at %s: %s", now, out)
@@ -160,7 +164,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	database("ALTER TABLE payments RENAME TO newer")
 	database("CREATE TABLE payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, data_hash TEXT)")
 	database("INSERT INTO payments SELECT hash, amount, momentum, data_hash FROM newer WHERE momentum = 5003")
-	if out := pass(); strings.TrimSpace(out) != "later: table payments has no column named time" {
+	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "block 2 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: table payments has no column named time") {
 		t.Errorf("older database: %s", out)
 	}
 	repair := regexp.MustCompile("`python3 -c \"([^\"]+)\"`").FindStringSubmatch(page)
@@ -178,6 +182,16 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if rows := database("SELECT momentum, time, amount FROM payments ORDER BY momentum"); rows != "(5003, None, 1000) (5007, 1700000060, 2000)" {
 		t.Errorf("repaired database: %s", rows)
 	}
+	// An amount that does not fit into the table must not keep the other payments from counting.
+	database("DELETE FROM payments")
+	replace(`int(block["amount"])`, `int(block["amount"]) * (2**63 if block["height"] == 1 else 1)`)
+	if out := strings.ReplaceAll(pass(), "\r\n", "\n"); !strings.Contains(out, "block 1 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: Python int too large to convert to SQLite INTEGER\n") || !strings.Contains(out, "paid: 2000 ") {
+		t.Errorf("too large amount: %s", out)
+	}
+	if !strings.Contains(page, "| `too large to convert to SQLite INTEGER` |") {
+		t.Error("the page does not explain a too large amount")
+	}
+	replace(`int(block["amount"]) * (2**63 if block["height"] == 1 else 1)`, `int(block["amount"])`)
 	// The same payments are not for this shop if it has another address or token.
 	const token, otherToken = "zts1znnxxxxxxxxxxxxx9z4ulx", "zts1qsrxxxxxxxxxxxxxmrhjll"
 	for _, change := range [][2]string{{shop, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}} {
