@@ -635,11 +635,16 @@ Headers are accepted as before, because the support comes from later headers.
 | `verify-segment`, `verify-commitment` | `--known-producers <schedule>`, and `--min-known-producers <N>` for another number |
 | `inspect-state` | The same options. The report names the last momentum with this support. |
 | `inspect-config` | The same options, for the fingerprint of the settings. |
-| [Go package](public-go-api.md#check-a-payment) | `KnownProducersJSON` and `MinKnownProducers` in `VerifyOptions` |
+| [Go package](public-go-api.md#check-a-payment) | `KnownProducersJSON` and `MinKnownProducers` in `VerifyOptions`. Set both. |
 
-The state must keep at least N headers, so select `--retain-headers` or `RetainHeaders`.
+A block also needs W later momentums, as without known producers. One producer often signs
+several momentums, so the state must keep many more headers than N. Select 4096 with
+`--retain-headers` or `RetainHeaders`.
+
 The [fingerprint](verification-context.md) contains the list and N. A pin with
-`--expect-context` or `ExpectedContext` therefore notices when they are missing.
+`--expect-context` or `ExpectedContext` therefore notices when they are missing. `watch`
+and `verify-headers` do not take the options, so they need the pin of the settings without
+them.
 
 **What it achieves.** Without a schedule, the verifier accepts momentums with any key, so
 the nodes that supply the headers can make them up. Assume that the list is right, and
@@ -672,7 +677,7 @@ producers before the built-in checkpoint 13,000,000:
 
 ```sh
 derive-producer-schedule --peers "$PEERS" --from 12995905 --through 13000000 \
-  --out producers.json
+  --out known-producers.json
 ```
 
 On 23 December 2026, two public nodes gave the `schedule_hash`

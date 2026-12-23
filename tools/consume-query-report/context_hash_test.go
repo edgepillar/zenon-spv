@@ -86,12 +86,25 @@ func TestConsumerAcceptsKnownProducerContexts(t *testing.T) {
 	if !validContext(legacy) {
 		t.Error("the legacy capacity is refused")
 	}
+	most := func(c settings, minimum int64) settings {
+		known := *c.KnownProducers
+		known.Minimum, c.KnownProducers = minimum, &known
+		c.Fingerprint = settingsFingerprint(c)
+		return c
+	}
+	if !validContext(most(valid, 16)) || !validContext(most(legacy, 3)) {
+		t.Error("as many producers as retained headers are refused")
+	}
 	for name, change := range map[string]func(*settings){
 		"schema 2 with them":    func(c *settings) { c.Version = 2 },
 		"schema 1 with them":    func(c *settings) { c.Version, c.Policy.RetainHeaders = 1, nil },
 		"schema 3 without them": func(c *settings) { c.KnownProducers = nil },
-		"schema 4":              func(c *settings) { c.Version = 4 },
+		"schema 4":              func(c *settings) { c.Version, c.KnownProducers = 4, nil },
+		"schema 4 with them":    func(c *settings) { c.Version = 4 },
+		"schema 0":              func(c *settings) { c.Version, c.KnownProducers = 0, nil },
 		"no minimum":            func(c *settings) { c.KnownProducers.Minimum = 0 },
+		"above the capacity":    func(c *settings) { c.KnownProducers.Minimum = 17 },
+		"above the default":     func(c *settings) { c.Policy.RetainHeaders, c.KnownProducers.Minimum = nil, 4 },
 		"another minimum":       func(c *settings) { c.KnownProducers.Minimum++ },
 		"no list":               func(c *settings) { c.KnownProducers.ScheduleHash = strings.Repeat("0", 64) },
 		"another list":          func(c *settings) { c.KnownProducers.ScheduleHash = strings.Repeat("d", 64) },

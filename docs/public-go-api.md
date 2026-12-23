@@ -33,9 +33,12 @@ default only one momentum can be checked.
 
 Without more, whoever supplies the headers can make up momentums, with payments in them.
 With [known producers](producer-set-verification.md#11-known-producers) this takes the keys
-of at least ten real producers. Make their list `producers.json` [once](accept-payments.md#prepare),
-and pass its bytes as `KnownProducersJSON` when you create or open the state. A payment is
-then refused until ten producers of the list have signed its momentum or a later one.
+of at least ten real producers. Make their list `known-producers.json`
+[once](accept-payments.md#prepare). Pass its bytes as `KnownProducersJSON`, together with
+`MinKnownProducers: 10`, when you create or open the state. A payment is then refused until
+ten producers of the list have signed its momentum or a later one. Always set both fields.
+If the list is missing, for example because the program ignored an error of `os.ReadFile`,
+the number alone gives an error. Without both, nothing is checked.
 
 **2. Find the payment.** [A node lists](accept-payments.md#how-it-works) the payments to
 an address. Each entry has the payer's `address`, the `height` and the `hash` of the
@@ -86,7 +89,7 @@ constant for each name, for example `spv.ReasonInsufficientFinality`:
 | `Reason` | What to do |
 | --- | --- |
 | `ReasonInsufficientFinality` | Fewer than `W` momentums follow the payment. Wait, extend the state and check the same evidence again. |
-| `ReasonTooFewKnownProducers` | Fewer than ten known producers support the momentum. Wait as above, usually for about eleven momentums. If `ThroughHeight` of `state.ProducerSupport()` stays behind while the state grows, the headers may be made up. |
+| `ReasonTooFewKnownProducers` | Fewer than ten known producers support the momentum. Wait as above, usually for about eleven momentums after the payment. If `ThroughHeight` of `state.ProducerSupport()` stays behind while the state grows, the headers may be made up. |
 | `ReasonHeightOutOfWindow` | Compare the momentum with `Tip()`. If it is newer, extend the state. If it is older, this state no longer has it. A larger `RetainHeaders`, up to 4096, prevents that from now on. To check it anyway, use a second state: start from an anchor before the payment, stop fewer than `RetainHeaders` momentums after it, and collect the evidence with that anchor. |
 | `ReasonMissingEvidence` | The bundle does not contain this block. Check the address and height, and collect again. |
 | `ReasonMissingProof` | The bundle contains the block, but not the momentum that confirmed it. `fetch-bundle` already says so in a `NOTE`. Ask another node for the momentum. |
@@ -103,7 +106,8 @@ and leave `watch` running. A Go program opens the state file with the same setti
 ```go
 state, err := spv.LoadTrustedState("state.json", anchor, spv.VerifyOptions{
 	Policy:             spv.Policy{RetainHeaders: 4096},
-	KnownProducersJSON: knownProducers, // the bytes of producers.json
+	KnownProducersJSON: knownProducers, // the bytes of known-producers.json
+	MinKnownProducers:  10,
 	ExpectedContext:    &pin,
 })
 ```
@@ -113,7 +117,7 @@ and [store the pin](#persist-and-resume):
 
 ```sh
 zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 \
-  --known-producers producers.json --json
+  --known-producers known-producers.json --json
 ```
 
 `watch` itself does not take the list. It only follows the headers, and the state file does
@@ -140,6 +144,11 @@ headers can then make up momentums after your anchor, with payments in them. A s
 cannot cover momentums that do not exist yet. For new momentums pass
 [known producers](producer-set-verification.md#11-known-producers) in
 `KnownProducersJSON`, or take headers only from nodes that you trust.
+
+`ProducerScheduleJSON` and `KnownProducersJSON` take files of the same format, which
+`derive-producer-schedule` writes. The package checks the `schedule_hash` in them. Do not
+use a schedule of recent momentums from your nodes as the list of known producers. If the
+nodes make up momentums, their own keys are in it.
 
 To try the API on live data first, make the three files with the operator
 guide's [trial inputs](operator-pilot.md#trial-inputs-from-public-nodes). Pass

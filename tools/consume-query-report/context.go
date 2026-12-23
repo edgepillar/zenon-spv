@@ -69,8 +69,12 @@ func validContext(c settings) bool {
 		return false
 	}
 	if known := c.KnownProducers; c.Version == 3 {
-		if known == nil || known.Minimum <= 0 || !hexString(known.ScheduleHash, 64) || !nonzeroHex(known.ScheduleHash) ||
-			c.Policy.RetainHeaders != nil && *c.Policy.RetainHeaders <= 0 {
+		capacity := c.Policy.W + 1
+		if k := c.Policy.RetainHeaders; k != nil {
+			capacity = uint64(max(*k, 0))
+		}
+		if known == nil || known.Minimum <= 0 || uint64(known.Minimum) > capacity ||
+			!hexString(known.ScheduleHash, 64) || !nonzeroHex(known.ScheduleHash) {
 			return false
 		}
 	} else if known != nil {

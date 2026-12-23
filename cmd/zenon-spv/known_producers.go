@@ -4,6 +4,7 @@ package main
 
 import (
 	"flag"
+	"strconv"
 
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
@@ -13,14 +14,29 @@ import (
 type knownProducerFlags struct {
 	flags   *flag.FlagSet
 	path    *string
-	minimum *int
+	minimum *decimal
+}
+
+// decimal is a flag value. flag.Int would read 010 as 8.
+type decimal int
+
+func (d *decimal) String() string { return strconv.Itoa(int(*d)) }
+
+func (d *decimal) Set(raw string) error {
+	n, err := strconv.Atoi(raw)
+	if err == nil {
+		*d = decimal(n)
+	}
+	return err
 }
 
 func registerKnownProducers(fs *flag.FlagSet) knownProducerFlags {
+	minimum := decimal(verify.DefaultMinKnownProducers)
+	fs.Var(&minimum, "min-known-producers", "different known producers that must support the momentum of a block (with --known-producers only)")
 	return knownProducerFlags{
 		flags:   fs,
-		path:    fs.String("known-producers", "", "producer schedule file with producers that are known to be real; a block is then accepted only in a momentum that enough of them support"),
-		minimum: fs.Int("min-known-producers", verify.DefaultMinKnownProducers, "different known producers that must support the momentum of a block"),
+		path:    fs.String("known-producers", "", "producer schedule file with producers that are known to be real; a block is then accepted only in a momentum that enough of them support (proof and inspection commands only)"),
+		minimum: &minimum,
 	}
 }
 
@@ -47,6 +63,6 @@ func (k knownProducerFlags) load(anchor verify.GenesisTrustRoot, policy verify.P
 	if err != nil {
 		return verify.KnownProducerOptions{}, err
 	}
-	options := verify.KnownProducerOptions{Known: verify.KnownProducersIn(schedule), Minimum: *k.minimum}
+	options := verify.KnownProducerOptions{Known: verify.KnownProducersIn(schedule), Minimum: int(*k.minimum)}
 	return options, options.ValidateFor(anchor, policy)
 }

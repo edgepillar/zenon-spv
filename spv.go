@@ -80,8 +80,10 @@ type VerifyOptions struct {
 	// Support is not finality.
 	KnownProducersJSON []byte
 
-	// MinKnownProducers is 10 if it is zero. One operator can run several producers, so
-	// do not use a small number. Policy.RetainHeaders must not be smaller.
+	// MinKnownProducers goes with KnownProducersJSON. Either one without the other is an
+	// error, so a file that could not be read does not turn the check off. Use 10 or more
+	// on mainnet, because one operator can run several producers. One producer often
+	// signs several momentums, so set Policy.RetainHeaders to a much larger number.
 	MinKnownProducers int
 
 	ExpectedContext *[32]byte
@@ -358,12 +360,13 @@ type ProducerSupport struct {
 	Listed        int    // different producers in KnownProducersJSON
 	Active        int    // how many of them signed a retained momentum
 	Required      int    // MinKnownProducers
-	ThroughHeight uint64 // last momentum in which a block can be accepted, or 0 for none
+	ThroughHeight uint64 // last momentum with the required support, or 0 for none
 }
 
 // ProducerSupport tells how far the known producers of VerifyOptions support the retained
 // momentums. If ThroughHeight stays behind the tip while the state grows, the headers may
-// be made up. Without known producers, ok is false.
+// be made up. It does not replace the check of a block, which also needs Policy.W later
+// momentums. Without known producers, ok is false.
 func (s VerifiedState) ProducerSupport() (support ProducerSupport, ok bool) {
 	native, ok := s.state.ProducerSupport()
 	return ProducerSupport(native), ok
@@ -420,6 +423,9 @@ func nativeOptions(opts VerifyOptions) (verify.VerifyOptions, error) {
 	}
 	native := verify.VerifyOptions{Policy: policy}
 	if opts.ProducerScheduleJSON != nil { // an empty file must not turn this check off
+		if len(opts.ProducerScheduleJSON) == 0 {
+			return verify.VerifyOptions{}, errors.New("ProducerScheduleJSON is empty; without a schedule it must be nil")
+		}
 		schedule, err := verify.DecodeProducerScheduleJSON(opts.ProducerScheduleJSON)
 		if err != nil {
 			return verify.VerifyOptions{}, err
@@ -428,16 +434,18 @@ func nativeOptions(opts VerifyOptions) (verify.VerifyOptions, error) {
 			Mode: verify.ProducerAuthRequired, Authorizer: verify.NewScheduleAuthorizer(schedule),
 		}
 	}
-	// An empty file or a number without a list must not turn this check off.
 	if opts.KnownProducersJSON != nil || opts.MinKnownProducers != 0 {
+		switch {
+		case len(opts.KnownProducersJSON) == 0:
+			return verify.VerifyOptions{}, errors.New("KnownProducersJSON is empty; without known producers it must be nil, and MinKnownProducers must be 0")
+		case opts.MinKnownProducers == 0:
+			return verify.VerifyOptions{}, errors.New("KnownProducersJSON needs MinKnownProducers; use 10 or more on mainnet")
+		}
 		schedule, err := verify.DecodeProducerScheduleJSON(opts.KnownProducersJSON)
 		if err != nil {
 			return verify.VerifyOptions{}, fmt.Errorf("known producers: %w", err)
 		}
 		native.KnownProducers = verify.KnownProducerOptions{Known: verify.KnownProducersIn(schedule), Minimum: opts.MinKnownProducers}
-		if opts.MinKnownProducers == 0 {
-			native.KnownProducers.Minimum = verify.DefaultMinKnownProducers
-		}
 	}
 	return native, nil
 }

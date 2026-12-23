@@ -298,6 +298,35 @@ func TestPublicKnownProducers(t *testing.T) {
 		t.Errorf("no known producers: %+v %v", got, ok)
 	}
 
+	// Another depth or a producer schedule does not switch the check off.
+	var entries []verify.ProducerEntry
+	for _, h := range headers.Headers {
+		entries = append(entries, verify.ProducerEntry{Height: h.Height, TimestampUnix: h.TimestampUnix, ProducingAddr: producer})
+	}
+	schedule, err := verify.NewProducerSchedule(anchor.ChainID, []verify.ProducerCoverage{{FromHeight: 5001, ThroughHeight: 5017}}, entries, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheduled, err := json.Marshal(schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*spv.VerifyOptions){
+		"schedule": func(o *spv.VerifyOptions) { o.ProducerScheduleJSON = scheduled },
+		"depth":    func(o *spv.VerifyOptions) { o.Policy.W = 5 },
+		"both":     func(o *spv.VerifyOptions) { o.ProducerScheduleJSON, o.Policy.W = scheduled, 5 },
+	} {
+		accepting, refusing := known, with(producerList(t, anchor.ChainID, stranger), 1)
+		change(&accepting)
+		change(&refusing)
+		if result := inclusion(extendFixture(t, anchor, accepting, headerWire))["block"]; result.Outcome != spv.OutcomeAccept {
+			t.Errorf("%s with the known producer: %+v", name, result)
+		}
+		if result := inclusion(extendFixture(t, anchor, refusing, headerWire))["block"]; result.Reason != spv.ReasonTooFewKnownProducers {
+			t.Errorf("%s with an unknown producer: %+v", name, result)
+		}
+	}
+
 	// The pin of a state with the check does not fit options without it.
 	pin, ok := state.ContextFingerprint()
 	if expected, err := spv.ContextFingerprint(anchor, known); !ok || err != nil || expected != pin {
@@ -321,14 +350,15 @@ func TestPublicKnownProducers(t *testing.T) {
 		opts spv.VerifyOptions
 		want string
 	}{
-		"more than are listed":  {with(known.KnownProducersJSON, 2), "between 1 and the 1 that are listed"},
-		"the default of ten":    {with(known.KnownProducersJSON, 0), "is 10, but"},
-		"a negative number":     {with(known.KnownProducersJSON, -1), "is -1, but"},
-		"a number without list": {with(nil, 1), "known producers"},
-		"an empty file":         {with([]byte{}, 0), "known producers"},
-		"an empty file and ten": {with([]byte{}, 10), "known producers"},
-		"a changed list":        {with(bytes.Replace(known.KnownProducersJSON, []byte("70"), []byte("71"), 1), 1), "known producers"},
-		"another chain":         {with(producerList(t, 1, producer), 1), "for chain 1, and this state for chain 99"},
+		"more than are listed": {with(known.KnownProducersJSON, 2), "is 2, but it must be between 1 and the 1 that are listed"},
+		"a negative number":    {with(known.KnownProducersJSON, -1), "is -1, but"},
+		"no number":            {with(known.KnownProducersJSON, 0), "needs MinKnownProducers"},
+		// A program that drops the error of os.ReadFile passes nil.
+		"no list":            {with(nil, 1), "KnownProducersJSON is empty"},
+		"an empty file":      {with([]byte{}, 1), "KnownProducersJSON is empty"},
+		"only an empty file": {with([]byte{}, 0), "KnownProducersJSON is empty"},
+		"a changed list":     {with(bytes.Replace(known.KnownProducersJSON, []byte("70"), []byte("71"), 1), 1), "known producers"},
+		"another chain":      {with(producerList(t, 1, producer), 1), "for chain 1, and this state for chain 99"},
 	} {
 		_, err := spv.NewVerifiedState(anchor, tc.opts)
 		_, fingerprint := spv.ContextFingerprint(anchor, tc.opts)

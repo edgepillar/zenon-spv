@@ -166,7 +166,7 @@ explicit mode have different fingerprints because their resume requirements
 differ. Existing default pins remain valid; opt-in requires a reviewed new pin.
 Outer command/event report schemas remain at version 1; consumers must check
 the nested context version separately. The independent Python checker covers
-both encodings, including the new `v2-retention.json` vector.
+all encodings, also with the `v2-retention.json` and `v3-known-producers.json` vectors.
 
 [Known producers](producer-set-verification.md#11-known-producers) use context **schema 3**,
 also with an explicit K. It starts with `zenon-spv/verification-context/v3` followed by zero.

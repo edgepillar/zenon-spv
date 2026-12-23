@@ -326,7 +326,8 @@ It links the existing resource reports and keeps fixed replay observations
 separate from consumer budgets and network qualification.
 Use `inspect-config --json` to review settings and `--expect-context <64-hex>`
 to require the same configuration on later verification, inspection, and watch
-commands. A matching fingerprint is configuration consistency, not independent
+commands. With known producers, `watch` and `verify-headers` need a pin of their own,
+because they do not take that option. A matching fingerprint is configuration consistency, not independent
 authentication of the anchor, profile, schedule, peers, or binary.
 
 After a run with `--state state.json`, inspect this trusted local state without a
@@ -375,6 +376,10 @@ Optional flags shared across all verify-* subcommands:
   `--retained-only` query inherits it unless it passes `--schedule`, which
   reauthorizes the retained window.
 - `--schedule <path>` — load an operator-attested per-momentum producer schedule (tier-2 caveat).
+- `--known-producers <path>` and `--min-known-producers <N>` — for the proof commands only:
+  accept a block only in a momentum that N producers of this list support (default 10), so
+  that nodes cannot make it up. See
+  [known producers](docs/producer-set-verification.md#11-known-producers).
 - `--show-context` — print captured verification settings with a reproducible
   fingerprint, excluding private audit metadata. Also available on `watch`;
   see [`verification context`](docs/verification-context.md).

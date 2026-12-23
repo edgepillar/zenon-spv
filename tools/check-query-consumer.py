@@ -28,11 +28,14 @@ GUARANTEES = {
     "PRODUCER_AUTHORIZATION",
 }
 ALL_GUARANTEES = GUARANTEES | {"CANONICALITY", "STATE_TRANSITION", "STATE_VALUE_INCLUSION"}
+KNOWN_PRODUCERS = "TRUST_KNOWN_PRODUCERS"
 TRUST = {
     "TRUST_CONFIGURED_ANCHOR", "TRUST_PERSISTED_STATE", "TRUST_EXTERNAL_PROTOCOL_PROFILE",
     "TRUST_CHECKPOINT_ANCHOR", "TRUST_RPC_QUORUM", "TRUST_EXTERNAL_PRODUCER_SCHEDULE",
-    "TRUST_RETAINED_WINDOW_DEPTH",
+    "TRUST_RETAINED_WINDOW_DEPTH", KNOWN_PRODUCERS,
 }
+# The generated programs have contexts of schema 1 and 2, so nothing in them names known producers.
+CORPUS_TRUST = TRUST - {KNOWN_PRODUCERS}
 REQUIRED_TRUST = {"TRUST_CONFIGURED_ANCHOR", "TRUST_PERSISTED_STATE"}
 LIMITS = (
     "max_bundle_bytes", "max_headers", "max_commitments", "max_flat_evidence_members",
@@ -114,6 +117,7 @@ CONTEXT = {
     "policy": POLICY,
     "protocol_profile": ("nullable", {"version": "u32", "valid_through": "u64", "v2_from_height": "u64"}),
     "producer": {"mode": "text", "source": "text", "kind": "text", "schedule_hash": ("nullable", "text")},
+    "known_producers": ("optional", {"schedule_hash": "text", "minimum": "i64"}),
     "checkpoints": ("array", {"height": "u64", "header_hash": "text"}),
 }
 EXPECTATIONS = {
@@ -227,8 +231,8 @@ def context_fingerprint(context):
     digest(anchor["header_hash"])
     policy = context["policy"]
     number(policy["w"])
-    if version == 2:
-        number(policy["retain_headers"])
+    if version >= 2:
+        number(policy.get("retain_headers", 0))
     for key in LIMITS:
         number(policy[key])
     profile = context["protocol_profile"]
@@ -242,6 +246,9 @@ def context_fingerprint(context):
     number(int(producer["schedule_hash"] is not None))
     if producer["schedule_hash"] is not None:
         digest(producer["schedule_hash"])
+    if version == 3:
+        digest(context["known_producers"]["schedule_hash"])
+        number(context["known_producers"]["minimum"])
     number(len(context["checkpoints"]))
     for checkpoint in context["checkpoints"]:
         number(checkpoint["height"])
@@ -252,11 +259,17 @@ def context_fingerprint(context):
 def valid_context(context):
     version = context["schema_version"]
     anchor, policy, producer = (context[key] for key in ("anchor", "policy", "producer"))
-    if version not in (1, 2) or context["fingerprint_status"] != "available" or not hex_value(context["fingerprint"], 64):
+    if version not in (1, 2, 3) or context["fingerprint_status"] != "available" or not hex_value(context["fingerprint"], 64):
         return False
     if not anchor["height"] or not hex_value(anchor["header_hash"], 64, True) or not policy["w"]:
         return False
     if version == 1 and "retain_headers" in policy or version == 2 and policy.get("retain_headers", 0) <= 0:
+        return False
+    known = context.get("known_producers")
+    if (known is not None) != (version == 3):
+        return False
+    if known is not None and (policy.get("retain_headers", 1) <= 0 or not hex_value(known["schedule_hash"], 64, True) or
+                              not 1 <= known["minimum"] <= policy.get("retain_headers", policy["w"] + 1)):
         return False
     if any(policy[key] < 0 for key in LIMITS):
         return False
@@ -307,7 +320,14 @@ def match(report, expected):
             report["verification_context"]["fingerprint"] != expected["context_fingerprint"] or
             report["verification_tip"] != expected["verification_tip"]):
         return "report_mismatch"
-    if not trust_allowed(report["state_trust"], expected["allowed_trust_assumptions"]):
+
+    def trusted(labels):
+        # Exactly the reports with known producers name them.
+        named = KNOWN_PRODUCERS in labels
+        return (trust_allowed(labels, expected["allowed_trust_assumptions"]) and
+                named == (report["verification_context"]["schema_version"] == 3))
+
+    if not trusted(report["state_trust"]):
         return "trust_mismatch"
     targets = {position(ref): ref for ref in expected["targets"]}
     if len(report["results"]) != len(targets):
@@ -320,7 +340,7 @@ def match(report, expected):
             return "report_mismatch"
         if not set(expected["required_guarantees"]) <= set(row["proven"]):
             return "guarantee_mismatch"
-        if not trust_allowed(row["trust_assumptions"], expected["allowed_trust_assumptions"]):
+        if not trusted(row["trust_assumptions"]):
             return "trust_mismatch"
     return None
 
@@ -380,7 +400,7 @@ def selected_inputs(command="verify-commitment", version=2, count=1):
     tip = {"height": U64_MAX, "hash": "6" * 64}
     expected = {"schema_version": 1, "command": command, "context_fingerprint": context["fingerprint"],
                 "verification_tip": copy.deepcopy(tip), "targets": copy.deepcopy(targets),
-                "required_guarantees": ["CONTENT_INCLUSION"], "allowed_trust_assumptions": sorted(TRUST)}
+                "required_guarantees": ["CONTENT_INCLUSION"], "allowed_trust_assumptions": sorted(CORPUS_TRUST)}
     report = {"schema_version": 1, "command": command, "mode": "retained_only", "exit_code": 0,
               "outcome": "ACCEPT", "error": None, "persistence": "read_only", "verification_context": context,
               "verification_tip": tip, "state_trust": sorted(REQUIRED_TRUST), "caveats": [],
@@ -585,7 +605,7 @@ def generated_inputs(command, version, seed_index):
     report["verification_tip"], expected["verification_tip"] = tip, copy.deepcopy(tip)
     required = {"CONTENT_INCLUSION"} | {g for i, g in enumerate(sorted(GUARANTEES - {"CONTENT_INCLUSION"}))
                                          if (seed_index + i) % 2 == 0}
-    extras = sorted(TRUST - REQUIRED_TRUST)
+    extras = sorted(CORPUS_TRUST - REQUIRED_TRUST)
     state_trust = REQUIRED_TRUST | {t for i, t in enumerate(extras) if (seed_index + i) % 3 == 0}
     row_trust = REQUIRED_TRUST | {t for i, t in enumerate(extras) if (seed_index + i) % 3 == 1}
     expected["required_guarantees"] = sorted(required)

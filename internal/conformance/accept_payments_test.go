@@ -56,7 +56,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	dir := t.TempDir()
 	writeCLIJSON(t, dir, "anchor.json", c.Chain.Anchor)
 	writeCLIJSON(t, dir, "profile.json", opts.Policy.ProtocolProfile)
-	writeCLIJSON(t, dir, "producers.json", schedule)
+	writeCLIJSON(t, dir, "known-producers.json", schedule)
 	seed := bundle
 	seed.Headers, seed.Commitments, seed.Segments = bundle.Headers[:6], nil, nil
 	settings := []string{"--genesis-config", filepath.Join(dir, "anchor.json"), "--protocol-profile", filepath.Join(dir, "profile.json")}
@@ -153,9 +153,14 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeCLIJSON(t, dir, "producers.json", others)
+	writeCLIJSON(t, dir, "known-producers.json", others)
 	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "too few known producers") {
 		t.Errorf("unknown producers: %s", out)
+	}
+	// verify-segment refuses them too, even if the program does not look at the support first.
+	replace("        last = min(last, supported)\n", "")
+	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "ReasonTooFewKnownProducers") {
+		t.Errorf("unknown producers without the first look: %s", out)
 	}
 	replace(shop, shop[:len(shop)-1]+"q")
 	if out, err := run(); err == nil || !strings.Contains(out, "is mistyped") {

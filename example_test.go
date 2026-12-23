@@ -46,8 +46,8 @@ func ExampleVerifiedState_VerifyAccountBlock() {
 		Policy:              spv.Policy{RetainHeaders: 4096}, // otherwise only one momentum can be checked
 		ProtocolProfileJSON: read("profile.json"),            // only for a network with version 2 momentums
 		// Without known producers, the nodes that supply the headers could make them up.
-		KnownProducersJSON: read("producers.json"),
-		MinKnownProducers:  1, // this recorded network has one producer; leave this out on mainnet
+		KnownProducersJSON: read("known-producers.json"),
+		MinKnownProducers:  1, // this recorded network has one producer; use 10 on mainnet
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -67,7 +67,7 @@ func ExampleVerifiedState_VerifyAccountBlock() {
 		log.Fatal(err)
 	}
 	if result.Outcome != spv.OutcomeAccept {
-		// With ReasonTooFewKnownProducers or ReasonInsufficientFinality, it is only too early.
+		// ReasonInsufficientFinality and ReasonTooFewKnownProducers usually mean that it is too early.
 		log.Fatalf("payment: %s %s: %s", result.Outcome, result.Reason, result.Message)
 	}
 	payment := result.Block

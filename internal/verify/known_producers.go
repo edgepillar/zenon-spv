@@ -68,7 +68,7 @@ func (o KnownProducerOptions) ValidateFor(anchor GenesisTrustRoot, policy Policy
 		return fmt.Errorf("the required number of known producers is %d, but it must be between 1 and the %d that are listed", o.Minimum, o.Known.Count())
 	}
 	if capacity := capacityForPolicy(policy); o.Minimum > capacity {
-		return fmt.Errorf("a state that keeps %d headers cannot show the support of %d producers; retain at least %[2]d", capacity, o.Minimum)
+		return fmt.Errorf("a state that keeps %d headers cannot show the support of %d producers, because one producer often signs several headers; retain more, for example %d", capacity, o.Minimum, MaxRetainHeaders)
 	}
 	return nil
 }

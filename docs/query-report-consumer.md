@@ -61,7 +61,8 @@ height with independently justified values; it is not an executable trust preset
 ```
 
 With `--known-producers` also allow `TRUST_KNOWN_PRODUCERS`. The approved fingerprint then
-shows that the report used the reviewed list.
+shows that the report used the reviewed list. A report with context schema 3 has to name
+this label in `state_trust` and in every row, and another report must not.
 
 For commitments, use `command: "verify-commitment"`, `scope: "commitment"`,
 the zero-based commitment `index`, and `momentum_height`; omit `block_index`.

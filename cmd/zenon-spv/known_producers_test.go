@@ -109,6 +109,43 @@ func TestProofCommandsWaitForKnownProducers(t *testing.T) {
 		}
 	}
 
+	// Ten different producers are required if no number is given, and 010 is ten as well.
+	var addresses []chain.Address
+	for i := range 10 {
+		addresses = append(addresses, chain.Address{0, byte(i + 1)})
+	}
+	nine, _ := producerListFile(t, f.anchor.ChainID, addresses[:9]...)
+	ten, _ := producerListFile(t, f.anchor.ChainID, addresses...)
+	settings := append(slices.Clone(fresh), "--retain-headers", "16")
+	for _, args := range [][]string{{ten}, {ten, "--min-known-producers", "010"}} {
+		r := configurationJSON(t, append(append(slices.Clone(settings), "--known-producers"), args...), 0)
+		if r.Context.KnownProducers == nil || r.Context.KnownProducers.Minimum != 10 {
+			t.Errorf("%v: %+v", args[1:], r.Context.KnownProducers)
+		}
+	}
+	if r := configurationJSON(t, append(slices.Clone(settings), "--known-producers", nine), 70); r.Error.Stage != "known_producers" {
+		t.Errorf("ten of nine: %+v", r.Error)
+	}
+	// Another depth or a producer schedule does not switch the check off.
+	var entries []verify.ProducerEntry
+	for _, h := range f.headers {
+		entries = append(entries, verify.ProducerEntry{Height: h.Height, TimestampUnix: h.TimestampUnix, ProducingAddr: real})
+	}
+	first, last := f.headers[0].Height, f.headers[len(f.headers)-1].Height
+	schedule, err := verify.NewProducerSchedule(f.anchor.ChainID, []verify.ProducerCoverage{{FromHeight: first, ThroughHeight: last}}, entries, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedulePath := filepath.Join(t.TempDir(), "schedule.json")
+	writeQueryJSON(t, schedulePath, schedule)
+	for list, code := range map[string]int{both: 0, unknown: 2} {
+		readVerificationReport(t, "verify-segment", append(slices.Clone(fresh), "--schedule", schedulePath, "--known-producers", list, "--min-known-producers", "1", extendedPath), code)
+	}
+	r := configurationJSON(t, append(slices.Clone(fresh), "--window", "medium", "--known-producers", both, "--min-known-producers", "1"), 0)
+	if r.Context.KnownProducers == nil || r.Context.Policy.W != 60 {
+		t.Errorf("--window medium: %+v", r.Context)
+	}
+
 	// Headers need no support, so the option would do nothing there.
 	if r := readVerificationReport(t, "verify-headers", append(slices.Clone(fresh), "--known-producers", both, "--min-known-producers", "1", extendedPath), 64); r.Error == nil || r.Error.Stage != "arguments" {
 		t.Errorf("verify-headers: %+v", r)

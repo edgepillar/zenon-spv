@@ -52,7 +52,7 @@ func encode(t testing.TB, v any) []byte {
 }
 
 func TestPublishedContextFingerprints(t *testing.T) {
-	for _, name := range []string{"v1", "v2-retention", "v1-schedule-checkpoints"} {
+	for _, name := range []string{"v1", "v2-retention", "v1-schedule-checkpoints", "v3-known-producers"} {
 		t.Run(name, func(t *testing.T) {
 			c := fixtureContext(t, name)
 			c.Policy.W++
@@ -111,6 +111,42 @@ func TestQueryReportDecoding(t *testing.T) {
 				t.Fatal("ambiguous, incomplete or oversized shape decoded")
 			}
 		})
+	}
+}
+
+// The verifier names known producers in every accepted row and in the state, or nowhere.
+func TestReportsNameKnownProducersWithSchema3Only(t *testing.T) {
+	known := fixtureContext(t, "v3-known-producers")
+	for name, tc := range map[string]struct {
+		context           settings
+		inState, inResult bool
+		allowed           bool
+		want              string
+	}{
+		"schema 3":                   {known, true, true, true, ""},
+		"schema 3, not allowed":      {known, true, true, false, "trust_mismatch"},
+		"schema 3, not in the state": {known, false, true, true, "trust_mismatch"},
+		"schema 3, not in the row":   {known, true, false, true, "trust_mismatch"},
+		"schema 1, in both":          {fixtureContext(t, "v1"), true, true, true, "trust_mismatch"},
+		"schema 1, in neither":       {fixtureContext(t, "v1"), false, false, true, ""},
+	} {
+		r, e := matchingInputs(t)
+		r.Context, e.Context = tc.context, tc.context.Fingerprint
+		if tc.inState {
+			r.StateTrust = append(r.StateTrust, "TRUST_KNOWN_PRODUCERS")
+		}
+		if tc.inResult {
+			r.Results[0].Trust = append(r.Results[0].Trust, "TRUST_KNOWN_PRODUCERS")
+		}
+		if tc.allowed {
+			e.AllowedTrust = append(e.AllowedTrust, "TRUST_KNOWN_PRODUCERS")
+		}
+		if !validReport(r) || !validExpectations(e) {
+			t.Fatalf("%s: the test inputs are not valid", name)
+		}
+		if got := matchReport(r, e); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
 	}
 }
 

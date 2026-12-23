@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
@@ -137,7 +138,7 @@ func TestKnownProducersMustFitTheState(t *testing.T) {
 		"no list":              {KnownProducers{}, 1, wide, "missing"},
 		"an empty list":        {KnownProducersIn(&ProducerSchedule{ChainID: 3}), 0, wide, "missing"},
 		// The default keeps W+1 headers, so eight producers could never show there.
-		"fewer retained headers": {eight, 8, DefaultPolicy(), "keeps 7 headers"},
+		"fewer retained headers": {eight, 8, DefaultPolicy(), "keeps 7 headers cannot show the support of 8 producers, because one producer often signs several headers; retain more, for example 4096"},
 	} {
 		opts := VerifyOptions{Policy: tc.policy, KnownProducers: KnownProducerOptions{tc.known, tc.minimum}}
 		if state, err := NewVerifiedState(supportAnchor, opts); err == nil || !strings.Contains(err.Error(), tc.want) || state.data != nil {
@@ -238,6 +239,22 @@ func TestBlocksWaitForKnownProducers(t *testing.T) {
 		}
 		check(name, loaded, tc.through)
 	}
+	// Many goroutines can ask one state while others extend it.
+	var readers sync.WaitGroup
+	for range 8 {
+		readers.Go(func() {
+			if r := still.VerifyCommitment(evidence[2]); r.Reason != ReasonTooFewKnownProducers {
+				t.Errorf("concurrent query: %s", r)
+			}
+			if r, extended := still.Extend(later[3:]); r.Outcome != OutcomeAccept || extended.VerifyCommitment(evidence[2]).Outcome != OutcomeAccept {
+				t.Errorf("concurrent extension: %s", r)
+			}
+			if got, ok := still.ProducerSupport(); !ok || got.ThroughHeight != 101 {
+				t.Errorf("concurrent support: %+v", got)
+			}
+		})
+	}
+	readers.Wait()
 	none, _ := start(KnownProducerOptions{}, "xxxx")
 	check("no known producers", none, 0)
 	// The second block is in the first momentum without enough support, and then in the last one with it.

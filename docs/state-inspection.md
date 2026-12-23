@@ -36,7 +36,8 @@ this effective view, not the original file's capacity or complete history.
 With explicit `--retain-headers K`, depth W and capacity K are independent.
 Schema 3 files require that option on resume; omission is an operational error.
 The full saved window is reauthorized before any resize. The nested context
-is schema 2 and identifies K. See [retention policy](retention-policy.md).
+is schema 2, or schema 3 with known producers, and identifies K. See
+[retention policy](retention-policy.md).
 
 ## JSON schema 1
 
@@ -70,10 +71,10 @@ verification requirement.
 
 `--known-producers <path>` reads the producers from a schedule file, and
 `--min-known-producers <N>` sets how many different ones must support a momentum. It is
-10 by default. With the same options, `verify-segment` and `verify-commitment` accept
-blocks up to `through_height`. The nodes that supplied the momentums can have made up those
-above it. The state must keep at least this number of headers, so select
-`--retain-headers` too. A list or a number that cannot be used ends in exit 70 at
+10 by default. With the same options, `verify-segment` and `verify-commitment` refuse every
+block above `through_height`, because the nodes can have made up those momentums. A block
+also has to be in the `depth_eligible` range. The state must keep many more headers than
+this number, so select `--retain-headers` too. A list or a number that cannot be used ends in exit 70 at
 `known_producers`, and an incomplete selection in exit 64. See [known
 producers](producer-set-verification.md#11-known-producers).
 
