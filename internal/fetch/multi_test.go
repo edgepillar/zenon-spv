@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -336,6 +338,35 @@ func TestSilentPeerLeavesTimeForTheQuorum(t *testing.T) {
 		if mc.AskAllPeers(); mc.Peers[1].silent.Load() {
 			t.Errorf("quorum %d: a new run still leaves the silent peer out", quorum)
 		}
+	}
+}
+
+// The limits for a connection and its TLS handshake end before those of a request.
+// Such a peer must not cost its time again in the same run.
+func TestPeerWithoutConnectionIsAskedOnce(t *testing.T) {
+	healthy, _ := twoServers(t, nil)
+	_, down := (&net.Dialer{Timeout: time.Nanosecond}).Dial("tcp", "127.0.0.1:1")
+	for name, failure := range map[string]error{"connection": down, "handshake": os.ErrDeadlineExceeded} {
+		var asked atomic.Int64
+		mc := NewMultiClient([]string{healthy, "http://down.invalid"})
+		mc.Quorum = 1
+		mc.LimitRequests(time.Minute)
+		mc.Peers[1].HTTP.Transport = diagnosticTransport(func(*http.Request) (*http.Response, error) {
+			asked.Add(1)
+			return nil, failure
+		})
+		for range 3 {
+			if headers, err := mc.FetchByHeight(context.Background(), 99, 1); err != nil || len(headers) != 1 {
+				t.Errorf("%s: %d headers, %v", name, len(headers), err)
+			}
+		}
+		if got := asked.Load(); got != 1 {
+			t.Errorf("%s: asked %d times", name, got)
+		}
+	}
+	transport := NewClient(healthy).HTTP.Transport.(*http.Transport)
+	if transport.DialContext == nil || transport.TLSHandshakeTimeout != connectLimit {
+		t.Error("a connection has no limit of its own")
 	}
 }
 

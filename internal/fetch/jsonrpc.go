@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -49,8 +50,13 @@ type Client struct {
 	silent atomic.Bool // see MultiClient.AskAllPeers
 }
 
-// usualRequestLimit is the time for one request unless a caller changes it.
-const usualRequestLimit = 30 * time.Second
+const (
+	// usualRequestLimit is the time for one request unless a caller changes it.
+	usualRequestLimit = 30 * time.Second
+	// connectLimit is the time to open a connection, and again for its TLS
+	// handshake. A host that is down gives no answer, however long one waits.
+	connectLimit = 10 * time.Second
+)
 
 var errSilentPeer = errors.New("not asked again, because an earlier request got no answer in time")
 
@@ -71,9 +77,11 @@ func NewClient(url string) *Client {
 		HTTP: &http.Client{
 			Timeout: usualRequestLimit,
 			Transport: &http.Transport{
-				Proxy:              http.ProxyFromEnvironment,
-				DisableCompression: true,
-				Protocols:          protocols,
+				Proxy:               http.ProxyFromEnvironment,
+				DialContext:         (&net.Dialer{Timeout: connectLimit}).DialContext,
+				TLSHandshakeTimeout: connectLimit,
+				DisableCompression:  true,
+				Protocols:           protocols,
 			},
 		},
 	}

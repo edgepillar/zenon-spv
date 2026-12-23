@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 )
@@ -63,6 +64,7 @@ func TestUnreachablePeerIsExplainedWithoutItsAddress(t *testing.T) {
 	name := &net.DNSError{Err: "no such host", Name: privateDiagnosticMarker, Server: privateDiagnosticMarker, IsNotFound: true}
 	refused := os.NewSyscallError("connect", syscall.ECONNREFUSED)
 	certificate := &tls.CertificateVerificationError{Err: errors.New(privateDiagnosticMarker)}
+	_, down := (&net.Dialer{Timeout: time.Nanosecond}).Dial("tcp", "127.0.0.1:1")
 	for _, test := range []struct {
 		stage string
 		cause error
@@ -70,6 +72,7 @@ func TestUnreachablePeerIsExplainedWithoutItsAddress(t *testing.T) {
 	}{
 		{"post", &net.OpError{Op: "dial", Err: name}, ": host name lookup failed"},
 		{"post", &net.OpError{Op: "dial", Err: refused}, ": connection refused"},
+		{"post", down, ": host does not answer"},
 		{"post", certificate, ": TLS certificate not accepted"},
 		{"post", http.ErrSchemeMismatch, ": peer does not use TLS"},
 		{"post", tls.RecordHeaderError{Msg: privateDiagnosticMarker}, ": peer does not use TLS"},

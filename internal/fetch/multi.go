@@ -111,7 +111,7 @@ func (m *MultiClient) askPeers(ctx context.Context, q int, ask func(ctx context.
 			ended[a.peer] = true
 			if a.err == nil {
 				usable++
-			} else if canSpare && errors.Is(a.err, context.DeadlineExceeded) {
+			} else if canSpare && timedOut(a.err) {
 				m.Peers[a.peer].silent.Store(true)
 			}
 		case <-impatient:

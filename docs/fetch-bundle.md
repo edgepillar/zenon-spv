@@ -87,7 +87,8 @@ to each selected peer. Each peer must supply a complete usable range before
 it can contribute to quorum; pages from different incomplete peers are not
 combined.
 `--timeout` must be positive and bounds the overall fetch phase. One request may
-use all of it. With a `--quorum` below the number of peers, the command does not wait
+use all of it, but only 10 seconds to connect and 10 more for the TLS handshake. A
+host that is down gives no answer, however long one waits. With a `--quorum` below the number of peers, the command does not wait
 long for a peer that it can do without. Once the quorum has answered, it waits for the
 others until half of `--timeout` has passed, but at most 30 seconds, because a late
 answer can still disagree. A peer that is silent then is not asked again. In

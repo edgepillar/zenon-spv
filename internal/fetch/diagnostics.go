@@ -29,10 +29,17 @@ type rpcCallFailure struct {
 func (e *rpcCallFailure) Error() string { return e.message }
 func (e *rpcCallFailure) Unwrap() error { return e.cause }
 
+// timedOut reports whether a request ended because its peer was too slow or silent.
+func timedOut(err error) bool {
+	var networkError net.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &networkError) && networkError.Timeout()
+}
+
 func callFailure(stage string, cause error) error {
 	message := "rpc " + stage + " failed"
 	var (
 		networkError net.Error
+		connection   *net.OpError
 		lookup       *net.DNSError
 		certificate  *tls.CertificateVerificationError
 		plaintext    tls.RecordHeaderError
@@ -41,6 +48,10 @@ func callFailure(stage string, cause error) error {
 	switch {
 	case errors.Is(cause, context.Canceled):
 		message += ": context canceled"
+	case errors.As(cause, &lookup):
+		message += ": host name lookup failed"
+	case errors.As(cause, &connection) && connection.Op == "dial" && connection.Timeout():
+		message += ": host does not answer"
 	case errors.Is(cause, context.DeadlineExceeded):
 		message += ": deadline exceeded"
 	case errors.Is(cause, ErrQueryMismatch):
@@ -63,8 +74,6 @@ func callFailure(stage string, cause error) error {
 		message += ": invalid account amount"
 	case errors.As(cause, &networkError) && networkError.Timeout():
 		message += ": timeout"
-	case errors.As(cause, &lookup):
-		message += ": host name lookup failed"
 	case errors.As(cause, &certificate):
 		message += ": TLS certificate not accepted"
 	case errors.Is(cause, http.ErrSchemeMismatch), errors.As(cause, &plaintext):
