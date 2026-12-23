@@ -1,6 +1,7 @@
 # zenon-spv
 
 A resource-bounded SPV (Simplified Payment Verifier) for the Zenon Network of Momentum.
+It lets a program check that a payment was confirmed, without running a full node.
 
 `fetch-bundle` downloads headers and proofs from public Zenon nodes, and `zenon-spv`
 checks them offline. A *momentum* is a block of the main chain. An *account block* is
@@ -8,9 +9,9 @@ an entry in an account's own chain, and a momentum lists the account blocks that
 confirms. A result of `ACCEPT` covers only what it lists under `proven`. It says
 nothing about balances or finality.
 
-**New here?** [Start here](docs/README.md#start-here) shows the shortest way to try the
-programs, use them in your own, or check the release. The
-[quickstart](#quickstart) takes a few minutes.
+**New here?** The [quickstart](#quickstart) takes a few minutes and ends with
+[a real payment](#try-it-against-live-mainnet). [Start here](docs/README.md#start-here)
+shows the shortest way to use the programs in your own, or to check the release.
 
 This module is the implementation. The [verification contract](docs/verification-contract.md) defines current guarantees; the sibling [`zenon-spv-vault`](https://github.com/0x3639/zenon-spv-vault) provides design history and upstream context. See the [development roadmap](docs/native-roadmap.md) for the staged product and research tracks.
 
