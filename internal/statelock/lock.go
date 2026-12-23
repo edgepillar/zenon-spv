@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 var (
@@ -21,7 +22,17 @@ var (
 // paths in ordinary diagnostics.
 type operationError struct{ cause error }
 
-func (e *operationError) Error() string { return "state writer lock unavailable" }
+func (e *operationError) Error() string {
+	const text = "state writer lock unavailable"
+	var reason syscall.Errno
+	switch {
+	case errors.Is(e.cause, os.ErrNotExist): // A missing lock file would be created.
+		return text + ": its directory does not exist"
+	case errors.As(e.cause, &reason):
+		return text + ": " + reason.Error()
+	}
+	return text
+}
 func (e *operationError) Unwrap() error { return e.cause }
 
 // Lock owns an OS-released advisory lock on a persistent companion file.

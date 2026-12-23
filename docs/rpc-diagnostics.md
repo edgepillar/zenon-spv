@@ -6,7 +6,12 @@ private hostnames, paths, or access tokens. A failed HTTP response or JSON-RPC
 error can echo those inputs or contain terminal control sequences.
 
 `Client.Call` reports the failing stage and, when available, cancellation or
-timeout classification. HTTP failures report the numeric status without reading
+timeout classification. If a request did not reach its peer, the error says why:
+the host name lookup failed, the peer does not use TLS, its certificate was not
+accepted, it closed the connection, or the operating system's own text, such as
+`connection refused`. None of these contains the host name or address. In
+`v0.1.0-rc2` and earlier they all read `rpc post failed`.
+HTTP failures report the numeric status without reading
 or printing the error body. JSON-RPC failures report the numeric code without
 printing the remote message. Envelope parsing retains its existing fixed,
 field-independent diagnostic messages.

@@ -62,6 +62,9 @@ instead terminate the process through the platform's SIGPIPE behavior.
 Stdout may be absent or partial; even an apparently complete report cannot
 override a failing process exit. A state
 save that already succeeded is **not rolled back** by a later output failure.
+Text output follows the same rule. In `v0.1.0-rc2` and earlier, the `verify-*`
+commands ignored a failed write of their text and could exit 0 although the last
+lines, such as the caveats, were lost.
 There is no transaction spanning the state file and the report destination.
 
 ## Schema version 1

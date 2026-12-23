@@ -158,7 +158,9 @@ The requested range must start at height 2 or later and contain at most
 1,000,000 entries. Genesis has no elected signer. Range and quorum checks
 run before network access or entry allocation. Batching handles a terminal
 `uint64` height without wrapping; the batch size is clipped to the remaining
-range. For each height H:
+range. `--timeout` bounds the whole run and is 5 minutes by default. Two public
+nodes gave about 500 momentums per second on 23 December 2026, so a range of more
+than about two weeks needs a longer one. For each height H:
 
 1. Fetch the momentum at H from every peer (already supported via
    `internal/fetch.MultiClient`).

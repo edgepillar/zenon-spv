@@ -52,7 +52,8 @@ The parent directory must already exist. A missing state file can still be
 initialized by a successful verification, but a missing parent or unavailable
 lock fails before state loading. In particular, a nonexistent parent now
 produces a setup error rather than an accepted verification followed by a save
-failure. Invalid state, rejected/refused evidence, or later persistence errors
+failure. The text error names the reason, such as a missing directory, a denied
+permission or a full disk, but not the path. Invalid state, rejected/refused evidence, or later persistence errors
 may leave an unlocked companion file; they do not create accepted state.
 
 `--retained-only` queries take no writer lock and create no companion. They

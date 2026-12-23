@@ -272,22 +272,53 @@ func TestJSONReportPersistenceSuccessFailureAndOutputFailure(t *testing.T) {
 		})
 	}
 	for _, short := range []bool{false, true} {
-		statePath := filepath.Join(t.TempDir(), "state.json")
-		var stderr bytes.Buffer
-		args := []string{"--json", "--genesis-config", anchorPath, "--state", statePath, bundlePath}
-		code := runVerification("verify-headers", args, reportFailWriter{short: short}, &stderr)
-		if code != 70 || stderr.String() != "report: cannot write JSON output\n" {
-			t.Fatalf("output error was ignored or disclosed its cause: %d %s", code, &stderr)
-		}
-		anchor, err := verify.LoadGenesisFromConfig(anchorPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		state, err := verify.LoadTrustedState(statePath, anchor, verify.VerifyOptions{Policy: verify.DefaultPolicy()})
-		if err != nil || state.Empty() {
-			t.Fatalf("report failure rolled back or corrupted an already saved state: %v", err)
+		for mode, name := range map[string]string{"--json": "JSON", "--json=false": "text"} {
+			statePath := filepath.Join(t.TempDir(), "state.json")
+			var stderr bytes.Buffer
+			args := []string{mode, "--genesis-config", anchorPath, "--state", statePath, bundlePath}
+			code := runVerification("verify-headers", args, reportFailWriter{short: short}, &stderr)
+			if code != 70 || stderr.String() != "report: cannot write "+name+" output\n" {
+				t.Fatalf("output error was ignored or disclosed its cause: %d %s", code, &stderr)
+			}
+			anchor, err := verify.LoadGenesisFromConfig(anchorPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := verify.LoadTrustedState(statePath, anchor, verify.VerifyOptions{Policy: verify.DefaultPolicy()})
+			if err != nil || state.Empty() {
+				t.Fatalf("report failure rolled back or corrupted an already saved state: %v", err)
+			}
 		}
 	}
+}
+
+// A text report is written in several parts, and the caveats come last. Losing any
+// one of them must not end with success.
+func TestLostPartOfTextReportIsAFailure(t *testing.T) {
+	bundlePath, anchorPath := stateValueBundleFromLongChain(t, 6, nil)
+	run := func(lost int) (code, parts int) {
+		out := &lossyWriter{lost: lost}
+		code = runVerification("verify-headers", []string{"--genesis-config", anchorPath, bundlePath}, out, io.Discard)
+		return code, out.parts
+	}
+	code, parts := run(0)
+	if code != 0 || parts < 2 {
+		t.Fatalf("complete report: exit %d, %d parts", code, parts)
+	}
+	for lost := range parts {
+		if code, _ := run(lost + 1); code != 70 {
+			t.Errorf("lost part %d of %d: exit %d", lost+1, parts, code)
+		}
+	}
+}
+
+type lossyWriter struct{ lost, parts int }
+
+func (w *lossyWriter) Write(p []byte) (int, error) {
+	if w.parts++; w.parts == w.lost {
+		return 0, errors.New("PRIVATE_OUTPUT_ERROR")
+	}
+	return len(p), nil
 }
 
 type reportFailWriter struct{ short bool }
@@ -297,6 +328,16 @@ func (w reportFailWriter) Write(p []byte) (int, error) {
 		return len(p) - 1, nil
 	}
 	return 0, errors.New("PRIVATE_OUTPUT_ERROR")
+}
+
+// Go reads no options after the first other argument, so the error names their order.
+func TestOptionAfterTheBundlePathIsExplained(t *testing.T) {
+	var out, diagnostics bytes.Buffer
+	code := runVerification("verify-headers", []string{"PRIVATE_BUNDLE", "--genesis-config", "PRIVATE_ANCHOR"}, &out, &diagnostics)
+	if code != 64 || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
+		!strings.HasPrefix(diagnostics.String(), "verify-headers: expected exactly one bundle path, after all options\n") {
+		t.Fatalf("exit %d: %s%s", code, &out, &diagnostics)
+	}
 }
 
 func TestJSONFalsePreservesTextAndOmitsReport(t *testing.T) {

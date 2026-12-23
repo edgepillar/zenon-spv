@@ -54,6 +54,24 @@ type reportResult struct {
 	TrustAssumptions []verify.TrustAssumption `json:"trust_assumptions"`
 }
 
+// textReport remembers the first failed write. The lines that a reader must not
+// miss, such as the caveats, come last.
+type textReport struct {
+	stdout io.Writer
+	err    error
+}
+
+func (t *textReport) Write(p []byte) (int, error) {
+	n, err := t.stdout.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	if t.err == nil {
+		t.err = err
+	}
+	return n, err
+}
+
 type verificationOutput struct {
 	json        bool
 	text        io.Writer
@@ -73,7 +91,7 @@ func (o *verificationOutput) releaseStateLock() error {
 
 func newVerificationOutput(command string, stdout, stderr io.Writer) *verificationOutput {
 	return &verificationOutput{
-		text: stdout, diagnostics: stderr, destination: stdout, errOutput: stderr, stage: "arguments",
+		text: &textReport{stdout: stdout}, diagnostics: stderr, destination: stdout, errOutput: stderr, stage: "arguments",
 		report: verificationReport{SchemaVersion: 1, Command: command, Mode: "extend",
 			Persistence: "not_requested", StateTrust: []verify.TrustAssumption{},
 			Results: []reportResult{}, Caveats: []string{}},
@@ -136,7 +154,11 @@ func (o *verificationOutput) outcomeForExit(code int) {
 // A failed write cannot reliably describe itself on stdout; the process exit
 // code is authoritative. Saving is not rolled back when report output fails.
 func (o *verificationOutput) finish(code int) int {
-	if !o.json {
+	if text, ok := o.text.(*textReport); ok {
+		if text.err != nil {
+			_, _ = fmt.Fprintln(o.errOutput, "report: cannot write text output")
+			return 70
+		}
 		return code
 	}
 	o.outcomeForExit(code)

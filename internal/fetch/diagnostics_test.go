@@ -2,16 +2,19 @@ package fetch
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
@@ -52,6 +55,33 @@ func TestRPCDiagnosticClassificationDoesNotEchoCause(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), want) {
 			t.Fatal("range classification was hidden from ordinary diagnostics")
+		}
+	}
+}
+
+func TestUnreachablePeerIsExplainedWithoutItsAddress(t *testing.T) {
+	name := &net.DNSError{Err: "no such host", Name: privateDiagnosticMarker, Server: privateDiagnosticMarker, IsNotFound: true}
+	refused := os.NewSyscallError("connect", syscall.ECONNREFUSED)
+	certificate := &tls.CertificateVerificationError{Err: errors.New(privateDiagnosticMarker)}
+	for _, test := range []struct {
+		stage string
+		cause error
+		want  string
+	}{
+		{"post", &net.OpError{Op: "dial", Err: name}, ": host name lookup failed"},
+		{"post", &net.OpError{Op: "dial", Err: refused}, ": connection refused"},
+		{"post", certificate, ": TLS certificate not accepted"},
+		{"post", http.ErrSchemeMismatch, ": peer does not use TLS"},
+		{"post", tls.RecordHeaderError{Msg: privateDiagnosticMarker}, ": peer does not use TLS"},
+		{"post", io.EOF, ": connection closed by the peer"},
+		{"read body", io.ErrUnexpectedEOF, ": connection closed by the peer"},
+		{"unmarshal result", io.ErrUnexpectedEOF, ""},
+		{"post", errors.New(privateDiagnosticMarker), ""},
+	} {
+		cause := &url.Error{Op: "Post", URL: "https://" + privateDiagnosticMarker + ".invalid", Err: test.cause}
+		err := callFailure(test.stage, cause)
+		if want := "rpc " + test.stage + " failed" + test.want; err.Error() != want || !errors.Is(err, test.cause) {
+			t.Errorf("got %q, want %q", err, want)
 		}
 	}
 }

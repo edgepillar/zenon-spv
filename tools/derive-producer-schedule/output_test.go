@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 )
 
@@ -99,7 +101,7 @@ func TestSchedulePublicationFailureBoundaries(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				fault := errors.New("PRIVATE_FILESYSTEM_ERROR")
+				fault := error(&os.PathError{Op: "open", Path: "PRIVATE_FILE", Err: syscall.ENOSPC})
 				fs := defaultScheduleOutputIO()
 				create, rename := fs.createTemp, fs.rename
 				fs.createTemp = func(dir string) (scheduleOutputFile, error) {
@@ -138,12 +140,12 @@ func TestSchedulePublicationFailureBoundaries(t *testing.T) {
 						t.Fatal(err)
 					}
 				} else {
-					want := fault
+					want, reason := fault, " failed: no space left on device"
 					if point == "short write" {
-						want = io.ErrShortWrite
+						want, reason = io.ErrShortWrite, " failed"
 					}
-					if !errors.Is(err, want) || strings.Contains(err.Error(), "PRIVATE") {
-						t.Fatal("publication failure lost its cause or disclosed private details")
+					if !errors.Is(err, want) || !strings.Contains(err.Error(), reason) || strings.Contains(err.Error(), "PRIVATE") {
+						t.Fatalf("publication failure lost its cause or disclosed private details: %v", err)
 					}
 				}
 				visible := point == "success" || point == "directory sync"
@@ -261,6 +263,44 @@ func TestScheduleInvalidOutputPrecedesRPC(t *testing.T) {
 		err := run([]string{"--peers", peer.URL + "/a," + peer.URL + "/b", "--from", "2", "--through", "3", "--out", output})
 		if err == nil || requests.Load() != 0 || strings.Contains(err.Error(), "PRIVATE") {
 			t.Fatal("invalid output reached RPC or disclosed its path")
+		}
+	}
+}
+
+func TestExpiredTimeoutIsNamed(t *testing.T) {
+	headers, preimages := makeChain(t, 6)
+	healthy := startPeer(t, headers, preimages, nil)
+	defer healthy.Close()
+	done := make(chan struct{})
+	silentAt := func(method string) string {
+		peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil || bytes.Contains(body, []byte(method)) {
+				<-done
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			healthy.Config.Handler.ServeHTTP(w, r)
+		}))
+		t.Cleanup(peer.Close)
+		return peer.URL
+	}
+	defer close(done)
+	broken := httptest.NewServer(http.NotFoundHandler())
+	defer broken.Close()
+	for name, tc := range map[string]struct {
+		peer  string
+		named bool
+	}{
+		"silent at the frontier": {silentAt("ledger.getFrontierMomentum"), true},
+		"silent at the range":    {silentAt("ledger.getMomentumsByHeight"), true},
+		"broken":                 {broken.URL, false},
+	} {
+		output := filepath.Join(t.TempDir(), "schedule.json")
+		from := strconv.FormatUint(headers[0].Height, 10)
+		err := run([]string{"--chain-id", "99", "--peers", tc.peer + "/a," + tc.peer + "/b", "--from", from, "--through", from, "--timeout", "300ms", "--out", output})
+		if err == nil || strings.Contains(err.Error(), "--timeout 300ms ended this run") != tc.named {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
