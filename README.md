@@ -224,7 +224,8 @@ momentum lists the block, and the block itself:
 
 A successful run prints `ACCEPT ReasonOK` twice, for the headers and for the block.
 The block has `CONTENT_INCLUSION` and `SIGNATURE_AUTHENTICITY` in `proven:`. The
-output shows the address as raw bytes, `00c4bea3…`, instead of its `z1` form.
+output shows the address as raw bytes, `00c4bea3…`, instead of its `z1` form, and `at`
+is the position of the block in the list.
 
 `/tmp/anchor.json` comes from the nodes that you check, so this run shows only that
 their data is consistent. For an anchor that does not come from them,
