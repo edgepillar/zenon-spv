@@ -34,8 +34,8 @@ TIP=$(curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
 ```
 
 Now verify every momentum up to the present, in steps of 100,000. In December 2026 a step
-took about half a minute, so this takes about ten minutes from the checkpoint at
-13,000,000:
+loaded about 110 MB from the two nodes and took about half a minute. The way from the
+checkpoint at 13,000,000 has 19 steps, so it takes about ten minutes and 2 GB:
 
 ```bash
 while [ "$START" -lt $((TIP - 20)) ]; do
