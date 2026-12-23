@@ -5,8 +5,10 @@ package conformance_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +28,7 @@ import (
 // pass instead of its endless loop. Two local nodes list three recorded payments. When
 // the programs change, this test shows whether the page still works.
 func TestDocumentedPaymentProgram(t *testing.T) {
+	page := readPage(t, "accept-payments.md")
 	bins := buildQueryCLIs(t, "zenon-spv", "fetch-bundle")
 	python := findPython(t)
 	c, bundle := delayedInclusionBundle(t)
@@ -66,12 +69,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 		t.Fatalf("seed: %s%s", seeded.stdout, seeded.stderr)
 	}
 
-	page, err := os.ReadFile("../../docs/accept-payments.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Git can check out the page with CRLF on Windows.
-	_, program, found := strings.Cut(strings.ReplaceAll(string(page), "\r\n", "\n"), "```python\n")
+	_, program, found := strings.Cut(page, "```python\n")
 	program, _, closed := strings.Cut(program, "```\n")
 	if !found || !closed {
 		t.Fatal("the page has no Python program")
@@ -172,11 +170,7 @@ func TestDocumentedProducerList(t *testing.T) {
 	list := regexp.MustCompile("(?s)--from ([0-9]+) --through ([0-9]+) .{0,400}?`([0-9a-f]{64})`")
 	var hashes []string
 	for _, name := range []string{"accept-payments.md", "producer-set-verification.md"} {
-		page, err := os.ReadFile("../../docs/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		found := list.FindAllStringSubmatch(string(page), -1)
+		found := list.FindAllStringSubmatch(readPage(t, name), -1)
 		if len(found) != 1 {
 			t.Fatalf("%s names %d lists, want 1", name, len(found))
 		}
@@ -188,6 +182,22 @@ func TestDocumentedProducerList(t *testing.T) {
 	if hashes[0] != hashes[1] {
 		t.Errorf("the pages name different lists: %v", hashes)
 	}
+}
+
+// readPage returns a page of docs. The core CI checkout leaves out docs, so a test of a
+// page is skipped there. The full CI runs it.
+func readPage(t *testing.T, name string) string {
+	t.Helper()
+	docs := filepath.Join("..", "..", "docs")
+	if _, err := os.Stat(docs); errors.Is(err, fs.ErrNotExist) {
+		t.Skip("this checkout has no docs")
+	}
+	page, err := os.ReadFile(filepath.Join(docs, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Git can check out the page with CRLF on Windows.
+	return strings.ReplaceAll(string(page), "\r\n", "\n")
 }
 
 // paymentNode lists payments and forwards every other request to the recorded node.
