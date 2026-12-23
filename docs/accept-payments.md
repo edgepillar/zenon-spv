@@ -62,7 +62,7 @@ and start it with `python3 shop.py`. It prints a line for each payment and keeps
 card.
 
 ```python
-import json, sqlite3, subprocess, tempfile, time, urllib.request
+import json, re, sqlite3, subprocess, tempfile, time, urllib.request
 
 SHOP = "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"  # the address that receives the payments
 TOKEN = "zts1znnxxxxxxxxxxxxx9z4ulx"  # ZNN
@@ -72,19 +72,17 @@ STATE = ["--state", "state.json", *ANCHOR, "--retain-headers", "4096"]
 PRODUCERS = ["--known-producers", "known-producers.json", "--min-known-producers", "10"]
 
 
-def raw(text):
-    """The bytes of a z1... or zts1... text in hexadecimal, as in a bundle."""
-    prefix, data = text.split("1", 1)
-    values = ["qpzry9x8gf2tvdw0s3jn54khce6mua7l".index(c) for c in data]
-    check = 1
+def check(text):
+    """Stops the program if a z1... or zts1... text is mistyped."""
+    prefix, _, data = text.partition("1")
+    values = ["qpzry9x8gf2tvdw0s3jn54khce6mua7l".find(c) for c in data]
+    total = 1
     for value in [ord(c) >> 5 for c in prefix] + [0] + [ord(c) & 31 for c in prefix] + values:
-        top, check = check >> 25, (check & 0x1FFFFFF) << 5 ^ value
+        top, total = total >> 25, (total & 0x1FFFFFF) << 5 ^ value
         for bit, part in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
-            check ^= part * (top >> bit & 1)
-    if check != 1:
-        raise ValueError(f"{text} is mistyped")
-    bits = "".join(f"{value:05b}" for value in values[:-6])
-    return f"{int(bits, 2):0{len(bits) // 4}x}"
+            total ^= part * (top >> bit & 1)
+    if total != 1 or -1 in values:
+        raise SystemExit(f"{text} is mistyped")
 
 
 def run(*command):
@@ -92,8 +90,8 @@ def run(*command):
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
         text = " ".join((result.stderr or result.stdout).split())
-        reason = text.partition('"error":')[2].partition("}")[0] or "..." + text[-300:]
-        raise RuntimeError(f"{command[0]}: exit {result.returncode}: {reason}")
+        reasons = re.findall(r'"(?:stage|reason)":"(\w+)"', text)  # in a JSON report
+        raise RuntimeError(f"{command[0]}: exit {result.returncode}: {' '.join(reasons) or '...' + text[-300:]}")
     return result.stdout
 
 
@@ -126,6 +124,9 @@ def checkable():
     """Follow the chain by up to 1,000 momentums. Returns the first and the last momentum that can be checked."""
     run("zenon-spv", "watch", "--once", *STATE, *PEERS, "--batch-size", "1000")
     state = json.loads(run("zenon-spv", "inspect-state", *STATE, *PRODUCERS, "--json"))
+    age = time.time() - state["retained_window"]["tip_timestamp_unix"]
+    if not 0 < age < 600:
+        print(f"the newest momentum is {age / 60:.0f} minutes old: still catching up, nodes that stand still, or a wrong clock")
     span = state["retained_window"]["depth_eligible"]
     last = span["through_height"]
     if PRODUCERS:
@@ -137,14 +138,14 @@ def checkable():
 
 
 def verified(payer, height, momentum):
-    """The block of a payment, after the nodes agreed on it and the verifier accepted it."""
+    """The block of a payment and its momentum, if the nodes agree on them and the verifier accepts them."""
     with tempfile.TemporaryDirectory() as folder:  # each check needs a file of its own
         bundle = folder + "/bundle.json"
         run("fetch-bundle", *PEERS, *ANCHOR, "--proof-only", "--height", str(momentum), "--count", "1",
             "--segments", f"{payer}:{height}", "--out", bundle)
-        run("zenon-spv", "verify-segment", "--retained-only", *STATE, *PRODUCERS, bundle)
-        with open(bundle) as file:
-            return json.load(file)["segments"][0]["blocks"][0]
+        report = run("zenon-spv", "verify-segment", "--retained-only", "--json", "--show-blocks", *STATE, *PRODUCERS, bundle)
+    row = json.loads(report)["results"][0]
+    return row["block"], row["momentum"]
 
 
 reported = set()
@@ -152,32 +153,32 @@ reported = set()
 
 def check_payments(db):
     first, last = checkable()
-    for name, payer, height, momentum in listed():
-        if momentum > last or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
+    for name, payer, height, confirmed in listed():
+        if confirmed > last or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
             continue  # too early, or done
-        if momentum < first:
+        if confirmed < first:
             if name not in reported:
                 print(f"block {height} of {payer} is older than the state, so it is not checked")
             reported.add(name)
             continue
         try:
-            block = verified(payer, height, momentum)
+            block, momentum = verified(payer, height, confirmed)
+            ours = block["to_address"] == SHOP and block["token_standard"] == TOKEN and block["block_type"] in (2, 4)
+            amount = int(block["amount"]) if ours else 0
+            with db:  # one transaction, so settle the order here as well
+                new = db.execute("INSERT OR IGNORE INTO payments (hash, amount, momentum, time, data_hash) VALUES (?, ?, ?, ?, ?)",
+                                 (block["hash"], amount, momentum["height"], momentum["timestamp_unix"], block["data_hash"])).rowcount
         except Exception as error:
             print(f"block {height} of {payer}:", error)
             continue
-        ours = block["toAddress"] == raw(SHOP) and block["tokenStandard"] == raw(TOKEN) and block["blockType"] in (2, 4)
-        amount = block["amount"] if ours else 0
-        with db:  # one transaction, so settle the order here as well
-            new = db.execute("INSERT OR IGNORE INTO payments VALUES (?, ?, ?, ?)",
-                             (block["hash"], amount, momentum, block["dataHash"])).rowcount
         if new and amount:
             print("paid:", amount, "by", payer, "in block", block["hash"])
 
 
 if __name__ == "__main__":
-    raw(SHOP), raw(TOKEN)  # stops here if one of them is mistyped
+    check(SHOP), check(TOKEN)
     db = sqlite3.connect("shop.db")
-    db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, data_hash TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, time INTEGER, data_hash TEXT)")
     while True:
         try:
             check_payments(db)
@@ -196,7 +197,9 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 - Do not accept the hash of a block as proof that this customer paid. Everybody can copy
   it from an explorer.
 - Ignore a payment that is older than the order. Compare its `momentum` with the height of
-  the chain at the time of the order.
+  the `tip` in `inspect-state` at the time of the order. This also works with a wrong
+  clock. `time` tells when the momentum was made, in seconds since 1970, for example for
+  your bookkeeping.
 - Mark the order as paid in the transaction that records the payment. Then a crash
   cannot separate the two.
 - Calculate prices with integers or `Decimal`. `1.1 * 10**8` is 110000000.00000001, and an
@@ -208,8 +211,12 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | The program prints | Meaning |
 | --- | --- |
 | nothing | It is too early, or the payment went to another address. |
+| `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
+| `later: 'tip_timestamp_unix'` | The programs are older than this page. Build them again from `main`. |
+| `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
+| `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Store `block["amount"]` in a text column instead, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. |
 | `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state. Stop the program, and find out who is right. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. |

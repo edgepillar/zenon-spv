@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/statelock"
@@ -64,6 +65,7 @@ func TestInspectStateNodeWindowIsReadOnly(t *testing.T) {
 		w := r.Window
 		if r.Status != "inspected" || r.Reason != nil || r.Error != nil || w == nil || w.Count != 7 ||
 			w.Oldest.Height != 4003 || w.Tip.Height != 4009 || w.Oldest.Hash != f.headers[2].HeaderHash || w.Tip.Hash != f.headers[8].HeaderHash ||
+			w.OldestTimestampUnix != f.headers[2].TimestampUnix || w.TipTimestampUnix != f.headers[8].TimestampUnix ||
 			r.Context.Anchor != f.anchor || r.Context.ProtocolProfile == nil || len(r.Caveats) < 3 ||
 			!slices.Contains(r.StateTrust, verify.TrustPersistedState) || !slices.Contains(r.StateTrust, verify.TrustExternalProtocolProfile) {
 			t.Fatalf("node-derived inspection or provenance mismatch: %+v", r)
@@ -295,6 +297,18 @@ func TestInspectStateReportsKnownProducerSupport(t *testing.T) {
 	}
 }
 
+// A made-up momentum can have a time that no text format can write.
+func TestMomentumTextWithAnImpossibleTime(t *testing.T) {
+	for unix, want := range map[uint64]string{
+		1700000000: "7 " + strings.Repeat("00", 32) + " 2023-11-14T22:13:20Z",
+		1<<64 - 1:  "7 " + strings.Repeat("00", 32) + " timestamp 18446744073709551615",
+	} {
+		if got := momentumText(7, chain.Hash{}, unix); got != want {
+			t.Errorf("%d: %s", unix, got)
+		}
+	}
+}
+
 func TestInspectStateDoesNotPersistSmallerWindow(t *testing.T) {
 	f := inspectionFixture(t, false)
 	policy := verify.DefaultPolicy()
@@ -378,8 +392,8 @@ func TestInspectStateTextAndOutputFailures(t *testing.T) {
 		t.Fatal("text inspection became a proof result or changed with --json=false")
 	}
 	for _, want := range []string{
-		"oldest: 4003 " + hex.EncodeToString(f.headers[2].HeaderHash[:]) + "\n",
-		"tip: 4009 " + hex.EncodeToString(f.headers[8].HeaderHash[:]) + "\n",
+		"oldest: 4003 " + hex.EncodeToString(f.headers[2].HeaderHash[:]) + " " + time.Unix(int64(f.headers[2].TimestampUnix), 0).UTC().Format(time.RFC3339) + "\n",
+		"tip: 4009 " + hex.EncodeToString(f.headers[8].HeaderHash[:]) + " " + time.Unix(int64(f.headers[8].TimestampUnix), 0).UTC().Format(time.RFC3339) + "\n",
 	} {
 		if !strings.Contains(plain.String(), want) {
 			t.Fatal("text inspection did not render a full hexadecimal header identity")

@@ -9,10 +9,10 @@ Pin the source revision you reviewed. The
 [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
 pre-release tag pins `a834515`:
 `go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. That tag lacks
-`VerifyAccountBlock`, `KnownProducersJSON`, `Result.Block`, `AccountBlock`, the
-`BlockType` and `Reason` constants, `ParseGenesisConfigJSON`, and the functions that
-read and write addresses and token standards as text. They were added on `main` later,
-so pin a later reviewed revision to use them.
+`VerifyAccountBlock`, `KnownProducersJSON`, `TimeAtHeight`, `Result.Block`,
+`AccountBlock`, the `BlockType` and `Reason` constants, `ParseGenesisConfigJSON`, and the
+functions that read and write addresses and token standards as text. They were added on
+`main` later, so pin a later reviewed revision to use them.
 
 ## Check a payment
 
@@ -82,6 +82,9 @@ the expected payment:
   a block has no signature, so `SIGNATURE_AUTHENTICITY` is not proven for it.
 - Remember the `TargetHash` of every payment you have credited. The same evidence is
   accepted again the next time.
+- `state.TimeAtHeight(result.MomentumHeight)` tells when the payment was confirmed, in UTC.
+- Ignore a payment that is older than the order. Compare `result.MomentumHeight` with the
+  height of `state.Tip()` at the time of the order. This also works with a wrong clock.
 
 When a payment is not confirmed, `Reason` says what is missing. The package has a
 constant for each name, for example `spv.ReasonInsufficientFinality`:
@@ -112,8 +115,10 @@ state, err := spv.LoadTrustedState("state.json", anchor, spv.VerifyOptions{
 })
 ```
 
-`pin` is the fingerprint of these settings. This command prints it. Review the settings
-and [store the pin](#persist-and-resume):
+`pin` is a `[32]byte` with the fingerprint of these settings, and `LoadTrustedState` needs
+it. This command prints it in hexadecimal, as `fingerprint` in `verification_context`, and
+`hex.Decode(pin[:], []byte(text))` reads it. Review the settings and [store the
+pin](#persist-and-resume):
 
 ```sh
 zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 \
@@ -123,7 +128,16 @@ zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 \
 `watch` itself does not take the list. It only follows the headers, and the state file does
 not name the list.
 
-A loaded state does not follow the file. Load it again to see newer momentums.
+A loaded state does not follow the file. Load it again to see newer momentums. If `watch`
+has stopped, or if its nodes stand still, you get no error, only no newer momentums. So
+look at the time of the tip each time:
+
+```go
+tip, _, _ := state.Tip()
+if made, ok := state.TimeAtHeight(tip); !ok || time.Since(made).Abs() > 10*time.Minute {
+	log.Print("watch or its nodes stand still, or this clock is wrong")
+}
+```
 
 ## Select trust inputs
 

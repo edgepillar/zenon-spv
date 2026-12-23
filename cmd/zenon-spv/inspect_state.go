@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/verify"
@@ -225,8 +226,9 @@ func finishInspection(report stateInspectionReport, code int, jsonOutput bool, s
 		return writeInspectionOutput(stderr, stderr, text.Bytes(), code)
 	}
 	w := report.Window
-	fmt.Fprintf(&text, "INSPECTED retained headers: %d/%d\noldest: %d %x\ntip: %d %x\n",
-		w.Count, w.Capacity, w.Oldest.Height, w.Oldest.Hash, w.Tip.Height, w.Tip.Hash)
+	fmt.Fprintf(&text, "INSPECTED retained headers: %d/%d\noldest: %s\ntip: %s\n", w.Count, w.Capacity,
+		momentumText(w.Oldest.Height, w.Oldest.Hash, w.OldestTimestampUnix),
+		momentumText(w.Tip.Height, w.Tip.Hash, w.TipTimestampUnix))
 	if w.DepthEligible == nil {
 		fmt.Fprintln(&text, "depth-eligible heights: none")
 	} else {
@@ -244,6 +246,14 @@ func finishInspection(report stateInspectionReport, code int, jsonOutput bool, s
 		fmt.Fprintln(&text, caveat)
 	}
 	return writeInspectionOutput(stdout, stderr, text.Bytes(), code)
+}
+
+func momentumText(height uint64, hash chain.Hash, unix uint64) string {
+	when := fmt.Sprintf("timestamp %d", unix)
+	if t, ok := chain.UnixTime(unix); ok {
+		when = t.Format(time.RFC3339)
+	}
+	return fmt.Sprintf("%d %x %s", height, hash, when)
 }
 
 func writeInspectionOutput(destination, diagnostics io.Writer, raw []byte, code int) int {

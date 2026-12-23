@@ -86,6 +86,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	replace(`"--retain-headers", "4096"]`, `"--retain-headers", "4096", "--protocol-profile", "profile.json"]`)
 	replace(`"--min-known-producers", "10"]`, `"--min-known-producers", "1"]`) // one key signed all recorded momentums
 	replace("        time.sleep(30)\n", "        break\n")
+	replace("time.time()", "1700000300") // the recorded momentums are from this hour
 	run := func() (string, error) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, "shop.py"), []byte(program), 0o600); err != nil {
@@ -123,10 +124,74 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if strings.Count(out, "\n") != 2 {
 		t.Errorf("unexpected output: %s", out)
 	}
+	// The database holds the times of the momentums.
+	database := func(statement string) string {
+		t.Helper()
+		cmd := exec.Command(python, "-c", "import sqlite3, sys; db = sqlite3.connect('shop.db'); print(*db.execute(sys.argv[1])); db.commit()", statement)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", statement, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if rows := database("SELECT momentum, time, amount FROM payments ORDER BY momentum"); rows != "(5003, 1700000020, 1000) (5007, 1700000060, 2000)" {
+		t.Errorf("recorded payments: %s", rows)
+	}
+	// Amounts compare as numbers. As texts, 1000 would be less than 999.
+	if rows := database("SELECT momentum FROM payments WHERE amount > 999 ORDER BY momentum"); rows != "(5003,) (5007,)" {
+		t.Errorf("payments of more than 999: %s", rows)
+	}
 	// A new process does not count them again.
 	if out := pass(); out != "" {
 		t.Errorf("second pass: %s", out)
 	}
+	// Nodes that stand still give no error. The newest momentum, 5013, is from 1700000120.
+	clock := "1700000300"
+	for now, minutes := range map[string]string{"1700000121": "", "1700000719": "", "1700000720": "10", "1700007320": "120", "1700000120": "0", "1699999820": "-5"} {
+		replace(clock, now)
+		clock = now
+		want := ""
+		if minutes != "" {
+			want = "the newest momentum is " + minutes + " minutes old: still catching up, nodes that stand still, or a wrong clock"
+		}
+		if out := pass(); strings.TrimSpace(out) != want {
+			t.Errorf("at %s: %s", now, out)
+		}
+	}
+	replace(clock, "1700000300")
+	// A database of the first version of the page has no column for the time.
+	database("ALTER TABLE payments RENAME TO newer")
+	database("CREATE TABLE payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, data_hash TEXT)")
+	database("INSERT INTO payments SELECT hash, amount, momentum, data_hash FROM newer WHERE momentum = 5003")
+	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "block 2 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: table payments has no column named time") {
+		t.Errorf("older database: %s", out)
+	}
+	repair := regexp.MustCompile("`python3 -c \"([^\"]+)\"`").FindStringSubmatch(page)
+	if repair == nil {
+		t.Fatal("the page does not tell how to repair an older database")
+	}
+	fix := exec.Command(python, "-c", repair[1])
+	fix.Dir = dir
+	if out, err := fix.CombinedOutput(); err != nil {
+		t.Fatalf("repair: %v: %s", err, out)
+	}
+	if out := pass(); strings.Count(out, "paid: ") != 1 || !strings.Contains(out, "paid: 2000 ") {
+		t.Errorf("repaired database: %s", out)
+	}
+	if rows := database("SELECT momentum, time, amount FROM payments ORDER BY momentum"); rows != "(5003, None, 1000) (5007, 1700000060, 2000)" {
+		t.Errorf("repaired database: %s", rows)
+	}
+	// An amount that does not fit into the table must not keep the other payments from counting.
+	database("DELETE FROM payments")
+	replace(`int(block["amount"])`, `int(block["amount"]) * (2**63 if block["height"] == 1 else 1)`)
+	if out := strings.ReplaceAll(pass(), "\r\n", "\n"); !strings.Contains(out, "block 1 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: Python int too large to convert to SQLite INTEGER\n") || !strings.Contains(out, "paid: 2000 ") {
+		t.Errorf("too large amount: %s", out)
+	}
+	if !strings.Contains(page, "| `too large to convert to SQLite INTEGER` |") {
+		t.Error("the page does not explain a too large amount")
+	}
+	replace(`int(block["amount"]) * (2**63 if block["height"] == 1 else 1)`, `int(block["amount"])`)
 	// The same payments are not for this shop if it has another address or token.
 	const token, otherToken = "zts1znnxxxxxxxxxxxxx9z4ulx", "zts1qsrxxxxxxxxxxxxxmrhjll"
 	for _, change := range [][2]string{{shop, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}} {
@@ -157,12 +222,27 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	}
 	// verify-segment refuses them too, even if the program does not look at the support first.
 	replace("        last = min(last, supported)\n", "")
-	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "ReasonTooFewKnownProducers") {
-		t.Errorf("unknown producers without the first look: %s", out)
+	out = strings.ReplaceAll(pass(), "\r\n", "\n")
+	for _, payment := range payments[:2] {
+		refusal := fmt.Sprintf("block %v of %v: zenon-spv: exit 2: ReasonTooFewKnownProducers\n", payment["height"], payment["address"])
+		if strings.Contains(out, "paid") || !strings.Contains(out, refusal) {
+			t.Errorf("unknown producers without the first look: %s\nwant %s", out, refusal)
+		}
 	}
-	replace(shop, shop[:len(shop)-1]+"q")
-	if out, err := run(); err == nil || !strings.Contains(out, "is mistyped") {
-		t.Errorf("a mistyped address gave %v: %s", err, out)
+	// The page explains this message too.
+	if err := os.Remove(filepath.Join(dir, "known-producers.json")); err != nil {
+		t.Fatal(err)
+	}
+	if out := pass(); strings.TrimSpace(out) != "later: zenon-spv: exit 70: known_producers" {
+		t.Errorf("missing list: %s", out)
+	}
+	mistyped := shop
+	for _, text := range []string{shop[:len(shop)-1] + "q", shop[:len(shop)-1], shop + "q", "z1b" + shop[3:], "Z" + shop[1:], ""} {
+		replace(`"`+mistyped+`"  #`, `"`+text+`"  #`)
+		if out, err := run(); err == nil || strings.TrimSpace(out) != text+" is mistyped" && text != "" {
+			t.Errorf("the address %q gave %v: %s", text, err, out)
+		}
+		mistyped = text
 	}
 }
 

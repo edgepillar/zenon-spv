@@ -52,6 +52,10 @@ type reportResult struct {
 	Proven           []verify.Guarantee       `json:"proven"`
 	NotProven        []verify.Guarantee       `json:"not_proven"`
 	TrustAssumptions []verify.TrustAssumption `json:"trust_assumptions"`
+
+	// Only for the accepted blocks of verify-segment --show-blocks.
+	Block    *acceptedBlock      `json:"block,omitempty"`
+	Momentum *confirmingMomentum `json:"momentum,omitempty"`
 }
 
 // textReport remembers the first failed write. The lines that a reader must not

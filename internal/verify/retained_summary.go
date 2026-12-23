@@ -4,13 +4,17 @@ import "github.com/edgepillar/zenon-spv/internal/chain"
 
 // RetainedSummary describes the effective window under the handle's captured
 // policy. It does not authenticate file provenance, recover evicted ancestry,
-// or establish a proof result. Pointer fields contain detached values.
+// or establish a proof result. Pointer fields contain detached values. The times
+// are the ones that the producers signed, in seconds since 1970. They are separate
+// fields, because readers compare Tip with the same pair in other reports.
 type RetainedSummary struct {
-	Count         int                 `json:"count"`
-	Capacity      int                 `json:"capacity"`
-	Oldest        *chain.HashHeight   `json:"oldest"`
-	Tip           *chain.HashHeight   `json:"tip"`
-	DepthEligible *RetainedDepthRange `json:"depth_eligible"`
+	Count               int                 `json:"count"`
+	Capacity            int                 `json:"capacity"`
+	Oldest              *chain.HashHeight   `json:"oldest"`
+	OldestTimestampUnix uint64              `json:"oldest_timestamp_unix"`
+	Tip                 *chain.HashHeight   `json:"tip"`
+	TipTimestampUnix    uint64              `json:"tip_timestamp_unix"`
+	DepthEligible       *RetainedDepthRange `json:"depth_eligible"`
 }
 
 // RetainedDepthRange includes retained heights with at least W headers after
@@ -35,6 +39,7 @@ func (s VerifiedState) RetainedSummary() (RetainedSummary, error) {
 	first, last := window[0], window[len(window)-1]
 	summary.Oldest = &chain.HashHeight{Hash: first.HeaderHash, Height: first.Height}
 	summary.Tip = &chain.HashHeight{Hash: last.HeaderHash, Height: last.Height}
+	summary.OldestTimestampUnix, summary.TipTimestampUnix = first.TimestampUnix, last.TimestampUnix
 	if last.Height-first.Height >= s.data.opts.Policy.W {
 		summary.DepthEligible = &RetainedDepthRange{FromHeight: first.Height,
 			ThroughHeight: last.Height - s.data.opts.Policy.W}

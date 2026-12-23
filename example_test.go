@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/edgepillar/zenon-spv"
 )
@@ -75,7 +76,8 @@ func ExampleVerifiedState_VerifyAccountBlock() {
 		payment.TokenStandard != znn || payment.Amount.Cmp(price) < 0 {
 		log.Fatal("this block is not the expected payment")
 	}
-	fmt.Printf("%s base units of ZNN from %s, confirmed by momentum %d\n",
-		payment.Amount, spv.FormatAddress(result.TargetAddress), result.MomentumHeight)
-	// Output: 3000 base units of ZNN from z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy, confirmed by momentum 5011
+	paidAt, _ := state.TimeAtHeight(result.MomentumHeight)
+	fmt.Printf("%s base units of ZNN from %s, confirmed by momentum %d at %s\n",
+		payment.Amount, spv.FormatAddress(result.TargetAddress), result.MomentumHeight, paidAt.Format(time.DateTime))
+	// Output: 3000 base units of ZNN from z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy, confirmed by momentum 5011 at 2023-11-14 22:15:00
 }

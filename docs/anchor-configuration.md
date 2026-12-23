@@ -60,6 +60,15 @@ state up to date:
   --retain-headers 4096 --peers "$PEERS"
 ```
 
+To see later whether it still follows the chain, run this in another terminal, in the same
+folder. The time of the `tip` is usually one to three minutes ago:
+
+```bash
+DIR=$HOME/zenon-spv-state
+./zenon-spv inspect-state --genesis-config "$DIR/anchor.json" --state "$DIR/state.json" \
+  --retain-headers 4096
+```
+
 The state keeps 4,096 headers, so blocks of at least the last eleven hours can be
 checked. With the default only one momentum can be checked. Every later command that
 uses this state needs `--retain-headers` too.

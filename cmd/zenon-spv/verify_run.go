@@ -109,6 +109,9 @@ func (ctx verifierContext) verifyProofs(command string, state verify.VerifiedSta
 					ref.BlockIndex, ref.AccountHeader = &bi, &account
 				}
 				out.result(segmentBlockLabel(bi, seg), ref, r)
+				if ctx.showBlocks && bi < len(seg.Blocks) {
+					out.showBlock(state, seg.Blocks[bi], r)
+				}
 			}
 			accumulate(result.Worst())
 		}

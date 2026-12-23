@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/proof"
@@ -399,6 +400,21 @@ func (s VerifiedState) Tip() (height uint64, hash [32]byte, ok bool) {
 func (s VerifiedState) HeaderAtHeight(height uint64) (hash [32]byte, ok bool) {
 	h, ok := s.state.HeaderAtHeight(height)
 	return h.HeaderHash, ok
+}
+
+// TimeAtHeight returns the time of a retained momentum in UTC, when present. The time of
+// the tip tells how old the state is: nodes that stand still, or that are far behind, give
+// no error. The time at Result.MomentumHeight tells when a payment was confirmed.
+//
+// The producer of a momentum sets its time, and the times in a state always increase. The
+// time of a made-up momentum can be wrong. ok is also false for a time after the year 9999,
+// which only a made-up momentum has.
+func (s VerifiedState) TimeAtHeight(height uint64) (t time.Time, ok bool) {
+	h, ok := s.state.HeaderAtHeight(height)
+	if !ok {
+		return time.Time{}, false
+	}
+	return chain.UnixTime(h.TimestampUnix)
 }
 
 func nativeAnchor(anchor GenesisTrustRoot) verify.GenesisTrustRoot {

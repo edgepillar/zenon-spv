@@ -4,16 +4,19 @@ package spv_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/edgepillar/zenon-spv"
 	"github.com/edgepillar/zenon-spv/internal/chain"
@@ -139,6 +142,53 @@ func TestPublicMixedVersionAndRetainedDepth(t *testing.T) {
 	again, err := next.VerifyCommitment(wire(t, proofs), 0)
 	if err != nil || !slices.Equal(again.Proven, []spv.Guarantee{spv.GuaranteeContentInclusion}) {
 		t.Fatal("caller modified subsequent results")
+	}
+}
+
+func TestTimeAtHeight(t *testing.T) {
+	anchor, opts, headers, _ := publicFixture(t)
+	opts.Policy.RetainHeaders = len(headers.Headers) - 1 // the first header is no longer retained
+	state := extendFixture(t, anchor, opts, wire(t, headers))
+	for i, h := range headers.Headers {
+		got, ok := state.TimeAtHeight(h.Height)
+		if i == 0 {
+			if ok || !got.IsZero() {
+				t.Errorf("evicted height %d has the time %v", h.Height, got)
+			}
+			continue
+		}
+		if !ok || got.Unix() != int64(h.TimestampUnix) || got.Location() != time.UTC {
+			t.Errorf("height %d: %v %v, want %d", h.Height, got, ok, h.TimestampUnix)
+		}
+	}
+	tip, _, _ := state.Tip()
+	for _, height := range []uint64{0, anchor.Height, tip + 1, math.MaxUint64} {
+		if got, ok := state.TimeAtHeight(height); ok || !got.IsZero() {
+			t.Errorf("height %d outside the state has the time %v", height, got)
+		}
+	}
+	if got, ok := (spv.VerifiedState{}).TimeAtHeight(tip); ok || !got.IsZero() {
+		t.Errorf("the zero state has the time %v", got)
+	}
+
+	// A header of an invented network can have a time that is not usable.
+	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	invented := proof.HeaderBundle{Version: proof.WireVersion, ChainID: 77, ClaimedGenesis: chain.Hash{1}}
+	previous := invented.ClaimedGenesis
+	for i, unix := range []uint64{1700000000, math.MaxUint64} {
+		h := chain.Header{Version: 1, ChainIdentifier: 77, PreviousHash: previous, Height: uint64(i) + 2, TimestampUnix: unix, PublicKey: key.Public().(ed25519.PublicKey)}
+		h.HeaderHash = h.ComputeHash()
+		h.Signature = ed25519.Sign(key, h.HeaderHash[:])
+		previous = h.HeaderHash
+		invented.Headers = append(invented.Headers, h)
+	}
+	state = extendFixture(t, spv.GenesisTrustRoot{ChainID: 77, Height: 1, HeaderHash: invented.ClaimedGenesis},
+		spv.VerifyOptions{Policy: spv.Policy{W: 1}}, wire(t, invented))
+	if got, ok := state.TimeAtHeight(2); !ok || got.Unix() != 1700000000 {
+		t.Errorf("usable time: %v %v", got, ok)
+	}
+	if got, ok := state.TimeAtHeight(3); ok || !got.IsZero() {
+		t.Errorf("unusable time: %v %v", got, ok)
 	}
 }
 

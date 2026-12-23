@@ -1,9 +1,12 @@
 # Read-only trusted-state inspection
 
-Inspect a saved state without a bundle or RPC refresh:
+Inspect a saved state without a bundle or RPC refresh. The settings must be the ones of the
+state. The first command fits a state that began [at a built-in
+checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint):
 
 ```sh
-./zenon-spv inspect-state --state state.json --json
+./zenon-spv inspect-state --state state.json --genesis-config anchor.json \
+  --retain-headers 4096
 ./zenon-spv inspect-state --state state.json --genesis-config anchor.json \
   --protocol-profile activation.json --schedule producers.json --window medium --json
 ```
@@ -55,7 +58,7 @@ inspection accepts no positional input at all.
 | `error` | Fixed `stage` and `category` for usage/setup failures; otherwise `null`. Raw error text and input paths are excluded. |
 | `persistence` | Always `read_only`. |
 | `verification_context` | Captured [settings and fingerprint](verification-context.md) after successful loading and authorization; otherwise `null`. |
-| `retained_window` | Effective `count`, `capacity`, oldest/tip hash-height references, and optional `depth_eligible` range; otherwise `null`. |
+| `retained_window` | Effective `count`, `capacity`, `oldest`/`tip` hash-height references with their times `oldest_timestamp_unix` and `tip_timestamp_unix`, and optional `depth_eligible` range; otherwise `null`. |
 | `known_producers` | Only with `--known-producers`: the `schedule_hash` of the list, how many producers are `listed`, `active` and `required`, and `through_height`, the last momentum with this support, or `null`. Active producers signed a retained momentum. |
 | `state_trust` | External trust inputs for the inspected state; empty on failure. |
 | `caveats` | Explicit limitations; these are not proof guarantees. |
@@ -68,6 +71,11 @@ For example, heights 4003 through 4009 with `W=6` have one depth-eligible
 height, 4003. Inspecting that same file with `W=60` still succeeds, but reports
 no depth-eligible height. A proof query must independently satisfy every other
 verification requirement.
+
+A time is the one that the producer of the momentum signed, in seconds since 1970. The
+text report shows it in UTC. The report gives no error if `watch` has stopped or if its
+nodes stand still, so compare the time of the tip with the clock. With a running `watch`
+the tip is usually one to three minutes old. The report of `v0.1.0-rc2` has no times.
 
 `--known-producers <path>` reads the producers from a schedule file, and
 `--min-known-producers <N>` sets how many different ones must support a momentum. It is
