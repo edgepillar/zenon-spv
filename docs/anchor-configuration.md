@@ -24,21 +24,41 @@ mkdir -p "$DIR"
 ./zenon-spv inspect-config --json | jq '.verification_context
   | {chain_id: .anchor.chain_id} + (.checkpoints | last)' > "$DIR/anchor.json"
 START=$(jq .height "$DIR/anchor.json")
-./fetch-bundle --peers "$PEERS" --genesis-config "$DIR/anchor.json" \
-  --height $((START + 10)) --count 10 --out "$DIR/seed.json"
-./zenon-spv verify-headers --genesis-config "$DIR/anchor.json" \
-  --state "$DIR/state.json" "$DIR/seed.json"
+TIP=$(curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"ledger.getFrontierMomentum","params":[]}' \
+  | jq .result.height)
 ```
 
-`watch` then verifies every momentum up to the present and stays up to date:
+Now verify every momentum up to the present, in steps of 100,000. In December 2026 a step
+took about half a minute, so this takes about ten minutes from the checkpoint at
+13,000,000:
+
+```bash
+while [ "$START" -lt $((TIP - 20)) ]; do
+  COUNT=$((TIP - 10 - START))
+  if [ "$COUNT" -gt 100000 ]; then COUNT=100000; fi
+  ./fetch-bundle --peers "$PEERS" --genesis-config "$DIR/anchor.json" \
+    --height $((START + COUNT)) --count "$COUNT" --out "$DIR/headers.json" || break
+  ./zenon-spv verify-headers --genesis-config "$DIR/anchor.json" --retain-headers 4096 \
+    --state "$DIR/state.json" "$DIR/headers.json" > "$DIR/report.txt" \
+    || { cat "$DIR/report.txt"; break; }
+  START=$((START + COUNT))
+  echo "verified up to $START of $TIP"
+done
+```
+
+If a step fails, for example because a node does not answer, paste this block again. It
+continues after the last verified step. Then let `watch` keep the state up to date:
 
 ```bash
 ./zenon-spv watch --genesis-config "$DIR/anchor.json" --state "$DIR/state.json" \
-  --peers "$PEERS" --batch-size 1000
+  --retain-headers 4096 --peers "$PEERS"
 ```
 
-At the [measured speed](watch-persistence.md#polling-and-request-bounds), catching up
-from the checkpoint at 13,000,000 takes about 25 minutes in December 2026.
+The state keeps 4,096 headers, so blocks of at least the last eleven hours can be
+checked. With the default only one momentum can be checked. Every later command that
+uses this state needs `--retain-headers` too.
+
 Every header after the checkpoint is checked for its hash, linkage and signature. Who
 was allowed to produce it is checked only with a
 [producer schedule](producer-set-verification.md).

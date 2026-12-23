@@ -124,7 +124,9 @@ frontier query, one range query and one save. On 23 December 2026 a state was
 884,000 momentums behind two public nodes. `watch` verified and saved about 100
 headers per second with the default batch size, 630 with `--batch-size 500` and
 1,200 with `--batch-size 1000`. At these rates the whole gap takes 2.5 hours or 12
-minutes. Batches of 5,000 and 20,000 headers were only about 10 percent faster.
+minutes. Batches of 5,000 and 20,000 headers were only about 10 percent faster. A long
+gap closes faster with [`fetch-bundle` in steps of
+100,000](anchor-configuration.md#start-from-a-built-in-checkpoint).
 
 In both `Loop.Run` and the CLI, a zero batch size selects 60 headers and a
 zero safety margin selects six heights below the agreed median frontier.

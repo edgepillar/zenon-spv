@@ -18,14 +18,16 @@ revision to use them.
 
 A payment is a send block in the payer's account chain. The payer's address and the
 height of the block in that chain identify it. The
-[package example](../example_test.go) shows the whole check with recorded data. With
-live data there are four steps.
+[package example](../example_test.go) shows the whole check with recorded data. A
+program in another language can [use the command
+line](retained-state-queries.md#check-a-payment-from-another-language). With live data
+there are four steps.
 
 **1. Follow the chain.** The state must contain the momentum that confirmed the payment
 and `W` momentums after it. Open the state file of a running [`zenon-spv
 watch`](#open-the-state-of-watch), or [collect
 headers](fetch-bundle.md#headers-for-a-resumed-state) and pass them to `Extend`. Set
-`RetainHeaders` to 4096, so that the state reaches back about eleven hours. With the
+`RetainHeaders` to 4096, so that the state reaches back at least eleven hours. With the
 default only one momentum can be checked.
 
 Without a [producer schedule](#select-trust-inputs), whoever supplies the headers can
@@ -71,6 +73,8 @@ the expected payment:
 - Compare the token standard, not a name, because token names are not unique. ZNN is
   `zts1znnxxxxxxxxxxxxx9z4ulx` and QSR is `zts1qsrxxxxxxxxxxxxxmrhjll`.
 - `Amount` is in base units. ZNN and QSR have 8 decimals, so 1 ZNN is 100,000,000.
+- An embedded contract pays with `spv.BlockTypeContractSend`, for example a reward. Such
+  a block has no signature, so `SIGNATURE_AUTHENTICITY` is not proven for it.
 - Remember the `TargetHash` of every payment you have credited. The same evidence is
   accepted again the next time.
 
@@ -90,9 +94,8 @@ settings are wrong.
 
 ### Open the state of `watch`
 
-[Start from a built-in checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint),
-and run `watch` with `--retain-headers 4096`. A Go program opens the state file with the
-same settings:
+[Start from a built-in checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint)
+and leave `watch` running. A Go program opens the state file with the same settings:
 
 ```go
 state, err := spv.LoadTrustedState("state.json", anchor, spv.VerifyOptions{
