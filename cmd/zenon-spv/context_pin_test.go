@@ -91,6 +91,12 @@ func TestInspectConfigMatchesVerificationWithoutState(t *testing.T) {
 }
 
 func TestInspectConfigErrorsArePrivate(t *testing.T) {
+	// A mainnet anchor that contradicts a built-in checkpoint.
+	conflicting := filepath.Join(t.TempDir(), "PRIVATE_ANCHOR.json")
+	checkpoint := verify.MainnetCheckpoints()[0]
+	checkpoint.HeaderHash[0] ^= 1
+	writeQueryJSON(t, conflicting, map[string]any{
+		"chain_id": verify.MainnetChainID, "height": checkpoint.Height, "header_hash": checkpoint.HeaderHash})
 	for _, tc := range []struct {
 		args  []string
 		code  int
@@ -101,10 +107,16 @@ func TestInspectConfigErrorsArePrivate(t *testing.T) {
 		{[]string{"--rpc", "PRIVATE_RPC"}, 64, "arguments"},
 		{[]string{"PRIVATE_POSITIONAL"}, 64, "arguments"},
 		{[]string{"--genesis-config", "PRIVATE_MISSING"}, 70, "genesis"},
+		{[]string{"--genesis-config", conflicting}, 70, "configuration"},
 	} {
 		r := configurationJSON(t, tc.args, tc.code)
 		if r.Error.Stage != tc.stage {
 			t.Fatal("wrong configuration error stage")
+		}
+		var out, diagnostics bytes.Buffer
+		if code := runInspectConfig(tc.args, &out, &diagnostics); code != tc.code || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
+			!strings.HasSuffix(diagnostics.String(), ": "+inspectionHints[tc.stage]+"\n") {
+			t.Fatalf("text error disclosed an input, reached normal output or named no cause: %s", &diagnostics)
 		}
 	}
 	_, anchor := stateValueBundleFromLongChain(t, 6, nil)

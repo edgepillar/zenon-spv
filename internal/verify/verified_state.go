@@ -268,13 +268,13 @@ func cloneHeaderState(s HeaderState) HeaderState {
 
 func freezeStateOptions(anchor GenesisTrustRoot, opts VerifyOptions) (VerifyOptions, error) {
 	if err := anchor.Validate(); err != nil {
-		return VerifyOptions{}, fmt.Errorf("%w: %v", ErrInvalidRetainedState, err)
+		return VerifyOptions{}, err
 	}
 	if err := validateAnchorCheckpoint(anchor); err != nil {
-		return VerifyOptions{}, fmt.Errorf("%w: %w", ErrInvalidRetainedState, err)
+		return VerifyOptions{}, err
 	}
 	if err := opts.Policy.ValidateRetention(); err != nil {
-		return VerifyOptions{}, fmt.Errorf("%w: %w", ErrInvalidRetainedState, err)
+		return VerifyOptions{}, err
 	}
 	limits := []int64{opts.Policy.MaxBundleBytes, int64(opts.Policy.MaxHeaders), int64(opts.Policy.MaxCommitments),
 		int64(opts.Policy.MaxFlatEvidenceMembers), int64(opts.Policy.MaxTotalFlatEvidenceMembers),

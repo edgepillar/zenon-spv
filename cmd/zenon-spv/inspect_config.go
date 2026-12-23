@@ -108,7 +108,11 @@ func finishConfiguration(report configurationReport, code int, jsonOutput bool, 
 	}
 	var text bytes.Buffer
 	if code != 0 {
-		fmt.Fprintf(&text, "inspect-config: error at %s (%s)\n", report.Error.Stage, report.Error.Category)
+		fmt.Fprintf(&text, "inspect-config: error at %s (%s)", report.Error.Stage, report.Error.Category)
+		if hint := inspectionHints[report.Error.Stage]; hint != "" {
+			fmt.Fprintf(&text, ": %s", hint)
+		}
+		fmt.Fprintln(&text)
 		return writeConfigOutput(stderr, stderr, text.Bytes(), code)
 	}
 	raw, err := json.Marshal(report.Context)

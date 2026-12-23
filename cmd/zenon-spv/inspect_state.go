@@ -31,13 +31,15 @@ type stateInspectionReport struct {
 	noState       bool
 }
 
-// inspectionHints name the usual causes of an error in the text report. The error
-// itself can contain a path or another private value.
+// inspectionHints name the usual causes of an error in the text reports of
+// inspect-state and inspect-config. The error itself can contain a path or another
+// private value.
 var inspectionHints = map[string]string{
 	"arguments":        "see --help",
 	"genesis":          "the anchor cannot be read or is invalid",
 	"protocol_profile": "the activation profile cannot be read or does not fit the anchor",
 	"schedule":         "the producer schedule cannot be read or is for another chain",
+	"configuration":    "the anchor differs from the built-in checkpoint at its height",
 	"state":            "the file is unreadable or damaged, or it was saved with another anchor or activation profile",
 	"context_pin":      "the settings do not have the expected fingerprint",
 }
