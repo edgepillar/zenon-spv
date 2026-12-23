@@ -73,6 +73,8 @@ the expected payment:
 - Compare the token standard, not a name, because token names are not unique. ZNN is
   `zts1znnxxxxxxxxxxxxx9z4ulx` and QSR is `zts1qsrxxxxxxxxxxxxxmrhjll`.
 - `Amount` is in base units. ZNN and QSR have 8 decimals, so 1 ZNN is 100,000,000.
+- An embedded contract pays with `spv.BlockTypeContractSend`, for example a reward. Such
+  a block has no signature, so `SIGNATURE_AUTHENTICITY` is not proven for it.
 - Remember the `TargetHash` of every payment you have credited. The same evidence is
   accepted again the next time.
 
