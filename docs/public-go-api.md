@@ -82,8 +82,9 @@ the expected payment:
   a block has no signature, so `SIGNATURE_AUTHENTICITY` is not proven for it.
 - Remember the `TargetHash` of every payment you have credited. The same evidence is
   accepted again the next time.
-- `state.TimeAtHeight(result.MomentumHeight)` is the time of the payment. Ignore a payment
-  that is older than the order, and allow ten minutes for a wrong clock.
+- `state.TimeAtHeight(result.MomentumHeight)` tells when the payment was confirmed, in UTC.
+- Ignore a payment that is older than the order. Compare `result.MomentumHeight` with the
+  height of `state.Tip()` at the time of the order. This also works with a wrong clock.
 
 When a payment is not confirmed, `Reason` says what is missing. The package has a
 constant for each name, for example `spv.ReasonInsufficientFinality`:
@@ -114,8 +115,10 @@ state, err := spv.LoadTrustedState("state.json", anchor, spv.VerifyOptions{
 })
 ```
 
-`pin` is the fingerprint of these settings. This command prints it. Review the settings
-and [store the pin](#persist-and-resume):
+`pin` is a `[32]byte` with the fingerprint of these settings, and `LoadTrustedState` needs
+it. This command prints it in hexadecimal, as `fingerprint` in `verification_context`, and
+`hex.Decode(pin[:], []byte(text))` reads it. Review the settings and [store the
+pin](#persist-and-resume):
 
 ```sh
 zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 \
@@ -131,8 +134,8 @@ look at the time of the tip each time:
 
 ```go
 tip, _, _ := state.Tip()
-if made, ok := state.TimeAtHeight(tip); !ok || time.Since(made) > 10*time.Minute {
-	log.Print("new payments wait: watch or its nodes stand still")
+if made, ok := state.TimeAtHeight(tip); !ok || time.Since(made).Abs() > 10*time.Minute {
+	log.Print("watch or its nodes stand still, or this clock is wrong")
 }
 ```
 

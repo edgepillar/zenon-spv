@@ -124,25 +124,60 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if strings.Count(out, "\n") != 2 {
 		t.Errorf("unexpected output: %s", out)
 	}
-	query := exec.Command(python, "-c", "import sqlite3; print(*sqlite3.connect('shop.db').execute('SELECT momentum, time, amount FROM payments ORDER BY momentum'))")
-	query.Dir = dir
-	if rows, err := query.CombinedOutput(); err != nil || strings.TrimSpace(string(rows)) != "(5003, 1700000020, '1000') (5007, 1700000060, '2000')" {
-		t.Errorf("recorded payments: %s %v", rows, err)
+	// The database holds the times of the momentums.
+	database := func(statement string) string {
+		t.Helper()
+		cmd := exec.Command(python, "-c", "import sqlite3, sys; db = sqlite3.connect('shop.db'); print(*db.execute(sys.argv[1])); db.commit()", statement)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", statement, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if rows := database("SELECT momentum, time, amount FROM payments ORDER BY momentum"); rows != "(5003, 1700000020, '1000') (5007, 1700000060, '2000')" {
+		t.Errorf("recorded payments: %s", rows)
 	}
 	// A new process does not count them again.
 	if out := pass(); out != "" {
 		t.Errorf("second pass: %s", out)
 	}
 	// Nodes that stand still give no error. The newest momentum, 5013, is from 1700000120.
-	replace("1700000300", "1700000779")
-	if out := pass(); out != "" {
-		t.Errorf("a momentum of ten minutes ago: %s", out)
+	clock := "1700000300"
+	for now, minutes := range map[string]string{"1700000121": "", "1700000719": "", "1700000720": "10", "1700007320": "120", "1700000120": "0", "1699999820": "-5"} {
+		replace(clock, now)
+		clock = now
+		want := ""
+		if minutes != "" {
+			want = "the newest momentum is " + minutes + " minutes old: the nodes stand still, or this clock is wrong"
+		}
+		if out := pass(); strings.TrimSpace(out) != want {
+			t.Errorf("at %s: %s", now, out)
+		}
 	}
-	replace("1700000779", "1700000780")
-	if out := pass(); strings.TrimSpace(out) != "the newest momentum is 11 minutes old, so new payments wait" {
-		t.Errorf("a momentum of eleven minutes ago: %s", out)
+	replace(clock, "1700000300")
+	// A database of the first version of the page has no column for the time.
+	database("ALTER TABLE payments RENAME TO newer")
+	database("CREATE TABLE payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, data_hash TEXT)")
+	database("INSERT INTO payments SELECT hash, amount, momentum, data_hash FROM newer WHERE momentum = 5003")
+	if out := pass(); strings.TrimSpace(out) != "later: table payments has no column named time" {
+		t.Errorf("older database: %s", out)
 	}
-	replace("1700000780", "1700000300")
+	repair := regexp.MustCompile("`python3 -c \"([^\"]+)\"`").FindStringSubmatch(page)
+	if repair == nil {
+		t.Fatal("the page does not tell how to repair an older database")
+	}
+	fix := exec.Command(python, "-c", repair[1])
+	fix.Dir = dir
+	if out, err := fix.CombinedOutput(); err != nil {
+		t.Fatalf("repair: %v: %s", err, out)
+	}
+	if out := pass(); strings.Count(out, "paid: ") != 1 || !strings.Contains(out, "paid: 2000 ") {
+		t.Errorf("repaired database: %s", out)
+	}
+	if rows := database("SELECT momentum, time, amount FROM payments ORDER BY momentum"); rows != "(5003, None, 1000) (5007, 1700000060, 2000)" {
+		t.Errorf("repaired database: %s", rows)
+	}
 	// The same payments are not for this shop if it has another address or token.
 	const token, otherToken = "zts1znnxxxxxxxxxxxxx9z4ulx", "zts1qsrxxxxxxxxxxxxxmrhjll"
 	for _, change := range [][2]string{{shop, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}} {

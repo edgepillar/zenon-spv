@@ -60,8 +60,8 @@ state up to date:
   --retain-headers 4096 --peers "$PEERS"
 ```
 
-To see later whether it still follows the chain, run this in another terminal. The time of
-the `tip` is usually one to three minutes ago:
+To see later whether it still follows the chain, run this in another terminal, in the same
+folder. The time of the `tip` is usually one to three minutes ago:
 
 ```bash
 DIR=$HOME/zenon-spv-state

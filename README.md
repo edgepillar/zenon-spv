@@ -342,9 +342,9 @@ bundle or RPC refresh:
 
 Supply the matching anchor/profile for non-default state. See
 [state inspection](docs/state-inspection.md) for effective window/depth ranges
-and the distinction between successful inspection and proof verification. A build of
-`main` also shows the time of the `tip`, which tells whether `watch` still follows the
-chain.
+and the distinction between successful inspection and proof verification. In a build of
+`main`, `tip_timestamp_unix` is the time of the tip. It tells whether `watch` still
+follows the chain.
 
 ## Subcommand cheatsheet
 

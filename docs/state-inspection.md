@@ -1,9 +1,12 @@
 # Read-only trusted-state inspection
 
-Inspect a saved state without a bundle or RPC refresh:
+Inspect a saved state without a bundle or RPC refresh. The settings must be the ones of the
+state. The first command fits a state that began [at a built-in
+checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint):
 
 ```sh
-./zenon-spv inspect-state --state state.json --json
+./zenon-spv inspect-state --state state.json --genesis-config anchor.json \
+  --retain-headers 4096
 ./zenon-spv inspect-state --state state.json --genesis-config anchor.json \
   --protocol-profile activation.json --schedule producers.json --window medium --json
 ```

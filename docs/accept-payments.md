@@ -124,9 +124,9 @@ def checkable():
     """Follow the chain by up to 1,000 momentums. Returns the first and the last momentum that can be checked."""
     run("zenon-spv", "watch", "--once", *STATE, *PEERS, "--batch-size", "1000")
     state = json.loads(run("zenon-spv", "inspect-state", *STATE, *PRODUCERS, "--json"))
-    minutes = int(time.time() - state["retained_window"]["tip_timestamp_unix"]) // 60
-    if minutes > 10:
-        print(f"the newest momentum is {minutes} minutes old, so new payments wait")
+    age = time.time() - state["retained_window"]["tip_timestamp_unix"]
+    if not 0 < age < 600:
+        print(f"the newest momentum is {age / 60:.0f} minutes old: the nodes stand still, or this clock is wrong")
     span = state["retained_window"]["depth_eligible"]
     last = span["through_height"]
     if PRODUCERS:
@@ -169,7 +169,7 @@ def check_payments(db):
         ours = block["to_address"] == SHOP and block["token_standard"] == TOKEN and block["block_type"] in (2, 4)
         amount = block["amount"] if ours else "0"
         with db:  # one transaction, so settle the order here as well
-            new = db.execute("INSERT OR IGNORE INTO payments VALUES (?, ?, ?, ?, ?)",
+            new = db.execute("INSERT OR IGNORE INTO payments (hash, amount, momentum, time, data_hash) VALUES (?, ?, ?, ?, ?)",
                              (block["hash"], amount, momentum["height"], momentum["timestamp_unix"], block["data_hash"])).rowcount
         if new and amount != "0":
             print("paid:", amount, "by", payer, "in block", block["hash"])
@@ -196,8 +196,10 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   Python `hashlib.sha3_256(b"order 1234").hexdigest()`.
 - Do not accept the hash of a block as proof that this customer paid. Everybody can copy
   it from an explorer.
-- Ignore a payment that is older than the order. `time` is the time of its momentum, in
-  seconds since 1970. Allow ten minutes for a wrong clock.
+- Ignore a payment that is older than the order. Compare its `momentum` with the height of
+  the `tip` in `inspect-state` at the time of the order. This also works with a wrong
+  clock. `time` tells when the momentum was made, in seconds since 1970, for example for
+  your bookkeeping.
 - Mark the order as paid in the transaction that records the payment. Then a crash
   cannot separate the two.
 - Calculate prices with integers or `Decimal`. `1.1 * 10**8` is 110000000.00000001, and an
@@ -210,9 +212,11 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | The program prints | Meaning |
 | --- | --- |
 | nothing | It is too early, or the payment went to another address. |
-| `the newest momentum is … minutes old` | The nodes stand still or are far behind, or the clock of this computer is wrong. After a pause the program is still catching up. The payments count when the state reaches them. |
+| `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
+| `later: 'tip_timestamp_unix'` | The programs are older than this page. Build them again from `main`. |
+| `later:` with `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
 | `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state. Stop the program, and find out who is right. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. |
