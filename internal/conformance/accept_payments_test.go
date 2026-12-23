@@ -4,6 +4,7 @@ package conformance_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,6 +140,42 @@ func (p *shopProgram) database(statement string) string {
 		p.t.Fatalf("%s: %v: %s", statement, err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// documentedCommands returns the first shell block of a section. The test is skipped where
+// nobody can run it.
+func documentedCommands(t *testing.T, name, heading string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the page has commands for a Unix shell")
+	}
+	for _, tool := range []string{"bash", "jq"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(err)
+		}
+	}
+	_, section, _ := strings.Cut(readPage(t, name), "\n## "+heading+"\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	_, commands, _ := strings.Cut(section, "```bash\n")
+	commands, _, found := strings.Cut(commands, "```\n")
+	if !found {
+		t.Fatalf("%s has no commands under %q", name, heading)
+	}
+	return commands
+}
+
+// shell runs commands in the folder of the program and stops at the first error.
+func (p *shopProgram) shell(commands string) (string, error) {
+	p.t.Helper()
+	for name, path := range p.bins {
+		if err := os.Symlink(path, filepath.Join(p.dir, name)); err != nil && !errors.Is(err, fs.ErrExist) {
+			p.t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", "-c", "set -e\n"+commands)
+	cmd.Dir = p.dir
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 func TestDocumentedPaymentProgram(t *testing.T) {
@@ -278,14 +315,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 // When the network starts version 2 momentums, the program stops until its owner follows
 // docs/header-versions.md. Payments that were not deep enough before must count after it.
 func TestPaymentsCountAfterVersion2Starts(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the page has commands for a Unix shell")
-	}
-	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(err)
-		}
-	}
+	commands := documentedCommands(t, "header-versions.md", "Continue after a network starts v2")
 	p := newShopProgram(t, false)
 	p.peer.frontier.Store(5014) // the state ends at 5008, the last momentum of version 1
 	if out := p.pass(); out != "" {
@@ -296,22 +326,9 @@ func TestPaymentsCountAfterVersion2Starts(t *testing.T) {
 		t.Fatalf("version 2 has started: %s", out)
 	}
 
-	_, section, _ := strings.Cut(readPage(t, "header-versions.md"), "\n## Continue after a network starts v2\n")
-	_, commands, _ := strings.Cut(section, "```bash\n")
-	commands, _, found := strings.Cut(commands, "```\n")
-	if !found {
-		t.Fatal("the page has no commands for the switch")
-	}
-	for name, path := range p.bins {
-		if err := os.Symlink(path, filepath.Join(p.dir, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	follow := func(commands string) {
 		t.Helper()
-		shell := exec.Command("bash", "-c", "set -e\nV2=5009 PEERS="+p.nodes+"\n"+commands)
-		shell.Dir = p.dir
-		if out, err := shell.CombinedOutput(); err != nil {
+		if out, err := p.shell("V2=5009 PEERS=" + p.nodes + "\n" + commands); err != nil {
 			t.Fatalf("the commands of the page: %v: %s", err, out)
 		}
 	}
@@ -345,6 +362,121 @@ func TestPaymentsCountAfterVersion2Starts(t *testing.T) {
 	p.database("DELETE FROM payments")
 	if out := p.pass(); strings.Count(out, "paid: ") != 2 || strings.Count(out, "\n") != 2 {
 		t.Errorf("the state with the new profile does not hold the payments: %s", out)
+	}
+}
+
+// otherBranch gives the program a state with some of the recorded momentums and then with
+// others up to 5008, as when the network has replaced its last momentums.
+func (p *shopProgram) otherBranch(recorded int, profile *verify.ProtocolProfile) {
+	p.t.Helper()
+	c, bundle := delayedInclusionBundle(p.t)
+	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
+	headers := slices.Clone(bundle.Headers[:8])
+	previous := c.Chain.Anchor.HeaderHash
+	for i := range headers {
+		if h := &headers[i]; i >= recorded {
+			h.PreviousHash, h.TimestampUnix = previous, h.TimestampUnix+1
+			h.PublicKey, h.ContentHash = key.Public().(ed25519.PublicKey), chain.MomentumContentHash(nil)
+			h.HeaderHash = h.ComputeHash()
+			h.Signature = ed25519.Sign(key, h.HeaderHash[:])
+		}
+		previous = headers[i].HeaderHash
+	}
+	policy := verify.DefaultPolicy()
+	policy.RetainHeaders, policy.ProtocolProfile = 4096, profile
+	state, err := verify.NewVerifiedState(c.Chain.Anchor, verify.VerifyOptions{Policy: policy})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	result, state := state.Extend(headers)
+	if result.Outcome != verify.OutcomeAccept {
+		p.t.Fatal(result)
+	}
+	if err := state.Save(filepath.Join(p.dir, "state.json")); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// When the network has replaced its last momentums, the program stops until its owner
+// follows docs/anchor-configuration.md.
+func TestPaymentsCountAfterAReplacedBranch(t *testing.T) {
+	commands := func(p *shopProgram) string {
+		text := documentedCommands(t, "anchor-configuration.md", "Start again from an older momentum")
+		const settings = "DIR=$HOME/zenon-spv-state PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997\n"
+		for _, part := range []string{settings, "$((START + 10))", "--count 10 "} {
+			if strings.Count(text, part) != 1 {
+				t.Fatalf("the commands do not contain %q once", part)
+			}
+		}
+		// Only eight recorded momentums have version 1, so ten would need a profile.
+		return strings.NewReplacer(settings, "DIR='"+p.dir+"' PEERS='"+p.nodes+"'\n", "START + 10", "START + 7", "--count 10 ", "--count 7 ").Replace(text)
+	}
+	tip := func(p *shopProgram, state string, settings ...string) string {
+		t.Helper()
+		result := runQueryCLI(t, p.bins["zenon-spv"], append([]string{"inspect-state", "--json", "--retain-headers", "4096", "--state", filepath.Join(p.dir, state)}, settings...)...)
+		var report struct {
+			Window verify.RetainedSummary `json:"retained_window"`
+		}
+		if err := json.Unmarshal(result.stdout, &report); result.code != 0 || err != nil {
+			t.Fatalf("exit %d: %s%s", result.code, result.stdout, result.stderr)
+		}
+		return fmt.Sprintf("%d %x", report.Window.Tip.Height, report.Window.Tip.Hash)
+	}
+	c, bundle := delayedInclusionBundle(t)
+	right := fmt.Sprintf("5008 %x", bundle.Headers[7].HeaderHash)
+
+	p := newShopProgram(t, false)
+	p.otherBranch(4, nil)
+	p.peer.frontier.Store(5014)
+	if out := p.pass(); !strings.HasPrefix(out, "later: ") || !strings.Contains(out, "ReasonRetainedHeaderMismatch") || strings.Count(out, "\n") != 1 {
+		t.Fatalf("other momentums in the state: %s", out)
+	}
+	if out, err := p.shell(commands(p)); err != nil {
+		t.Fatalf("the commands of the page: %v: %s", err, out)
+	}
+	// A state with the default size would drop its first momentums again.
+	if small := runQueryCLI(t, p.bins["zenon-spv"], "inspect-state", "--genesis-config", filepath.Join(p.dir, "anchor-new.json"), "--state", filepath.Join(p.dir, "state-new.json")); small.code != 70 || !bytes.Contains(small.stderr, []byte("the state was saved with --retain-headers")) {
+		t.Errorf("the new state does not keep 4,096 headers: exit %d: %s%s", small.code, small.stdout, small.stderr)
+	}
+	p.replace(`"anchor.json"`, `"anchor-new.json"`)
+	p.replace(`"state.json"`, `"state-new.json"`)
+	if out := p.pass(); out != "" {
+		t.Errorf("with the new state: %s", out)
+	}
+	if got := tip(p, "state-new.json", "--genesis-config", filepath.Join(p.dir, "anchor-new.json")); got != right {
+		t.Errorf("the new state ends at %s, want %s", got, right)
+	}
+
+	// With another branch from the beginning, the commands must fail as the page says.
+	p = newShopProgram(t, false)
+	p.otherBranch(0, nil)
+	p.peer.frontier.Store(5014)
+	const message = "fetched momentum disagrees with --genesis-config"
+	if out, err := p.shell(commands(p)); err == nil || !strings.Contains(out, message) {
+		t.Errorf("another branch from the beginning: %v: %s", err, out)
+	}
+	if !strings.Contains(readPage(t, "anchor-configuration.md"), "`"+message+"`") {
+		t.Error("the page does not explain this message")
+	}
+
+	// A state with a profile needs a new one for its new anchor. Here the payments count too.
+	opts, _ := delayedOptions(t, c)
+	p = newShopProgram(t, true)
+	p.otherBranch(4, opts.Policy.ProtocolProfile)
+	p.peer.frontier.Store(5019)
+	if out := p.pass(); !strings.HasPrefix(out, "later: zenon-spv: exit 1: ") || !strings.Contains(out, "ReasonBrokenLinkage") {
+		t.Fatalf("other momentums in a state with a profile: %s", out)
+	}
+	withProfile := strings.Replace(documentedCommands(t, "header-versions.md", "Continue after a network starts v2"),
+		"--genesis-config anchor.json", "--genesis-config anchor.json --protocol-profile profile.json", 1)
+	if out, err := p.shell("V2=5009 PEERS=" + p.nodes + "\n" + withProfile); err != nil {
+		t.Fatalf("the commands with a profile: %v: %s", err, out)
+	}
+	p.replace(`"anchor.json"`, `"anchor-v2.json"`)
+	p.replace(`"state.json"`, `"state-v2.json"`)
+	p.replace(`"profile.json"`, `"activation-v2.json"`)
+	if out := p.pass(); strings.Count(out, "\n") != 2 || strings.Count(out, "paid: 1000 ") != 1 || strings.Count(out, "paid: 2000 ") != 1 {
+		t.Errorf("with the new state and profile: %s", out)
 	}
 }
 

@@ -80,6 +80,42 @@ make up headers, with payments in them. Before you rely on a block, check it wit
 [producer schedule](producer-set-verification.md) also checks who was allowed to produce
 each momentum, but only for a range that already exists.
 
+## Start again from an older momentum
+
+If the nodes have other momentums than the state, `watch` reports
+`ReasonRetainedHeaderMismatch` or `ReasonBrokenLinkage`, and the state no longer changes.
+Find out who is right. Compare the hash and height of the `tip` in `inspect-state` with an
+explorer, or with a node that you do not use.
+
+If the state is right, use other nodes. If it is wrong, then the network has replaced its
+last momentums, or earlier nodes made some up. Make a new state with nodes that have the
+right momentums. It begins at the oldest momentum of the old one:
+
+```bash
+DIR=$HOME/zenon-spv-state PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
+./zenon-spv inspect-state --state "$DIR/state.json" --genesis-config "$DIR/anchor.json" \
+  --retain-headers 4096 --json \
+  | jq '{chain_id: .verification_context.anchor.chain_id,
+         height: .retained_window.oldest.height,
+         header_hash: .retained_window.oldest.hash}' > "$DIR/anchor-new.json"
+START=$(jq .height "$DIR/anchor-new.json")
+./fetch-bundle --genesis-config "$DIR/anchor-new.json" --peers "$PEERS" \
+  --height $((START + 10)) --count 10 --out "$DIR/headers-new.json"
+./zenon-spv verify-headers --genesis-config "$DIR/anchor-new.json" --retain-headers 4096 \
+  --state "$DIR/state-new.json" "$DIR/headers-new.json"
+```
+
+Then use `anchor-new.json` and `state-new.json` instead of the old files. `watch` catches
+up in a few minutes, and the new state holds the same heights as the old one, now with the
+right momentums. So the payments in them can still be checked.
+
+If the nodes have another momentum even at the beginning of the state, `fetch-bundle` ends
+with `fetched momentum disagrees with --genesis-config`. Then take an older copy of the
+state, or [start from the checkpoint](#start-from-a-built-in-checkpoint) again.
+
+An activation profile belongs to one anchor. For a state with a profile, use [the commands
+that make a new one](header-versions.md#continue-after-a-network-starts-v2) too.
+
 ## File format
 
 ```json

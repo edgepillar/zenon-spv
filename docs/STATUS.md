@@ -182,6 +182,8 @@ an inclusion accepted without its evidence. On `main`:
   the oldest momentum of the old one. They used its tip, so a payment of the last minutes
   before the switch could no longer be checked. They also failed for a state with
   `--retain-headers`.
+- When the network has replaced its last momentums, a state with the old ones no longer
+  changes. A guide now says [how to go on](anchor-configuration.md#start-again-from-an-older-momentum).
 - Encoding `spv.VerifiedState` as JSON fails instead of writing `{}`.
 - On Linux and macOS a state path through `symlink/..` locks the directory that
   the state file is in. Two writers could hold different locks for one file.
