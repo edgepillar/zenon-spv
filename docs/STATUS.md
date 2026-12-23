@@ -152,6 +152,13 @@ change in the list below: a header for another chain is `REJECT` with a protocol
 too. Bundles and checkpoints from live nodes were identical, and producer schedules had
 the same `schedule_hash`. A state file of rc2 also works with `--known-producers`.
 
+On 23 December 2026 `watch` from `52f61ed` followed the two public nodes for three hours.
+Each of its 1,034 ticks ended in a saved state, without a refusal or an error. After the
+first minute it was six or seven momentums behind the nodes. It used at most 23 MB of
+memory, 19 open files and two connections, and about as much at the end as at the
+beginning. It was also [killed 1,000 times](watch-persistence.md#filesystem-boundary), and
+no state was lost. These were our own runs on macOS.
+
 Internal code reviews of `main` on 22 and 23 December 2026, a reading of the released
 code that they did not cover, trials by AI agents in the role of new users, and trials
 with full disks, wrong inputs and failing peers found defects that are also in rc2. This

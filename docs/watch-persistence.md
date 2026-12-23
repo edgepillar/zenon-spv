@@ -282,6 +282,13 @@ back. The running loop still withholds ACCEPT and retains its previous
 in-memory state; a later restart may load the newly written state. This
 is not an assertion that every save error preserves the previous file.
 
+A program that is killed during a save leaves the previous or the new state in place. If
+the new file was not finished, it stays next to the state as `.spv-state-*`, with up to
+the size of the state. No program reads it, so you can delete it when no writer runs. On
+23 December 2026 we killed `watch` 1,000 times with SIGKILL on macOS, 554 times before
+the new file was in place. The state could be opened every time, and its tip never went
+back. We did not test a power cut.
+
 Windows retains best-effort replacement behavior and skips directory
 sync. This path does not establish the same crash-durability guarantee.
 A program that holds the state file open can also make a Windows save fail;
