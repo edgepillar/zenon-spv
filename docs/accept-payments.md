@@ -142,7 +142,7 @@ def verified(payer, height, momentum):
         bundle = folder + "/bundle.json"
         run("fetch-bundle", *PEERS, *ANCHOR, "--proof-only", "--height", str(momentum), "--count", "1",
             "--segments", f"{payer}:{height}", "--out", bundle)
-        run("zenon-spv", "verify-segment", "--retained-only", *STATE, bundle)
+        run("zenon-spv", "verify-segment", "--retained-only", *STATE, *PRODUCERS, bundle)
         with open(bundle) as file:
             return json.load(file)["segments"][0]["blocks"][0]
 

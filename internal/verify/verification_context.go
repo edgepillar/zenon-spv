@@ -22,7 +22,9 @@ type VerificationContext struct {
 	Policy            ContextPolicy         `json:"policy"`
 	ProtocolProfile   *ContextProtocolRules `json:"protocol_profile"`
 	Producer          ContextProducer       `json:"producer"`
-	Checkpoints       []Checkpoint          `json:"checkpoints"`
+	// KnownProducers only occur in schema 3, which has no other new field.
+	KnownProducers *ContextKnownProducers `json:"known_producers,omitempty"`
+	Checkpoints    []Checkpoint           `json:"checkpoints"`
 }
 
 // ContextPolicy includes every captured resource and depth limit. Zero resource
@@ -58,6 +60,12 @@ type ContextProducer struct {
 	Source       string      `json:"source"`
 	Kind         string      `json:"kind"` // disabled, schedule, or custom
 	ScheduleHash *chain.Hash `json:"schedule_hash"`
+}
+
+// ContextKnownProducers names the list by the hash of its schedule file.
+type ContextKnownProducers struct {
+	ScheduleHash chain.Hash `json:"schedule_hash"`
+	Minimum      int64      `json:"minimum"`
 }
 
 var (
@@ -108,6 +116,10 @@ func (s VerifiedState) VerificationContext() (VerificationContext, error) {
 	if p.RetainHeaders != 0 {
 		c.SchemaVersion, c.Policy.RetainHeaders = 2, int64(p.RetainHeaders)
 	}
+	if known := s.data.opts.KnownProducers; known.enabled() {
+		c.SchemaVersion = 3
+		c.KnownProducers = &ContextKnownProducers{ScheduleHash: known.Known.scheduleHash, Minimum: int64(known.Minimum)}
+	}
 	if p.ProtocolProfile != nil {
 		profile := p.ProtocolProfile
 		c.ProtocolProfile = &ContextProtocolRules{Version: profile.Version,
@@ -149,9 +161,12 @@ func (s VerifiedState) VerificationContextJSON() ([]byte, error) {
 // whitespace and object-key ordering must not change the settings identity.
 func contextFingerprint(c VerificationContext) chain.Hash {
 	d := sha3.New256()
-	if c.SchemaVersion == 2 {
+	switch c.SchemaVersion {
+	case 3:
+		_, _ = d.Write([]byte("zenon-spv/verification-context/v3\x00"))
+	case 2:
 		_, _ = d.Write([]byte("zenon-spv/verification-context/v2\x00"))
-	} else {
+	default:
 		_, _ = d.Write([]byte("zenon-spv/verification-context/v1\x00"))
 	}
 	var buf [8]byte
@@ -166,7 +181,7 @@ func contextFingerprint(c VerificationContext) chain.Hash {
 	_, _ = d.Write(c.Anchor.HeaderHash[:])
 	p := c.Policy
 	u64(p.W)
-	if c.SchemaVersion == 2 {
+	if c.SchemaVersion >= 2 {
 		u64(uint64(p.RetainHeaders))
 	}
 	for _, v := range []int64{p.MaxBundleBytes, p.MaxHeaders, p.MaxCommitments, p.MaxFlatEvidenceMembers,
@@ -190,6 +205,10 @@ func contextFingerprint(c VerificationContext) chain.Hash {
 	} else {
 		u64(1)
 		_, _ = d.Write(c.Producer.ScheduleHash[:])
+	}
+	if c.SchemaVersion == 3 {
+		_, _ = d.Write(c.KnownProducers.ScheduleHash[:])
+		u64(uint64(c.KnownProducers.Minimum))
 	}
 	u64(uint64(len(c.Checkpoints)))
 	for _, cp := range c.Checkpoints {

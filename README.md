@@ -49,7 +49,7 @@ This is **not a full Zenon light client.** See [`docs/trust-model.md`](docs/trus
 | Capability | Status |
 |---|---|
 | **State-value verification** (balance or typed state at H) | **Refused by design.** Supported native profiles have no accepted state-root path. Experimental v3 preparation does not enable `STATE_VALUE_INCLUSION`. |
-| **Producer-set authorization by default** | Opt-in via `--schedule <path>` (operator-attested per-momentum schedule). Without it: tier-1 caveat ("not enforced"). A schedule cannot cover new momentums. For these, a program can require the support of [known producers](docs/producer-set-verification.md#11-known-producers). |
+| **Producer-set authorization by default** | Opt-in via `--schedule <path>` (operator-attested per-momentum schedule). Without it: tier-1 caveat ("not enforced"). A schedule cannot cover new momentums. For these, `--known-producers` accepts a block only if [known producers](docs/producer-set-verification.md#11-known-producers) support its momentum. |
 | **Chain-derived producer-set transitions** | Deferred; the release-time operator-attested schedule is the bridge available today. |
 | **libp2p / WebRTC peer transport** | Current transport is HTTPS JSON-RPC. |
 | **Sentinel/Sentry attestation as state proof** | Possible future track. If pursued, lands as a distinct mode with its own `Guarantee` value, never under `STATE_VALUE_INCLUSION`. See [`docs/sentry-sentinel-role.md`](docs/sentry-sentinel-role.md). |

@@ -70,8 +70,9 @@ verification requirement.
 
 `--known-producers <path>` reads the producers from a schedule file, and
 `--min-known-producers <N>` sets how many different ones must support a momentum. It is
-10 by default. The nodes that supplied the momentums can have made up those above
-`through_height`. The state must keep more headers than this number, so select
+10 by default. With the same options, `verify-segment` and `verify-commitment` accept
+blocks up to `through_height`. The nodes that supplied the momentums can have made up those
+above it. The state must keep at least this number of headers, so select
 `--retain-headers` too. A list or a number that cannot be used ends in exit 70 at
 `known_producers`, and an incomplete selection in exit 64. See [known
 producers](producer-set-verification.md#11-known-producers).

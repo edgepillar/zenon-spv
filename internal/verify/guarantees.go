@@ -40,6 +40,7 @@ const (
 	TrustRPCQuorum                TrustAssumption = "TRUST_RPC_QUORUM"
 	TrustExternalProducerSchedule TrustAssumption = "TRUST_EXTERNAL_PRODUCER_SCHEDULE"
 	TrustRetainedWindowDepth      TrustAssumption = "TRUST_RETAINED_WINDOW_DEPTH"
+	TrustKnownProducers           TrustAssumption = "TRUST_KNOWN_PRODUCERS"
 )
 
 // WithProven returns a copy of r with guarantees added to Proven.

@@ -66,6 +66,51 @@ func TestConsumerContextFingerprintVectors(t *testing.T) {
 	}
 }
 
+// Python calculated both fingerprints, see internal/testdata/verification-context/README.md.
+func TestConsumerAcceptsKnownProducerContexts(t *testing.T) {
+	raw, err := os.ReadFile("../../internal/testdata/verification-context/v3-known-producers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decode := func(raw []byte) (settings, bool) {
+		var c settings
+		return c, decodeExact(raw, &c)
+	}
+	valid, ok := decode(raw)
+	if !ok || !validContext(valid) {
+		t.Fatal("the stored context is refused")
+	}
+	legacy := valid
+	legacy.Policy.RetainHeaders = nil
+	legacy.Fingerprint = "38876b53c1a2de1be2dc094489949a1663c91b23c3ceae94cd7e298fbfcb355f"
+	if !validContext(legacy) {
+		t.Error("the legacy capacity is refused")
+	}
+	for name, change := range map[string]func(*settings){
+		"schema 2 with them":    func(c *settings) { c.Version = 2 },
+		"schema 1 with them":    func(c *settings) { c.Version, c.Policy.RetainHeaders = 1, nil },
+		"schema 3 without them": func(c *settings) { c.KnownProducers = nil },
+		"schema 4":              func(c *settings) { c.Version = 4 },
+		"no minimum":            func(c *settings) { c.KnownProducers.Minimum = 0 },
+		"another minimum":       func(c *settings) { c.KnownProducers.Minimum++ },
+		"no list":               func(c *settings) { c.KnownProducers.ScheduleHash = strings.Repeat("0", 64) },
+		"another list":          func(c *settings) { c.KnownProducers.ScheduleHash = strings.Repeat("d", 64) },
+		"a mistyped list":       func(c *settings) { c.KnownProducers.ScheduleHash = strings.Repeat("D", 64) },
+		"no capacity":           func(c *settings) { *c.Policy.RetainHeaders = 0 },
+	} {
+		c, _ := decode(raw)
+		change(&c)
+		if validContext(c) {
+			t.Errorf("%s: accepted with the stored fingerprint", name)
+		}
+		// A fingerprint that fits the changed settings does not repair their form.
+		c.Fingerprint = settingsFingerprint(c)
+		if formOnly := name == "another minimum" || name == "another list"; validContext(c) != formOnly {
+			t.Errorf("%s: accepted %v with its own fingerprint", name, !formOnly)
+		}
+	}
+}
+
 var consumerContextFingerprintSink string
 
 // Digest-function observations only. Fixtures, JSON decoding, file/process

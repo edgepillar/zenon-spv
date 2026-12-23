@@ -11,7 +11,7 @@ import (
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
-const inspectConfigUsage = "Usage: zenon-spv inspect-config [--genesis-config <path>] [--window {low|medium|high}] [--retain-headers <K>] [--protocol-profile <path>] [--schedule <path>] [--json]\n"
+const inspectConfigUsage = "Usage: zenon-spv inspect-config [--genesis-config <path>] [--window {low|medium|high}] [--retain-headers <K>] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--min-known-producers <N>] [--json]\n"
 
 type configurationReport struct {
 	SchemaVersion uint32                      `json:"schema_version"`
@@ -38,13 +38,14 @@ func runInspectConfig(args []string, stdout, stderr io.Writer) int {
 	genesisPath := fs.String("genesis-config", "", "explicit genesis trust root")
 	profilePath := fs.String("protocol-profile", "", "operator-attested activation profile")
 	schedulePath := fs.String("schedule", "", "operator-attested producer schedule")
+	known := registerKnownProducers(fs)
 	tier := fs.String("window", "low", "policy window: low | medium | high")
 	retainHeaders := fs.String("retain-headers", "", "explicit retained header capacity K (W < K <= 4096)")
 	jsonOutput := fs.Bool("json", false, "emit a versioned configuration report")
 	selections := registerSelectionGuards(fs)
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return writeConfigOutput(stdout, stderr, []byte(inspectConfigUsage), 0)
-	} else if err != nil || selections() != nil || fs.NArg() != 0 {
+	} else if err != nil || selections() != nil || fs.NArg() != 0 || known.incomplete() {
 		report.Error = &reportError{Stage: "arguments", Category: "usage"}
 		return finishConfiguration(report, 64, *jsonOutput, stdout, stderr)
 	}
@@ -56,11 +57,11 @@ func runInspectConfig(args []string, stdout, stderr io.Writer) int {
 		report.Error = &reportError{Stage: "arguments", Category: "usage"}
 		return finishConfiguration(report, 64, *jsonOutput, stdout, stderr)
 	}
-	code := inspectConfiguration(&report, *genesisPath, *profilePath, *schedulePath, policy)
+	code := inspectConfiguration(&report, *genesisPath, *profilePath, *schedulePath, known, policy)
 	return finishConfiguration(report, code, *jsonOutput, stdout, stderr)
 }
 
-func inspectConfiguration(report *configurationReport, genesisPath, profilePath, schedulePath string, policy verify.Policy) int {
+func inspectConfiguration(report *configurationReport, genesisPath, profilePath, schedulePath string, known knownProducerFlags, policy verify.Policy) int {
 	fail := func(stage string) int {
 		report.Error = &reportError{Stage: stage, Category: "operational"}
 		return 70
@@ -80,6 +81,9 @@ func inspectConfiguration(report *configurationReport, genesisPath, profilePath,
 		}
 		opts.ProducerAuth = verify.ProducerAuthOptions{Mode: verify.ProducerAuthRequired,
 			Authorizer: verify.NewScheduleAuthorizer(schedule)}
+	}
+	if opts.KnownProducers, err = known.load(anchor, policy); err != nil {
+		return fail("known_producers")
 	}
 	state, err := verify.NewVerifiedState(anchor, opts)
 	if err != nil {

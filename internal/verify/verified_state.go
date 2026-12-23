@@ -23,6 +23,13 @@ type verifiedStateData struct {
 	state        HeaderState
 	opts         VerifyOptions
 	trustedLocal bool
+	// supportedThrough follows from the other fields, see KnownProducerOptions.
+	supportedThrough uint64
+}
+
+func newVerifiedState(state HeaderState, opts VerifyOptions, trustedLocal bool) VerifiedState {
+	return VerifiedState{data: &verifiedStateData{state: state, opts: opts, trustedLocal: trustedLocal,
+		supportedThrough: opts.KnownProducers.supportedThrough(state.RetainedWindow)}}
 }
 
 var ErrUninitializedState = errors.New("verified state is not initialized")
@@ -50,7 +57,7 @@ func NewVerifiedState(anchor GenesisTrustRoot, opts VerifyOptions) (VerifiedStat
 	if err != nil {
 		return VerifiedState{}, err
 	}
-	return VerifiedState{data: &verifiedStateData{state: newHeaderState(anchor, opts.Policy, false), opts: opts}}, nil
+	return newVerifiedState(newHeaderState(anchor, opts.Policy, false), opts, false), nil
 }
 
 // LoadTrustedState loads a trusted local file, or initializes an empty state
@@ -77,7 +84,7 @@ func loadTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions, 
 		return VerifiedState{}, err
 	}
 	if expected != nil {
-		initial := VerifiedState{data: &verifiedStateData{state: newHeaderState(anchor, opts.Policy, false), opts: opts}}
+		initial := newVerifiedState(newHeaderState(anchor, opts.Policy, false), opts, false)
 		if err := initial.RequireContextFingerprint(*expected); err != nil {
 			return VerifiedState{}, err
 		}
@@ -94,7 +101,7 @@ func loadTrustedState(path string, anchor GenesisTrustRoot, opts VerifyOptions, 
 	if err != nil {
 		return VerifiedState{}, err
 	}
-	return VerifiedState{data: &verifiedStateData{state: state, opts: opts, trustedLocal: !state.Empty()}}, nil
+	return newVerifiedState(state, opts, !state.Empty()), nil
 }
 
 // Extend returns a new handle only after ACCEPT. Failure returns the original
@@ -115,9 +122,7 @@ func (s VerifiedState) Extend(headers []chain.Header) (Result, VerifiedState) {
 	for i := len(next.RetainedWindow) - incoming; i < len(next.RetainedWindow); i++ {
 		next.RetainedWindow[i] = cloneStateHeader(next.RetainedWindow[i])
 	}
-	return s.withStateTrust(r), VerifiedState{data: &verifiedStateData{
-		state: next, opts: s.data.opts, trustedLocal: s.data.trustedLocal,
-	}}
+	return s.withStateTrust(r), newVerifiedState(next, s.data.opts, s.data.trustedLocal)
 }
 
 // VerifyCommitment uses the same policy that created this state; a query cannot
@@ -128,7 +133,7 @@ func (s VerifiedState) VerifyCommitment(evidence proof.CommitmentEvidence) Resul
 	if s.data == nil {
 		return uninitializedStateResult()
 	}
-	return s.withStateTrust(verifyCommitmentInValidatedWindow(s.data.state, evidence, s.data.opts.Policy))
+	return s.withStateTrust(s.checkCommitment(s.data.state, evidence, s.data.opts.Policy))
 }
 
 // VerifyCommitments evaluates a batch under the captured policy, with one result
@@ -146,7 +151,8 @@ func (s VerifiedState) VerifyCommitments(batch []proof.CommitmentEvidence) []Res
 	}
 	var previous matchedFlatContent
 	for i, evidence := range batch {
-		results[i] = s.withStateTrust(verifyCommitmentWithFlatContent(s.data.state, evidence, s.data.opts.Policy, &previous))
+		r := verifyCommitmentWithFlatContent(s.data.state, evidence, s.data.opts.Policy, &previous)
+		results[i] = s.withStateTrust(s.requireSupport(evidence.Height, r))
 	}
 	return results
 }
@@ -158,7 +164,7 @@ func (s VerifiedState) VerifySegment(segment proof.AccountSegment, commitments [
 	if s.data == nil {
 		return SegmentResult{Blocks: []Result{uninitializedStateResult()}}
 	}
-	r := verifySegmentWithCommitmentCheck(s.data.state, segment, commitments, s.data.opts.Policy, verifyCommitmentInValidatedWindow)
+	r := verifySegmentWithCommitmentCheck(s.data.state, segment, commitments, s.data.opts.Policy, s.checkCommitment)
 	for i := range r.Blocks {
 		r.Blocks[i] = s.withStateTrust(r.Blocks[i])
 	}
@@ -169,7 +175,8 @@ func (s VerifiedState) VerifyStateValue(evidence proof.StateValueProof) Result {
 	if s.data == nil {
 		return uninitializedStateResult()
 	}
-	return s.withStateTrust(VerifyStateValue(s.data.state, evidence, s.data.opts.Policy))
+	r := VerifyStateValue(s.data.state, evidence, s.data.opts.Policy)
+	return s.withStateTrust(s.requireSupport(evidence.MomentumHeight, r))
 }
 
 func (s VerifiedState) Empty() bool { return s.data == nil || s.data.state.Empty() }
@@ -180,7 +187,11 @@ func (s VerifiedState) TrustAssumptions() []TrustAssumption {
 	if s.data == nil {
 		return nil
 	}
-	return withProtocolTrust(s.withStateTrust(accept()), s.data.state.ProtocolProfile).TrustAssumptions
+	r := withProtocolTrust(s.withStateTrust(accept()), s.data.state.ProtocolProfile)
+	if s.data.opts.KnownProducers.enabled() {
+		r = r.WithTrust(TrustKnownProducers)
+	}
+	return r.TrustAssumptions
 }
 
 // Tip, HeaderAtHeight, and Snapshot return detached copies, including
@@ -287,6 +298,9 @@ func freezeStateOptions(anchor GenesisTrustRoot, opts VerifyOptions) (VerifyOpti
 	}
 	opts.Policy.ProtocolProfile = cloneProtocolProfile(opts.Policy.ProtocolProfile)
 	if err := validateProfileAnchor(opts.Policy.ProtocolProfile, anchor); err != nil {
+		return VerifyOptions{}, err
+	}
+	if err := opts.KnownProducers.ValidateFor(anchor, opts.Policy); err != nil {
 		return VerifyOptions{}, err
 	}
 	if err := opts.ProducerAuth.validate(); err != nil {

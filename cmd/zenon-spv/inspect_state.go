@@ -14,10 +14,6 @@ import (
 
 const inspectStateUsage = "Usage: zenon-spv inspect-state --state <path> [--genesis-config <path>] [--window {low|medium|high}] [--retain-headers <K>] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--min-known-producers <N>] [--expect-context <64-hex>] [--json]\n"
 
-// One operator can run several producers, on mainnet probably five. The numbers are in
-// docs/producer-set-verification.md.
-const defaultMinKnownProducers = 10
-
 // Inspection deliberately has no ACCEPT outcome or proven guarantees. It
 // describes a trusted local snapshot under explicitly selected settings.
 type stateInspectionReport struct {
@@ -89,24 +85,15 @@ func runInspectState(args []string, stdout, stderr io.Writer) int {
 	genesisPath := fs.String("genesis-config", "", "explicit genesis trust root")
 	profilePath := fs.String("protocol-profile", "", "operator-attested activation profile")
 	schedulePath := fs.String("schedule", "", "operator-attested producer schedule")
-	knownPath := fs.String("known-producers", "", "producer schedule file whose producers are known to be real")
-	knownMinimum := fs.Int("min-known-producers", defaultMinKnownProducers, "different known producers that must support a momentum")
+	known := registerKnownProducers(fs)
 	tier := fs.String("window", "low", "policy window: low | medium | high")
 	retainHeaders := fs.String("retain-headers", "", "explicit retained header capacity K (W < K <= 4096)")
 	jsonOutput := fs.Bool("json", false, "emit a versioned inspection report")
 	expectedContext := registerContextPin(fs)
 	selections := registerSelectionGuards(fs)
-	// An empty path or a number without a list must not turn this check off silently.
-	knownIncomplete := func() bool {
-		selected := false
-		fs.Visit(func(f *flag.Flag) {
-			selected = selected || f.Name == "known-producers" || f.Name == "min-known-producers"
-		})
-		return selected && (*knownPath == "" || *knownMinimum < 1)
-	}
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return writeInspectionOutput(stdout, stderr, []byte(inspectStateUsage), 0)
-	} else if err != nil || selections() != nil || fs.NArg() != 0 || *statePath == "" || knownIncomplete() {
+	} else if err != nil || selections() != nil || fs.NArg() != 0 || *statePath == "" || known.incomplete() {
 		report.Error = &reportError{Stage: "arguments", Category: "usage"}
 		return finishInspection(report, 64, *jsonOutput, stdout, stderr)
 	}
@@ -123,11 +110,11 @@ func runInspectState(args []string, stdout, stderr io.Writer) int {
 		report.Error = &reportError{Stage: "arguments", Category: "usage"}
 		return finishInspection(report, 64, *jsonOutput, stdout, stderr)
 	}
-	code := inspectTrustedState(&report, *statePath, *genesisPath, *profilePath, *schedulePath, *knownPath, *knownMinimum, policy, pin)
+	code := inspectTrustedState(&report, *statePath, *genesisPath, *profilePath, *schedulePath, known, policy, pin)
 	return finishInspection(report, code, *jsonOutput, stdout, stderr)
 }
 
-func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, profilePath, schedulePath, knownPath string, knownMinimum int, policy verify.Policy, pin *chain.Hash) int {
+func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, profilePath, schedulePath string, known knownProducerFlags, policy verify.Policy, pin *chain.Hash) int {
 	fail := func(stage string) int {
 		report.Error = &reportError{Stage: stage, Category: "operational"}
 		return 70
@@ -148,14 +135,11 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 		opts.ProducerAuth = verify.ProducerAuthOptions{Mode: verify.ProducerAuthRequired,
 			Authorizer: verify.NewScheduleAuthorizer(schedule)}
 	}
+	if opts.KnownProducers, err = known.load(anchor, policy); err != nil {
+		return fail("known_producers")
+	}
 	if _, err := verify.NewVerifiedState(anchor, opts); err != nil {
 		return fail("configuration")
-	}
-	var known *verify.ProducerSchedule
-	if knownPath != "" {
-		if known, err = verify.LoadProducerSchedule(knownPath); err != nil {
-			return fail("known_producers")
-		}
 	}
 	state, err := verify.LoadTrustedState(statePath, anchor, opts)
 	if err != nil {
@@ -186,13 +170,9 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 	if err != nil {
 		return fail("state")
 	}
-	if known != nil {
-		support, err := state.ProducerSupport(verify.KnownProducersIn(known), knownMinimum)
-		if err != nil {
-			return fail("known_producers")
-		}
-		report.Known = &knownProducersReport{ScheduleHash: known.ScheduleHash,
-			Listed: support.Listed, Active: support.Active, Required: knownMinimum}
+	if support, ok := state.ProducerSupport(); ok {
+		report.Known = &knownProducersReport{ScheduleHash: context.KnownProducers.ScheduleHash,
+			Listed: support.Listed, Active: support.Active, Required: support.Required}
 		if support.ThroughHeight != 0 {
 			report.Known.ThroughHeight = &support.ThroughHeight
 		}

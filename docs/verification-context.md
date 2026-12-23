@@ -113,6 +113,8 @@ The object includes:
   v1-only verification without an activation assertion.
 - Producer mode and source classification. Built-in schedules include their
   validated substantive `ScheduleHash`; disabled authorization includes none.
+- With `--known-producers`, the `schedule_hash` of the list and the required number
+  as `minimum` in `known_producers`. Other contexts do not have this field.
 - Applicable embedded checkpoints, sorted by height. Non-mainnet contexts
   carry an empty list, matching the verifier's current checkpoint selection.
 
@@ -166,6 +168,13 @@ Outer command/event report schemas remain at version 1; consumers must check
 the nested context version separately. The independent Python checker covers
 both encodings, including the new `v2-retention.json` vector.
 
+[Known producers](producer-set-verification.md#11-known-producers) use context **schema 3**,
+also with an explicit K. It starts with `zenon-spv/verification-context/v3` followed by zero.
+As in schema 2, K follows W. Without `policy.retain_headers` it is encoded as zero.
+Between the producer fields (6) and the checkpoints (7) come the 32 raw bytes of
+`known_producers.schedule_hash` and `known_producers.minimum`. Everything else is as in
+schema 1. Settings without known producers keep their schema and their fingerprint.
+
 For schema 1, hash the following concatenation with SHA3-256. Integers, including presence
 flags and schema versions, are unsigned 64-bit big-endian. Hashes are their
 32 raw bytes. Strings are UTF-8 prefixed by an unsigned 64-bit byte length.
@@ -197,7 +206,7 @@ schedule and checkpoint identity, detached views, custom callbacks, concurrent
 readers, CLI outcomes, and watch persistence. The node-derived v1/v2 corpus
 checks that context is stable through extension and trusted resume.
 
-Three [synthetic vectors](../internal/testdata/verification-context/README.md)
+Four [synthetic vectors](../internal/testdata/verification-context/README.md)
 were computed with Python's `hashlib.sha3_256`, independently of the Go
 fingerprint implementation. Check them with:
 
@@ -239,7 +248,7 @@ without prefixes or whitespace, representing 32 raw bytes. Uppercase digits
 retain the same byte identity. In particular, redistributing bytes across
 adjacent checkpoint hashes cannot preserve a valid typed input.
 
-The corruption suite runs on Linux, macOS and Windows and retains the three
+The corruption suite runs on Linux, macOS and Windows and retains the four
 stored golden fingerprints. Its numeric boundary controls check representation,
 including values that verified-state constructors would refuse. This encoder
 does not validate constructor policy, fingerprintability, retained-state

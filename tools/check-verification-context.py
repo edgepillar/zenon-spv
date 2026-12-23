@@ -10,8 +10,10 @@ import struct
 
 def fingerprint(context):
     version = context["schema_version"]
-    if type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         raise ValueError("Unsupported verification context schema")
+    if (version == 3) != ("known_producers" in context):
+        raise ValueError("Known producers belong to schema 3 only")
     data = bytearray(f"zenon-spv/verification-context/v{version}\0".encode("ascii"))
 
     def u64(value, maximum=(1 << 64) - 1):
@@ -38,6 +40,9 @@ def fingerprint(context):
     u64(policy["w"])
     if version == 2:
         u64(policy["retain_headers"], (1 << 63) - 1)
+    elif version == 3:
+        # The legacy capacity W+1 has no retain_headers. It is encoded as zero.
+        u64(policy.get("retain_headers", 0), (1 << 63) - 1)
     for name in (
         "max_bundle_bytes", "max_headers", "max_commitments",
         "max_flat_evidence_members", "max_total_flat_evidence_members",
@@ -57,6 +62,9 @@ def fingerprint(context):
     u64(int(producer["schedule_hash"] is not None))
     if producer["schedule_hash"] is not None:
         hash32(producer["schedule_hash"])
+    if version == 3:
+        hash32(context["known_producers"]["schedule_hash"])
+        u64(context["known_producers"]["minimum"], (1 << 63) - 1)
     u64(len(context["checkpoints"]))
     for checkpoint in context["checkpoints"]:
         u64(checkpoint["height"])

@@ -238,23 +238,9 @@ func TestInspectStateReportsKnownProducerSupport(t *testing.T) {
 	real := chain.PubKeyToAddress(f.headers[0].PublicKey)
 	other := real
 	other[5] ^= 1
-	// The listed heights are earlier than the retained ones, which must not matter.
-	list := func(name string, chainID uint64, producers ...chain.Address) (string, chain.Hash) {
-		var entries []verify.ProducerEntry
-		for i, producer := range producers {
-			entries = append(entries, verify.ProducerEntry{Height: 2 + uint64(i), TimestampUnix: 10 + uint64(i), ProducingAddr: producer})
-		}
-		schedule, err := verify.NewProducerSchedule(chainID, []verify.ProducerCoverage{{FromHeight: 2, ThroughHeight: 1 + uint64(len(producers))}}, entries, nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(t.TempDir(), "PRIVATE_"+name+".json")
-		writeQueryJSON(t, path, schedule)
-		return path, schedule.ScheduleHash
-	}
-	both, bothHash := list("BOTH", f.anchor.ChainID, real, other, real)
-	unknown, _ := list("UNKNOWN", f.anchor.ChainID, other)
-	elsewhere, _ := list("ELSEWHERE", f.anchor.ChainID+1, real)
+	both, bothHash := producerListFile(t, f.anchor.ChainID, real, other, real)
+	unknown, _ := producerListFile(t, f.anchor.ChainID, other)
+	elsewhere, _ := producerListFile(t, f.anchor.ChainID+1, real)
 	with := func(args ...string) []string { return append(slices.Clone(f.args), args...) }
 
 	r := inspectionJSON(t, with("--known-producers", both, "--min-known-producers", "1"), 0)

@@ -65,7 +65,7 @@ func TestSelectionGuardsPreserveFirstValuesAndFlagGrammar(t *testing.T) {
 }
 
 func TestRepeatedVerifierSelectionsArePrivate(t *testing.T) {
-	for _, name := range []string{"genesis-config", "protocol-profile", "schedule", "state", "window", "retain-headers"} {
+	for _, name := range []string{"genesis-config", "protocol-profile", "schedule", "state", "window", "retain-headers", "known-producers", "min-known-producers"} {
 		t.Run(name, func(t *testing.T) {
 			args := []string{"--" + name + "=PRIVATE_FIRST", "-" + name + "=PRIVATE_LAST"}
 			for _, command := range []string{"verify-headers", "verify-commitment", "verify-segment", "verify-state-value"} {

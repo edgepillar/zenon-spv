@@ -15,9 +15,12 @@ network activation, anchor authenticity, or consensus guarantee.
   Its schedule hash follows the existing producer-schedule binary format.
 - `v2-retention.json`: the first vector with explicit K=16. Schema 2 binds
   retained capacity independently of depth, using its own domain separator.
+- `v3-known-producers.json`: the second vector's two schedule entries and coverage
+  for chain 3, used as known producers with a minimum of one, and otherwise the
+  settings of `v2-retention.json`.
 
-Expected fingerprints, and the second vector's schedule hash, were calculated
+Expected fingerprints and the two schedule hashes were calculated
 with Python SHA3-256 and big-endian integer packing. The root Go tests compare
 the complete API output with these files. `python3 tools/check-verification-context.py`
-independently checks all three stored context fingerprints. Do not regenerate the
+independently checks all four stored context fingerprints. Do not regenerate the
 expected values from the Go function being tested.
