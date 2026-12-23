@@ -43,6 +43,9 @@ State revalidation covers all stored headers before any resizing.
    existing retained slots and cover all planned new heights. Review the new
    `inspect-config` context and pin. `inspect-state` with those settings must
    reauthorize the entire saved window before the next bounded watch step.
+   A list of [known producers](producer-set-verification.md#11-known-producers) does
+   not end at a height. Replace it when few of its producers are still active, and
+   make the new one as described there, not only from the nodes that you check.
 4. An anchor or profile change, including profile coverage extension or its
    source label, is incompatible with existing state. Build a separate state
    from an independently trusted anchor with the new profile and schedule;
