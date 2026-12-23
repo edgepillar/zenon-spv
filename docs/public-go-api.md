@@ -128,6 +128,11 @@ zenon-spv inspect-config --genesis-config anchor.json --retain-headers 4096 \
 `watch` itself does not take the list. It only follows the headers, and the state file does
 not name the list.
 
+After a stop of more than eleven hours, `watch` catches up faster than your program can
+check, and drops momentums whose payments nobody has checked. Then follow the chain in steps:
+run `watch --once --batch-size 1000`, check the payments, and repeat until it no longer
+advances.
+
 A loaded state does not follow the file. Load it again to see newer momentums. If `watch`
 has stopped, or if its nodes stand still, you get no error, only no newer momentums. So
 look at the time of the tip each time:

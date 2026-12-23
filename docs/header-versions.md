@@ -87,10 +87,12 @@ START=$(jq .height anchor-v2.json)
 ```
 
 If the old state used other options, such as `--protocol-profile`, give them to
-`inspect-state` too. Then run `watch` with `--retain-headers 4096` and the three new
-files. It catches up with the old state first. The [payment
-program](accept-payments.md#when-a-payment-does-not-arrive) needs the new files too. The
-new anchor is no more trustworthy than the state it comes from.
+`inspect-state` too. The new anchor is no more trustworthy than the state it comes from.
+
+Then run `watch` with `--retain-headers 4096` and the three new files. If the state belongs
+to the [payment program](accept-payments.md#when-a-payment-does-not-arrive), give them to
+that program instead and start it at once, without `watch` before it. After a stop of more
+than eleven hours, `watch` would drop momentums whose payments nobody has checked yet.
 
 The profile covers ten million momentums, which take at least three years. After that,
 the verifier refuses new headers with `ReasonProtocolProfileCoverage`. Repeat the

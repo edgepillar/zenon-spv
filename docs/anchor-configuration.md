@@ -84,37 +84,49 @@ each momentum, but only for a range that already exists.
 
 If the nodes have other momentums than the state, `watch` reports
 `ReasonRetainedHeaderMismatch` or `ReasonBrokenLinkage`, and the state no longer changes.
-Find out who is right. Compare the hash and height of the `tip` in `inspect-state` with an
-explorer, or with a node that you do not use.
+Find out who is right. `inspect-state` shows the height and hash of the `tip` and of the
+`oldest` momentum in the state. Look up both in an explorer, or ask a node that you do not
+use. After a split of the network, only an updated node of your own tells which branch
+counts.
 
-If the state is right, use other nodes. If it is wrong, then the network has replaced its
-last momentums, or earlier nodes made some up. Make a new state with nodes that have the
-right momentums. It begins at the oldest momentum of the old one:
+- **Both are right:** your nodes are wrong. Use other nodes, and keep the state.
+- **Only the oldest one is right:** the network has replaced its last momentums, or earlier
+  nodes made some up. Make a new state with the commands below.
+- **Both are wrong:** use an older copy of `anchor.json` and `state.json`. Without a copy,
+  move both files away and [start from the checkpoint](#start-from-a-built-in-checkpoint).
+
+Set `DIR` to the folder with these two files, and `PEERS` to nodes that have the right
+momentums. Leave out `./` for installed programs:
 
 ```bash
-DIR=$HOME/zenon-spv-state PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
 ./zenon-spv inspect-state --state "$DIR/state.json" --genesis-config "$DIR/anchor.json" \
   --retain-headers 4096 --json \
   | jq '{chain_id: .verification_context.anchor.chain_id,
          height: .retained_window.oldest.height,
          header_hash: .retained_window.oldest.hash}' > "$DIR/anchor-new.json"
-START=$(jq .height "$DIR/anchor-new.json")
+START=$(jq .height "$DIR/anchor-new.json") OLD=$DIR/old-$(date +%s)
 ./fetch-bundle --genesis-config "$DIR/anchor-new.json" --peers "$PEERS" \
-  --height $((START + 10)) --count 10 --out "$DIR/headers-new.json"
-./zenon-spv verify-headers --genesis-config "$DIR/anchor-new.json" --retain-headers 4096 \
-  --state "$DIR/state-new.json" "$DIR/headers-new.json"
+  --height $((START + 10)) --count 10 --out "$DIR/headers-new.json" \
+  && ./zenon-spv verify-headers --genesis-config "$DIR/anchor-new.json" \
+    --retain-headers 4096 --state "$DIR/state-new.json" "$DIR/headers-new.json" \
+  && mkdir "$OLD" && mv "$DIR/anchor.json" "$DIR/state.json" "$OLD" \
+  && mv "$DIR/anchor-new.json" "$DIR/anchor.json" \
+  && mv "$DIR/state-new.json" "$DIR/state.json"
 ```
 
-Then use `anchor-new.json` and `state-new.json` instead of the old files. `watch` catches
-up in a few minutes, and the new state holds the same heights as the old one, now with the
-right momentums. So the payments in them can still be checked.
+The new files now have the names of the old ones, and the old ones are in a folder
+`old-…`. If a step fails, nothing is replaced. The new state begins right after the oldest
+momentum of the old one, so it soon holds the same heights again.
 
-If the nodes have another momentum even at the beginning of the state, `fetch-bundle` ends
-with `fetched momentum disagrees with --genesis-config`. Then take an older copy of the
-state, or [start from the checkpoint](#start-from-a-built-in-checkpoint) again.
+If the state belongs to the [payment program](accept-payments.md), start that program at
+once, and do not run `watch` before it. After a stop of more than eleven hours, `watch`
+would drop momentums whose payments nobody has checked yet. A payment that has counted in a
+replaced momentum stays in `shop.db`, so look up the newest payments there too.
 
 An activation profile belongs to one anchor. For a state with a profile, use [the commands
-that make a new one](header-versions.md#continue-after-a-network-starts-v2) too.
+that make a new one](header-versions.md#continue-after-a-network-starts-v2) instead. A Go
+program needs a new [pin](public-go-api.md#persist-and-resume), because the anchor is part
+of it.
 
 ## File format
 

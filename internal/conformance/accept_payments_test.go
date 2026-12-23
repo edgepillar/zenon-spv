@@ -400,30 +400,33 @@ func (p *shopProgram) otherBranch(recorded int, profile *verify.ProtocolProfile)
 // When the network has replaced its last momentums, the program stops until its owner
 // follows docs/anchor-configuration.md.
 func TestPaymentsCountAfterAReplacedBranch(t *testing.T) {
-	commands := func(p *shopProgram) string {
-		text := documentedCommands(t, "anchor-configuration.md", "Start again from an older momentum")
-		const settings = "DIR=$HOME/zenon-spv-state PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997\n"
-		for _, part := range []string{settings, "$((START + 10))", "--count 10 "} {
+	text := documentedCommands(t, "anchor-configuration.md", "Start again from an older momentum")
+	commands := func(p *shopProgram, count string) string {
+		for _, part := range []string{"$((START + 10))", "--count 10 "} {
 			if strings.Count(text, part) != 1 {
 				t.Fatalf("the commands do not contain %q once", part)
 			}
 		}
-		// Only eight recorded momentums have version 1, so ten would need a profile.
-		return strings.NewReplacer(settings, "DIR='"+p.dir+"' PEERS='"+p.nodes+"'\n", "START + 10", "START + 7", "--count 10 ", "--count 7 ").Replace(text)
+		// Only the recorded momentums up to 5008 have version 1, so ten would need a profile.
+		return "DIR='" + p.dir + "' PEERS='" + p.nodes + "'\n" + strings.NewReplacer("START + 10", "START + "+count, "--count 10 ", "--count "+count+" ").Replace(text)
 	}
-	tip := func(p *shopProgram, state string, settings ...string) string {
+	files := func(dir string) string {
 		t.Helper()
-		result := runQueryCLI(t, p.bins["zenon-spv"], append([]string{"inspect-state", "--json", "--retain-headers", "4096", "--state", filepath.Join(p.dir, state)}, settings...)...)
-		var report struct {
-			Window verify.RetainedSummary `json:"retained_window"`
+		var all []byte
+		for _, name := range []string{"anchor.json", "state.json"} {
+			raw, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, raw...)
 		}
-		if err := json.Unmarshal(result.stdout, &report); result.code != 0 || err != nil {
-			t.Fatalf("exit %d: %s%s", result.code, result.stdout, result.stderr)
-		}
-		return fmt.Sprintf("%d %x", report.Window.Tip.Height, report.Window.Tip.Hash)
+		return string(all)
+	}
+	inspect := func(p *shopProgram, options ...string) queryCLIResult {
+		t.Helper()
+		return runQueryCLI(t, p.bins["zenon-spv"], append([]string{"inspect-state", "--genesis-config", filepath.Join(p.dir, "anchor.json"), "--state", filepath.Join(p.dir, "state.json")}, options...)...)
 	}
 	c, bundle := delayedInclusionBundle(t)
-	right := fmt.Sprintf("5008 %x", bundle.Headers[7].HeaderHash)
 
 	p := newShopProgram(t, false)
 	p.otherBranch(4, nil)
@@ -431,32 +434,42 @@ func TestPaymentsCountAfterAReplacedBranch(t *testing.T) {
 	if out := p.pass(); !strings.HasPrefix(out, "later: ") || !strings.Contains(out, "ReasonRetainedHeaderMismatch") || strings.Count(out, "\n") != 1 {
 		t.Fatalf("other momentums in the state: %s", out)
 	}
-	if out, err := p.shell(commands(p)); err != nil {
-		t.Fatalf("the commands of the page: %v: %s", err, out)
-	}
-	// A state with the default size would drop its first momentums again.
-	if small := runQueryCLI(t, p.bins["zenon-spv"], "inspect-state", "--genesis-config", filepath.Join(p.dir, "anchor-new.json"), "--state", filepath.Join(p.dir, "state-new.json")); small.code != 70 || !bytes.Contains(small.stderr, []byte("the state was saved with --retain-headers")) {
-		t.Errorf("the new state does not keep 4,096 headers: exit %d: %s%s", small.code, small.stdout, small.stderr)
-	}
-	p.replace(`"anchor.json"`, `"anchor-new.json"`)
-	p.replace(`"state.json"`, `"state-new.json"`)
-	if out := p.pass(); out != "" {
-		t.Errorf("with the new state: %s", out)
-	}
-	if got := tip(p, "state-new.json", "--genesis-config", filepath.Join(p.dir, "anchor-new.json")); got != right {
-		t.Errorf("the new state ends at %s, want %s", got, right)
+	for _, count := range []string{"7", "6"} { // the second time with the result of the first
+		use := "count " + count
+		before := files(p.dir)
+		if out, err := p.shell(commands(p, count)); err != nil {
+			t.Fatalf("%s: the commands: %v: %s", use, err, out)
+		}
+		kept, err := filepath.Glob(filepath.Join(p.dir, "old-*"))
+		if err != nil || len(kept) != 1 || files(kept[0]) != before {
+			t.Fatalf("%s: the old files are not in one folder: %v %v", use, kept, err)
+		}
+		if err := os.RemoveAll(kept[0]); err != nil { // its name is the time in seconds
+			t.Fatal(err)
+		}
+		// A state with the default size would drop its first momentums again.
+		if small := inspect(p); small.code != 70 || !bytes.Contains(small.stderr, []byte("the state was saved with --retain-headers")) {
+			t.Errorf("%s: the new state does not keep 4,096 headers: exit %d: %s%s", use, small.code, small.stdout, small.stderr)
+		}
+		if out := p.pass(); out != "" {
+			t.Errorf("%s: with the new state: %s", use, out)
+		}
+		want := fmt.Sprintf("\ntip: 5008 %x ", bundle.Headers[7].HeaderHash)
+		if got := inspect(p, "--retain-headers", "4096"); got.code != 0 || !strings.Contains(string(got.stdout), want) {
+			t.Errorf("%s: the new state does not end with the right momentum: %s%s", use, got.stdout, got.stderr)
+		}
 	}
 
-	// With another branch from the beginning, the commands must fail as the page says.
+	// With another branch from the beginning, the commands must fail and change nothing.
 	p = newShopProgram(t, false)
 	p.otherBranch(0, nil)
 	p.peer.frontier.Store(5014)
-	const message = "fetched momentum disagrees with --genesis-config"
-	if out, err := p.shell(commands(p)); err == nil || !strings.Contains(out, message) {
+	before := files(p.dir)
+	if out, err := p.shell(commands(p, "7")); err == nil || !strings.Contains(out, "fetched momentum disagrees with --genesis-config") {
 		t.Errorf("another branch from the beginning: %v: %s", err, out)
 	}
-	if !strings.Contains(readPage(t, "anchor-configuration.md"), "`"+message+"`") {
-		t.Error("the page does not explain this message")
+	if files(p.dir) != before {
+		t.Error("the commands failed but replaced a file")
 	}
 
 	// A state with a profile needs a new one for its new anchor. Here the payments count too.
