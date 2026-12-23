@@ -180,6 +180,12 @@ finding showed an inclusion accepted without its evidence. On `main`:
   key in it.
 - `observe-block` refuses `--height` and `--count` values with a leading zero. The
   collector read them as octal and fetched another range than the one checked.
+- The `verify-*` commands exit 70 if their text report cannot be written completely,
+  for example because the disk is full. They could exit 0 after losing the last
+  lines, such as the caveats. `--json` already behaved this way.
+- A failed connection, state lock or schedule output says why, for example
+  `connection refused`, `host name lookup failed`, `its directory does not exist` or
+  `no space left on device`. The texts still contain no URL or path.
 
 None of the changes after rc2 is in rc2.
 

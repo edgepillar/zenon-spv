@@ -757,10 +757,8 @@ func segmentBlockLabel(bi int, seg proof.AccountSegment) string {
 // printResultTo renders the text result envelope. Verification commands route
 // this through their selected output mode; tests can use a bytes.Buffer.
 func printResultTo(w io.Writer, label string, r verify.Result) {
-	// Writes to w are best-effort: w is typically os.Stdout (where
-	// the error is unrecoverable) or a bytes.Buffer in tests
-	// (where errors don't happen). Explicit discard satisfies
-	// errcheck and documents the intent.
+	// Errors are discarded here because w is a textReport, which remembers
+	// them, or a bytes.Buffer in tests.
 	if label != "" {
 		_, _ = fmt.Fprintf(w, "%s: %s\n", label, r)
 	} else {

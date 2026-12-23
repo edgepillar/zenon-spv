@@ -2,9 +2,13 @@ package fetch
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"syscall"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 )
@@ -27,7 +31,13 @@ func (e *rpcCallFailure) Unwrap() error { return e.cause }
 
 func callFailure(stage string, cause error) error {
 	message := "rpc " + stage + " failed"
-	var networkError net.Error
+	var (
+		networkError net.Error
+		lookup       *net.DNSError
+		certificate  *tls.CertificateVerificationError
+		plaintext    tls.RecordHeaderError
+		reason       syscall.Errno
+	)
 	switch {
 	case errors.Is(cause, context.Canceled):
 		message += ": context canceled"
@@ -53,6 +63,16 @@ func callFailure(stage string, cause error) error {
 		message += ": invalid account amount"
 	case errors.As(cause, &networkError) && networkError.Timeout():
 		message += ": timeout"
+	case errors.As(cause, &lookup):
+		message += ": host name lookup failed"
+	case errors.As(cause, &certificate):
+		message += ": TLS certificate not accepted"
+	case errors.Is(cause, http.ErrSchemeMismatch), errors.As(cause, &plaintext):
+		message += ": peer does not use TLS"
+	case errors.As(cause, &reason):
+		message += ": " + reason.Error()
+	case (stage == "post" || stage == "read body") && (errors.Is(cause, io.EOF) || errors.Is(cause, io.ErrUnexpectedEOF)):
+		message += ": connection closed by the peer"
 	}
 	return &rpcCallFailure{message: message, cause: cause}
 }

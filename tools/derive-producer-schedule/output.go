@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
@@ -20,6 +21,10 @@ type scheduleOutputError struct {
 
 func (e *scheduleOutputError) Error() string {
 	message := "schedule output: " + e.stage + " failed"
+	var reason syscall.Errno
+	if errors.As(e.cause, &reason) {
+		message += ": " + reason.Error()
+	}
 	if e.visible {
 		message += "; new output is visible but durability is unconfirmed"
 	}

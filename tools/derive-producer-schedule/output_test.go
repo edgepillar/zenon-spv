@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 )
 
@@ -99,7 +100,7 @@ func TestSchedulePublicationFailureBoundaries(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				fault := errors.New("PRIVATE_FILESYSTEM_ERROR")
+				fault := error(&os.PathError{Op: "open", Path: "PRIVATE_FILE", Err: syscall.ENOSPC})
 				fs := defaultScheduleOutputIO()
 				create, rename := fs.createTemp, fs.rename
 				fs.createTemp = func(dir string) (scheduleOutputFile, error) {
@@ -138,12 +139,12 @@ func TestSchedulePublicationFailureBoundaries(t *testing.T) {
 						t.Fatal(err)
 					}
 				} else {
-					want := fault
+					want, reason := fault, " failed: no space left on device"
 					if point == "short write" {
-						want = io.ErrShortWrite
+						want, reason = io.ErrShortWrite, " failed"
 					}
-					if !errors.Is(err, want) || strings.Contains(err.Error(), "PRIVATE") {
-						t.Fatal("publication failure lost its cause or disclosed private details")
+					if !errors.Is(err, want) || !strings.Contains(err.Error(), reason) || strings.Contains(err.Error(), "PRIVATE") {
+						t.Fatalf("publication failure lost its cause or disclosed private details: %v", err)
 					}
 				}
 				visible := point == "success" || point == "directory sync"

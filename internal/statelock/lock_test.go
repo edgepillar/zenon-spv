@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -81,6 +82,20 @@ func TestExclusiveStateLockPreservesFilesAndReusesInode(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, raw) {
 		t.Fatal("locking altered trusted state bytes")
+	}
+}
+
+func TestStateLockErrorNamesTheReasonWithoutThePath(t *testing.T) {
+	for reason, want := range map[error]string{
+		syscall.ENOENT:        ": its directory does not exist",
+		syscall.EACCES:        ": permission denied",
+		syscall.ENOSPC:        ": no space left on device",
+		errors.New("PRIVATE"): "",
+	} {
+		err := &operationError{&os.PathError{Op: "open", Path: "PRIVATE", Err: reason}}
+		if err.Error() != "state writer lock unavailable"+want || !errors.Is(err, reason) {
+			t.Errorf("got %q, want the ending %q", err, want)
+		}
 	}
 }
 
