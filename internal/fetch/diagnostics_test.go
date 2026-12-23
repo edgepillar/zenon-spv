@@ -65,7 +65,8 @@ func TestUnreachablePeerIsExplainedWithoutItsAddress(t *testing.T) {
 	name := &net.DNSError{Err: "no such host", Name: privateDiagnosticMarker, Server: privateDiagnosticMarker, IsNotFound: true}
 	refused := os.NewSyscallError("connect", syscall.ECONNREFUSED)
 	certificate := &tls.CertificateVerificationError{Err: errors.New(privateDiagnosticMarker)}
-	_, down := (&net.Dialer{Timeout: time.Nanosecond}).Dial("tcp", "127.0.0.1:1")
+	// A past deadline always times out. A tiny timeout lost against a refused connection on Windows.
+	_, down := (&net.Dialer{Deadline: time.Unix(1, 0)}).Dial("tcp", "127.0.0.1:1")
 	for _, test := range []struct {
 		stage string
 		cause error
