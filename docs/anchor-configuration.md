@@ -64,9 +64,12 @@ The state keeps 4,096 headers, so blocks of at least the last eleven hours can b
 checked. With the default only one momentum can be checked. Every later command that
 uses this state needs `--retain-headers` too.
 
-Every header after the checkpoint is checked for its hash, linkage and signature. Who
-was allowed to produce it is checked only with a
-[producer schedule](producer-set-verification.md).
+Every header after the checkpoint is checked for its hash, linkage and signature, but any
+key can sign. After the newest built-in checkpoint, your nodes together could therefore
+make up headers, with payments in them. Before you rely on a block, check it with
+[`--known-producers`](producer-set-verification.md#11-known-producers). A
+[producer schedule](producer-set-verification.md) also checks who was allowed to produce
+each momentum, but only for a range that already exists.
 
 ## File format
 
