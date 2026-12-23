@@ -330,6 +330,16 @@ func (w reportFailWriter) Write(p []byte) (int, error) {
 	return 0, errors.New("PRIVATE_OUTPUT_ERROR")
 }
 
+// Go reads no options after the first other argument, so the error names their order.
+func TestOptionAfterTheBundlePathIsExplained(t *testing.T) {
+	var out, diagnostics bytes.Buffer
+	code := runVerification("verify-headers", []string{"PRIVATE_BUNDLE", "--genesis-config", "PRIVATE_ANCHOR"}, &out, &diagnostics)
+	if code != 64 || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
+		!strings.HasPrefix(diagnostics.String(), "verify-headers: expected exactly one bundle path, after all options\n") {
+		t.Fatalf("exit %d: %s%s", code, &out, &diagnostics)
+	}
+}
+
 func TestJSONFalsePreservesTextAndOmitsReport(t *testing.T) {
 	bundlePath, anchorPath := stateValueBundleFromLongChain(t, 6, nil)
 	for _, command := range []string{"verify-headers", "verify-commitment", "verify-segment", "verify-state-value"} {

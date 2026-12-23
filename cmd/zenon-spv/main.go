@@ -323,7 +323,7 @@ func prepareVerifierContext(name string, args []string, out *verificationOutput)
 		return verifierContext{}, 64
 	}
 	if fs.NArg() != 1 {
-		_, _ = fmt.Fprintf(out.diagnostics, "%s: expected exactly one bundle path\n", name)
+		_, _ = fmt.Fprintf(out.diagnostics, "%s: expected exactly one bundle path, after all options\n", name)
 		fs.Usage()
 		return verifierContext{}, 64
 	}

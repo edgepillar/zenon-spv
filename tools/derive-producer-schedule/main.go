@@ -111,6 +111,10 @@ func run(args []string) error {
 
 	schedule, err := deriveSchedule(ctx, multi, *chainID, *from, *through, *batchSize, os.Stderr)
 	if err != nil {
+		// A failed request cannot tell which limit ended it, so name the option here.
+		if ctx.Err() != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, fetch.ErrNotEnoughPeers)) {
+			err = fmt.Errorf("%w\n--timeout %s ended this run; a long range needs a longer one", err, *timeout)
+		}
 		return err
 	}
 
