@@ -27,7 +27,7 @@ there are four steps.
 and `W` momentums after it. Open the state file of a running [`zenon-spv
 watch`](#open-the-state-of-watch), or [collect
 headers](fetch-bundle.md#headers-for-a-resumed-state) and pass them to `Extend`. Set
-`RetainHeaders` to 4096, so that the state reaches back about eleven hours. With the
+`RetainHeaders` to 4096, so that the state reaches back at least eleven hours. With the
 default only one momentum can be checked.
 
 Without a [producer schedule](#select-trust-inputs), whoever supplies the headers can
@@ -92,9 +92,8 @@ settings are wrong.
 
 ### Open the state of `watch`
 
-[Start from a built-in checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint),
-and run `watch` with `--retain-headers 4096`. A Go program opens the state file with the
-same settings:
+[Start from a built-in checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint)
+and leave `watch` running. A Go program opens the state file with the same settings:
 
 ```go
 state, err := spv.LoadTrustedState("state.json", anchor, spv.VerifyOptions{
