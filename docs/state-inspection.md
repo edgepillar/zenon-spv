@@ -56,7 +56,6 @@ inspection accepts no positional input at all.
 | `persistence` | Always `read_only`. |
 | `verification_context` | Captured [settings and fingerprint](verification-context.md) after successful loading and authorization; otherwise `null`. |
 | `retained_window` | Effective `count`, `capacity`, `oldest`/`tip` hash-height references with their times `oldest_timestamp_unix` and `tip_timestamp_unix`, and optional `depth_eligible` range; otherwise `null`. |
-| `momentum` | Only with `--height`: `hash`, `height` and `timestamp_unix` of this momentum. |
 | `known_producers` | Only with `--known-producers`: the `schedule_hash` of the list, how many producers are `listed`, `active` and `required`, and `through_height`, the last momentum with this support, or `null`. Active producers signed a retained momentum. |
 | `state_trust` | External trust inputs for the inspected state; empty on failure. |
 | `caveats` | Explicit limitations; these are not proof guarantees. |
@@ -73,12 +72,7 @@ verification requirement.
 A time is the one that the producer of the momentum signed, in seconds since 1970. The
 text report shows it in UTC. The report gives no error if `watch` has stopped or if its
 nodes stand still, so compare the time of the tip with the clock. With a running `watch`
-the tip is usually one to three minutes old.
-
-`--height <momentum>` adds one retained momentum to the report, for example to learn the
-time of a payment. If the state does not hold this height, the result is `refused` with
-`ReasonHeightOutOfWindow` and exit 2, and the text report names the heights that it holds.
-`v0.1.0-rc2` has neither the times nor this option.
+the tip is usually one to three minutes old. The report of `v0.1.0-rc2` has no times.
 
 `--known-producers <path>` reads the producers from a schedule file, and
 `--min-known-producers <N>` sets how many different ones must support a momentum. It is
@@ -111,8 +105,7 @@ Paths, RPC endpoints, profile source labels, and schedule audit metadata are
 omitted. Anchor, header, schedule, and settings identities remain visible by
 design. Record [build identity](build-identity.md) separately when needed.
 
-`VerifiedState.RetainedSummary()` exposes the same constant-size window view, and
-`RetainedMomentum(height)` one momentum of it,
+`VerifiedState.RetainedSummary()` exposes the same constant-size window view
 without copying signatures or headers. Its values are detached; changing them
 cannot mutate the state handle. Zero handles return `ErrUninitializedState`;
 initialized empty handles have zero count and null bounds/range.

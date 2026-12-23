@@ -7,14 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strconv"
 	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/verify"
 )
 
-const inspectStateUsage = "Usage: zenon-spv inspect-state --state <path> [--genesis-config <path>] [--window {low|medium|high}] [--retain-headers <K>] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--min-known-producers <N>] [--height <momentum>] [--expect-context <64-hex>] [--json]\n"
+const inspectStateUsage = "Usage: zenon-spv inspect-state --state <path> [--genesis-config <path>] [--window {low|medium|high}] [--retain-headers <K>] [--protocol-profile <path>] [--schedule <path>] [--known-producers <path>] [--min-known-producers <N>] [--expect-context <64-hex>] [--json]\n"
 
 // Inspection deliberately has no ACCEPT outcome or proven guarantees. It
 // describes a trusted local snapshot under explicitly selected settings.
@@ -28,28 +27,11 @@ type stateInspectionReport struct {
 	Persistence   string                      `json:"persistence"`
 	Context       *verify.VerificationContext `json:"verification_context"`
 	Window        *verify.RetainedSummary     `json:"retained_window"`
-	Momentum      *verify.RetainedMomentum    `json:"momentum,omitempty"` // only with --height
 	Known         *knownProducersReport       `json:"known_producers,omitempty"`
 	StateTrust    []verify.TrustAssumption    `json:"state_trust"`
 	Caveats       []string                    `json:"caveats"`
-	refusalHint   string
+	noState       bool
 	stateHint     string
-}
-
-// momentumHeight is the value of an optional flag. flag.Uint64 would read 010 as 8.
-type momentumHeight struct {
-	height   uint64
-	selected bool
-}
-
-func (m *momentumHeight) String() string { return strconv.FormatUint(m.height, 10) }
-
-func (m *momentumHeight) Set(raw string) error {
-	height, err := strconv.ParseUint(raw, 10, 64)
-	if err == nil {
-		m.height, m.selected = height, true
-	}
-	return err
 }
 
 // knownProducersReport is only present if --known-producers is. ThroughHeight is null
@@ -105,8 +87,6 @@ func runInspectState(args []string, stdout, stderr io.Writer) int {
 	profilePath := fs.String("protocol-profile", "", "operator-attested activation profile")
 	schedulePath := fs.String("schedule", "", "operator-attested producer schedule")
 	known := registerKnownProducers(fs)
-	var momentum momentumHeight
-	fs.Var(&momentum, "height", "also report the hash and the time of this retained momentum")
 	tier := fs.String("window", "low", "policy window: low | medium | high")
 	retainHeaders := fs.String("retain-headers", "", "explicit retained header capacity K (W < K <= 4096)")
 	jsonOutput := fs.Bool("json", false, "emit a versioned inspection report")
@@ -131,11 +111,11 @@ func runInspectState(args []string, stdout, stderr io.Writer) int {
 		report.Error = &reportError{Stage: "arguments", Category: "usage"}
 		return finishInspection(report, 64, *jsonOutput, stdout, stderr)
 	}
-	code := inspectTrustedState(&report, *statePath, *genesisPath, *profilePath, *schedulePath, known, momentum, policy, pin)
+	code := inspectTrustedState(&report, *statePath, *genesisPath, *profilePath, *schedulePath, known, policy, pin)
 	return finishInspection(report, code, *jsonOutput, stdout, stderr)
 }
 
-func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, profilePath, schedulePath string, known knownProducerFlags, momentum momentumHeight, policy verify.Policy, pin *chain.Hash) int {
+func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, profilePath, schedulePath string, known knownProducerFlags, policy verify.Policy, pin *chain.Hash) int {
 	fail := func(stage string) int {
 		report.Error = &reportError{Stage: stage, Category: "operational"}
 		return 70
@@ -180,7 +160,7 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 	}
 	if state.Empty() {
 		reason := verify.ReasonMissingEvidence.String()
-		report.Reason, report.refusalHint = &reason, "there is no state at this path"
+		report.Reason, report.noState = &reason, true
 		return 2
 	}
 	context, err := state.VerificationContext()
@@ -190,16 +170,6 @@ func inspectTrustedState(report *stateInspectionReport, statePath, genesisPath, 
 	window, err := state.RetainedSummary()
 	if err != nil {
 		return fail("state")
-	}
-	if momentum.selected {
-		retained, ok := state.RetainedMomentum(momentum.height)
-		if !ok {
-			reason := verify.ReasonHeightOutOfWindow.String()
-			report.Reason = &reason
-			report.refusalHint = fmt.Sprintf("the state holds the momentums from %d to %d", window.Oldest.Height, window.Tip.Height)
-			return 2
-		}
-		report.Momentum = &retained
 	}
 	if support, ok := state.ProducerSupport(); ok {
 		report.Known = &knownProducersReport{ScheduleHash: context.KnownProducers.ScheduleHash,
@@ -239,8 +209,8 @@ func finishInspection(report stateInspectionReport, code int, jsonOutput bool, s
 		if report.Reason != nil {
 			fmt.Fprintf(&text, " %s", *report.Reason)
 		}
-		if report.refusalHint != "" {
-			fmt.Fprintf(&text, ": %s", report.refusalHint)
+		if report.noState {
+			fmt.Fprint(&text, ": there is no state at this path")
 		}
 		if report.Error != nil {
 			fmt.Fprintf(&text, " at %s (%s)", report.Error.Stage, report.Error.Category)
@@ -259,9 +229,6 @@ func finishInspection(report stateInspectionReport, code int, jsonOutput bool, s
 	fmt.Fprintf(&text, "INSPECTED retained headers: %d/%d\noldest: %s\ntip: %s\n", w.Count, w.Capacity,
 		momentumText(w.Oldest.Height, w.Oldest.Hash, w.OldestTimestampUnix),
 		momentumText(w.Tip.Height, w.Tip.Hash, w.TipTimestampUnix))
-	if m := report.Momentum; m != nil {
-		fmt.Fprintf(&text, "momentum: %s\n", momentumText(m.Height, m.Hash, m.TimestampUnix))
-	}
 	if w.DepthEligible == nil {
 		fmt.Fprintln(&text, "depth-eligible heights: none")
 	} else {

@@ -17,19 +17,6 @@ type RetainedSummary struct {
 	DepthEligible       *RetainedDepthRange `json:"depth_eligible"`
 }
 
-// RetainedMomentum identifies a retained momentum and gives its time.
-type RetainedMomentum struct {
-	Hash          chain.Hash `json:"hash"`
-	Height        uint64     `json:"height"`
-	TimestampUnix uint64     `json:"timestamp_unix"`
-}
-
-// RetainedMomentum returns the momentum at a height, if the state still holds it.
-func (s VerifiedState) RetainedMomentum(height uint64) (RetainedMomentum, bool) {
-	h, ok := s.HeaderAtHeight(height)
-	return RetainedMomentum{Hash: h.HeaderHash, Height: h.Height, TimestampUnix: h.TimestampUnix}, ok
-}
-
 // RetainedDepthRange includes retained heights with at least W headers after
 // them. This is only a depth condition; it is not inclusion or finality.
 type RetainedDepthRange struct {

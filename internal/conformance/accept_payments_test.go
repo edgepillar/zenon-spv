@@ -124,11 +124,6 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if strings.Count(out, "\n") != 2 {
 		t.Errorf("unexpected output: %s", out)
 	}
-	query := exec.Command(python, "-c", "import sqlite3; print(*sqlite3.connect('shop.db').execute('SELECT momentum, time, amount FROM payments ORDER BY momentum'))")
-	query.Dir = dir
-	if rows, err := query.CombinedOutput(); err != nil || strings.TrimSpace(string(rows)) != "(5003, 1700000020, 1000) (5007, 1700000060, 2000)" {
-		t.Errorf("recorded payments: %s %v", rows, err)
-	}
 	// A new process does not count them again.
 	if out := pass(); out != "" {
 		t.Errorf("second pass: %s", out)
