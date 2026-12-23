@@ -39,6 +39,11 @@ to 15 seconds.
 
 ## The program
 
+Save it as `shop.py` next to `anchor.json` and `state.json`, enter your address in `SHOP`,
+and start it with `python3 shop.py`. It prints a line for each payment and keeps them in
+`shop.db`. Each pass saves about 3 MB, so choose a longer pause than 30 seconds for an SD
+card.
+
 ```python
 import json, sqlite3, subprocess, tempfile, time, urllib.request
 
