@@ -69,7 +69,7 @@ func runWithOutput(args []string, stdout, diagnostics io.Writer) error {
 		genesisConfig, genesisConfigCount = value, genesisConfigCount+1
 		return nil
 	})
-	timeout := fs.Duration("timeout", 60*time.Second, "overall RPC timeout")
+	timeout := fs.Duration("timeout", 60*time.Second, "overall RPC timeout; one request ends after 30s")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(diagnostics)

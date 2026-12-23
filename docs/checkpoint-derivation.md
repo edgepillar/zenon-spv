@@ -14,8 +14,8 @@ The tool requires at least two distinct configured endpoint strings and heights
 after genesis. Invalid, repeated, or missing heights, duplicate endpoints,
 nonpositive timeouts, and positional arguments fail before RPC. `--timeout`
 covers the whole collection, including all heights; it is not renewed per peer
-or per height. Environment endpoints may be supplied through `ZENON_SPV_PEERS`,
-but help output does not print those values.
+or per height. One request ends after 30 seconds. Environment endpoints may be
+supplied through `ZENON_SPV_PEERS`, but help output does not print those values.
 
 Invalid flag syntax emits only `derive-checkpoints: invalid command syntax` to
 stderr and exits with status 1 before RPC. Supplied flag names and values are

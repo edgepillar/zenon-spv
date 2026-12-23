@@ -224,7 +224,7 @@ func run(args []string) (failure error) {
 	defer cancel()
 	// A failed request cannot tell which limit ended it, so name the option here.
 	defer func() {
-		if ctx.Err() != nil && (errors.Is(failure, context.DeadlineExceeded) || errors.Is(failure, fetch.ErrNotEnoughPeers)) {
+		if ctx.Err() != nil && errors.Is(failure, context.DeadlineExceeded) {
 			failure = fmt.Errorf("%w\n--timeout %s ended this fetch; a longer one gives the peers more time", failure, *timeout)
 		}
 	}()

@@ -54,8 +54,9 @@ from an unchanged, pinned historical configuration. It checks serialization and
 explicit pin matching; it does not identify the genesis of a current public
 testnet, authenticate that historical deployment, or complete a network pilot.
 
-The timeout covers the overall RPC operation. Invalid peer configuration,
-nonpositive timeouts, and positional arguments fail before requests. Environment
+The timeout covers the overall RPC operation. One request ends after 30 seconds.
+Invalid peer configuration, nonpositive timeouts, and positional arguments fail
+before requests. Environment
 endpoints from `ZENON_SPV_PEERS` are supported but are not printed by help.
 Runtime errors identify anonymous peers without endpoint credentials or query
 parameters.

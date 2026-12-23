@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 )
@@ -40,12 +39,13 @@ var ErrInvalidPeerConfiguration = errors.New("invalid multi-peer configuration")
 //
 // The fan-out is concurrent. Every peer is awaited, bounded by ctx and each
 // client's HTTP timeout, before reconciling; no failure cancels the others.
-// AskAllPeers and LimitRequests shorten the wait for peers beyond the quorum.
+// LimitWaits and LimitRequests bound the wait for peers that can no longer change
+// whether there is a quorum.
 type MultiClient struct {
 	Peers  []*Client
 	Quorum int // K; 0 means unanimous, otherwise must be 1..len(Peers).
 
-	patience time.Duration // see AskAllPeers; zero waits for every peer
+	waits *waitLimits // see LimitWaits; nil waits for every peer
 }
 
 // NewMultiClient builds a MultiClient with the given URLs. The default
@@ -57,75 +57,6 @@ func NewMultiClient(urls []string) *MultiClient {
 		peers[i] = NewClient(u)
 	}
 	return &MultiClient{Peers: peers, Quorum: len(urls)}
-}
-
-// AskAllPeers starts a run of several requests that should not wait long for a
-// peer it can do without. When the others have reached the quorum, a request to
-// all peers waits for the rest only until 30 seconds have passed since it began.
-// A peer that is still silent then is not asked again until the next call.
-func (m *MultiClient) AskAllPeers() {
-	m.patience = usualRequestLimit
-	for _, p := range m.Peers {
-		p.silent.Store(false)
-	}
-}
-
-// LimitRequests starts such a run for work that must end after total. One request
-// may use all of it. A peer that the quorum can do without may use half of it, so
-// that the others have time for the rest of the work.
-func (m *MultiClient) LimitRequests(total time.Duration) {
-	m.AskAllPeers()
-	m.patience = min(total/2, usualRequestLimit)
-	for _, p := range m.Peers {
-		p.HTTP.Timeout = total
-	}
-}
-
-// askPeers calls ask for every peer at the same time and returns when all calls
-// have ended. It waits for all answers, because a late one can still disagree. See
-// AskAllPeers for the only exception.
-func (m *MultiClient) askPeers(ctx context.Context, q int, ask func(ctx context.Context, i int, p *Client) error) {
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
-	type answer struct {
-		peer int
-		err  error
-	}
-	answers := make(chan answer, len(m.Peers))
-	for i, p := range m.Peers {
-		go func() { answers <- answer{i, ask(ctx, i, p)} }()
-	}
-	canSpare := m.patience > 0 && q < len(m.Peers)
-	var impatient <-chan time.Time
-	if canSpare {
-		timer := time.NewTimer(m.patience)
-		defer timer.Stop()
-		impatient = timer.C
-	}
-	usable, waitedEnough := 0, false
-	ended := make([]bool, len(m.Peers))
-	for left := len(m.Peers); left > 0; {
-		select {
-		case a := <-answers:
-			left--
-			ended[a.peer] = true
-			if a.err == nil {
-				usable++
-			} else if canSpare && errors.Is(a.err, context.DeadlineExceeded) {
-				m.Peers[a.peer].silent.Store(true)
-			}
-		case <-impatient:
-			waitedEnough = true
-		}
-		if waitedEnough && usable >= q {
-			for i, p := range m.Peers {
-				if !ended[i] {
-					p.silent.Store(true)
-				}
-			}
-			stop()
-		}
-	}
 }
 
 // Validate checks the local peer configuration without making requests or
@@ -205,20 +136,6 @@ func endpointKey(raw string) string {
 	return key.String()
 }
 
-// peerResult captures one peer's response to a fan-out query.
-type peerResult struct {
-	label   string
-	headers []chain.Header
-	err     error
-}
-
-// peerDetailedResult captures one peer's detailed response.
-type peerDetailedResult struct {
-	label    string
-	detailed []DetailedHeader
-	err      error
-}
-
 // FetchByHeightDetailed fans FetchByHeightDetailed to all peers and
 // returns the slice only if at least Quorum peers agree on every
 // header hash at every height. Cross-peer agreement on the (signed)
@@ -233,14 +150,9 @@ func (m *MultiClient) FetchByHeightDetailed(ctx context.Context, start, count ui
 		return nil, err
 	}
 
-	results := make([]peerDetailedResult, len(m.Peers))
-	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
-		d, err := p.FetchByHeightDetailed(ctx, start, count)
-		results[i] = peerDetailedResult{label: PeerLabel(i), detailed: d, err: err}
-		return err
-	})
-
-	return reconcileDetailed(results, q)
+	return reconcileDetailed(askPeers(ctx, m, q, func(ctx context.Context, p *Client) ([]DetailedHeader, error) {
+		return p.FetchByHeightDetailed(ctx, start, count)
+	}), q)
 }
 
 // FetchByHeight fans the request to all peers and returns the slice
@@ -256,14 +168,9 @@ func (m *MultiClient) FetchByHeight(ctx context.Context, start, count uint64) ([
 		return nil, err
 	}
 
-	results := make([]peerResult, len(m.Peers))
-	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
-		h, err := p.FetchByHeight(ctx, start, count)
-		results[i] = peerResult{label: PeerLabel(i), headers: h, err: err}
-		return err
-	})
-
-	return reconcileByHeight(results, q)
+	return reconcileByHeight(askPeers(ctx, m, q, func(ctx context.Context, p *Client) ([]chain.Header, error) {
+		return p.FetchByHeight(ctx, start, count)
+	}), q)
 }
 
 // FetchFrontierAtAgreedHeight asks each peer for its frontier and
@@ -281,30 +188,15 @@ func (m *MultiClient) FetchFrontierAtAgreedHeight(ctx context.Context, safetyMar
 	if err != nil {
 		return chain.Header{}, err
 	}
-	heights := make([]uint64, len(m.Peers))
-	errs := make([]error, len(m.Peers))
-	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
-		h, err := p.FetchFrontier(ctx)
-		heights[i], errs[i] = h.Height, err
-		return err
-	})
-
-	usable := make([]uint64, 0, len(m.Peers))
-	for i, h := range heights {
-		if errs[i] != nil {
-			continue
-		}
-		usable = append(usable, h)
+	frontiers, err := usableAnswers(askPeers(ctx, m, q, func(ctx context.Context, p *Client) (chain.Header, error) {
+		return p.FetchFrontier(ctx)
+	}), q)
+	if err != nil {
+		return chain.Header{}, err
 	}
-	if len(usable) < q {
-		var failures []string
-		for i, err := range errs {
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("  %s: %v", PeerLabel(i), err))
-			}
-		}
-		return chain.Header{}, fmt.Errorf("%w: %d/%d peers reached on frontier; quorum=%d; errors:\n%s",
-			ErrNotEnoughPeers, len(usable), len(m.Peers), q, strings.Join(failures, "\n"))
+	usable := make([]uint64, len(frontiers))
+	for i, frontier := range frontiers {
+		usable[i] = frontier.value.Height
 	}
 	// Median tolerates up to floor((n-1)/2) Byzantine peers without
 	// dragging the target. Sort in place (caller owns `usable`).
@@ -346,53 +238,44 @@ func samePrices(a, b chain.Header) bool {
 // across those peers. Comparing the fields outside the hash (F3) prevents
 // a peer from substituting an unhashed verifier-consumed field while
 // agreeing on the hash. Returns the first usable peer's slice.
-func reconcileDetailed(results []peerDetailedResult, q int) ([]DetailedHeader, error) {
-	good := make([]peerDetailedResult, 0, len(results))
-	var firstErrs []string
-	for _, r := range results {
-		if r.err != nil {
-			firstErrs = append(firstErrs, fmt.Sprintf("  %s: %v", r.label, r.err))
-			continue
-		}
-		good = append(good, r)
-	}
-	if len(good) < q {
-		return nil, fmt.Errorf("%w: %d of %d peers usable, quorum %d; errors:\n%s",
-			ErrNotEnoughPeers, len(good), len(results), q, strings.Join(firstErrs, "\n"))
+func reconcileDetailed(results []peerAnswer[[]DetailedHeader], q int) ([]DetailedHeader, error) {
+	good, err := usableAnswers(results, q)
+	if err != nil {
+		return nil, err
 	}
 	pin := good[0]
 	for _, r := range good[1:] {
-		if len(r.detailed) != len(pin.detailed) {
+		if len(r.value) != len(pin.value) {
 			return nil, fmt.Errorf("%w: %s returned %d momentums, %s returned %d",
-				ErrPeerDisagreement, r.label, len(r.detailed), pin.label, len(pin.detailed))
+				ErrPeerDisagreement, r.label, len(r.value), pin.label, len(pin.value))
 		}
-		for i := range pin.detailed {
-			if r.detailed[i].Header.Height != pin.detailed[i].Header.Height {
+		for i := range pin.value {
+			if r.value[i].Header.Height != pin.value[i].Header.Height {
 				return nil, fmt.Errorf("%w: %s height[%d]=%d vs %s height[%d]=%d",
-					ErrPeerDisagreement, r.label, i, r.detailed[i].Header.Height,
-					pin.label, i, pin.detailed[i].Header.Height)
+					ErrPeerDisagreement, r.label, i, r.value[i].Header.Height,
+					pin.label, i, pin.value[i].Header.Height)
 			}
-			if r.detailed[i].Header.HeaderHash != pin.detailed[i].Header.HeaderHash {
+			if r.value[i].Header.HeaderHash != pin.value[i].Header.HeaderHash {
 				return nil, fmt.Errorf("%w: at height %d, %s hash=%x vs %s hash=%x",
-					ErrPeerDisagreement, pin.detailed[i].Header.Height,
-					r.label, r.detailed[i].Header.HeaderHash,
-					pin.label, pin.detailed[i].Header.HeaderHash)
+					ErrPeerDisagreement, pin.value[i].Header.Height,
+					r.label, r.value[i].Header.HeaderHash,
+					pin.label, pin.value[i].Header.HeaderHash)
 			}
-			if !bytes.Equal(r.detailed[i].Header.PublicKey, pin.detailed[i].Header.PublicKey) {
+			if !bytes.Equal(r.value[i].Header.PublicKey, pin.value[i].Header.PublicKey) {
 				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on public_key",
-					ErrPeerDisagreement, pin.detailed[i].Header.Height, r.label, pin.label)
+					ErrPeerDisagreement, pin.value[i].Header.Height, r.label, pin.label)
 			}
-			if !bytes.Equal(r.detailed[i].Header.Signature, pin.detailed[i].Header.Signature) {
+			if !bytes.Equal(r.value[i].Header.Signature, pin.value[i].Header.Signature) {
 				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on signature",
-					ErrPeerDisagreement, pin.detailed[i].Header.Height, r.label, pin.label)
+					ErrPeerDisagreement, pin.value[i].Header.Height, r.label, pin.label)
 			}
-			if !samePrices(r.detailed[i].Header, pin.detailed[i].Header) {
+			if !samePrices(r.value[i].Header, pin.value[i].Header) {
 				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on resource prices",
-					ErrPeerDisagreement, pin.detailed[i].Header.Height, r.label, pin.label)
+					ErrPeerDisagreement, pin.value[i].Header.Height, r.label, pin.label)
 			}
 		}
 	}
-	return pin.detailed, nil
+	return pin.value, nil
 }
 
 // FetchAccountBlocksByHeight fans the request to all peers and
@@ -407,57 +290,38 @@ func (m *MultiClient) FetchAccountBlocksByHeight(ctx context.Context, addressBec
 		return nil, err
 	}
 
-	type peerBlocksResult struct {
-		label  string
-		blocks []chain.AccountBlock
-		err    error
-	}
-	results := make([]peerBlocksResult, len(m.Peers))
-	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
-		b, err := p.FetchAccountBlocksByHeight(ctx, addressBech32, start, count)
-		results[i] = peerBlocksResult{label: PeerLabel(i), blocks: b, err: err}
-		return err
-	})
-
-	good := make([]peerBlocksResult, 0, len(results))
-	var firstErrs []string
-	for _, r := range results {
-		if r.err != nil {
-			firstErrs = append(firstErrs, fmt.Sprintf("  %s: %v", r.label, r.err))
-			continue
-		}
-		good = append(good, r)
-	}
-	if len(good) < q {
-		return nil, fmt.Errorf("%w: %d of %d peers usable, quorum %d; errors:\n%s",
-			ErrNotEnoughPeers, len(good), len(results), q, strings.Join(firstErrs, "\n"))
+	good, err := usableAnswers(askPeers(ctx, m, q, func(ctx context.Context, p *Client) ([]chain.AccountBlock, error) {
+		return p.FetchAccountBlocksByHeight(ctx, addressBech32, start, count)
+	}), q)
+	if err != nil {
+		return nil, err
 	}
 	pin := good[0]
 	for _, r := range good[1:] {
-		if len(r.blocks) != len(pin.blocks) {
+		if len(r.value) != len(pin.value) {
 			return nil, fmt.Errorf("%w: %s returned %d blocks, %s returned %d",
-				ErrPeerDisagreement, r.label, len(r.blocks), pin.label, len(pin.blocks))
+				ErrPeerDisagreement, r.label, len(r.value), pin.label, len(pin.value))
 		}
-		for i := range pin.blocks {
-			if r.blocks[i].BlockHash != pin.blocks[i].BlockHash {
+		for i := range pin.value {
+			if r.value[i].BlockHash != pin.value[i].BlockHash {
 				return nil, fmt.Errorf("%w: at height %d, %s hash=%x vs %s hash=%x",
-					ErrPeerDisagreement, pin.blocks[i].Height,
-					r.label, r.blocks[i].BlockHash,
-					pin.label, pin.blocks[i].BlockHash)
+					ErrPeerDisagreement, pin.value[i].Height,
+					r.label, r.value[i].BlockHash,
+					pin.label, pin.value[i].BlockHash)
 			}
 			// F3: account blocks carry pk/sig that ride along the
 			// hash; substitution by a malicious peer is caught here.
-			if !bytes.Equal(r.blocks[i].PublicKey, pin.blocks[i].PublicKey) {
+			if !bytes.Equal(r.value[i].PublicKey, pin.value[i].PublicKey) {
 				return nil, fmt.Errorf("%w: at block height %d, %s and %s disagree on public_key",
-					ErrPeerDisagreement, pin.blocks[i].Height, r.label, pin.label)
+					ErrPeerDisagreement, pin.value[i].Height, r.label, pin.label)
 			}
-			if !bytes.Equal(r.blocks[i].Signature, pin.blocks[i].Signature) {
+			if !bytes.Equal(r.value[i].Signature, pin.value[i].Signature) {
 				return nil, fmt.Errorf("%w: at block height %d, %s and %s disagree on signature",
-					ErrPeerDisagreement, pin.blocks[i].Height, r.label, pin.label)
+					ErrPeerDisagreement, pin.value[i].Height, r.label, pin.label)
 			}
 		}
 	}
-	return pin.blocks, nil
+	return pin.value, nil
 }
 
 // reconcileByHeight collects per-peer slices, requires at least q
@@ -466,53 +330,44 @@ func (m *MultiClient) FetchAccountBlocksByHeight(ctx context.Context, addressBec
 // those peers. Comparing the fields outside the hash (F3) prevents a peer
 // from substituting an unhashed verifier-consumed field while still
 // agreeing on the hash. Any disagreement is fatal.
-func reconcileByHeight(results []peerResult, q int) ([]chain.Header, error) {
-	good := make([]peerResult, 0, len(results))
-	var firstErrs []string
-	for _, r := range results {
-		if r.err != nil {
-			firstErrs = append(firstErrs, fmt.Sprintf("  %s: %v", r.label, r.err))
-			continue
-		}
-		good = append(good, r)
-	}
-	if len(good) < q {
-		return nil, fmt.Errorf("%w: %d of %d peers usable, quorum %d; errors:\n%s",
-			ErrNotEnoughPeers, len(good), len(results), q, strings.Join(firstErrs, "\n"))
+func reconcileByHeight(results []peerAnswer[[]chain.Header], q int) ([]chain.Header, error) {
+	good, err := usableAnswers(results, q)
+	if err != nil {
+		return nil, err
 	}
 	// Pin against the first usable peer's slice; require all others
 	// agree on every compared field at every index.
 	pin := good[0]
 	for _, r := range good[1:] {
-		if len(r.headers) != len(pin.headers) {
+		if len(r.value) != len(pin.value) {
 			return nil, fmt.Errorf("%w: %s returned %d headers, %s returned %d",
-				ErrPeerDisagreement, r.label, len(r.headers), pin.label, len(pin.headers))
+				ErrPeerDisagreement, r.label, len(r.value), pin.label, len(pin.value))
 		}
-		for i := range pin.headers {
-			if r.headers[i].Height != pin.headers[i].Height {
+		for i := range pin.value {
+			if r.value[i].Height != pin.value[i].Height {
 				return nil, fmt.Errorf("%w: %s height[%d]=%d vs %s height[%d]=%d",
-					ErrPeerDisagreement, r.label, i, r.headers[i].Height,
-					pin.label, i, pin.headers[i].Height)
+					ErrPeerDisagreement, r.label, i, r.value[i].Height,
+					pin.label, i, pin.value[i].Height)
 			}
-			if r.headers[i].HeaderHash != pin.headers[i].HeaderHash {
+			if r.value[i].HeaderHash != pin.value[i].HeaderHash {
 				return nil, fmt.Errorf("%w: at height %d, %s hash=%x vs %s hash=%x",
-					ErrPeerDisagreement, pin.headers[i].Height,
-					r.label, r.headers[i].HeaderHash,
-					pin.label, pin.headers[i].HeaderHash)
+					ErrPeerDisagreement, pin.value[i].Height,
+					r.label, r.value[i].HeaderHash,
+					pin.label, pin.value[i].HeaderHash)
 			}
-			if !bytes.Equal(r.headers[i].PublicKey, pin.headers[i].PublicKey) {
+			if !bytes.Equal(r.value[i].PublicKey, pin.value[i].PublicKey) {
 				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on public_key",
-					ErrPeerDisagreement, pin.headers[i].Height, r.label, pin.label)
+					ErrPeerDisagreement, pin.value[i].Height, r.label, pin.label)
 			}
-			if !bytes.Equal(r.headers[i].Signature, pin.headers[i].Signature) {
+			if !bytes.Equal(r.value[i].Signature, pin.value[i].Signature) {
 				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on signature",
-					ErrPeerDisagreement, pin.headers[i].Height, r.label, pin.label)
+					ErrPeerDisagreement, pin.value[i].Height, r.label, pin.label)
 			}
-			if !samePrices(r.headers[i], pin.headers[i]) {
+			if !samePrices(r.value[i], pin.value[i]) {
 				return nil, fmt.Errorf("%w: at height %d, %s and %s disagree on resource prices",
-					ErrPeerDisagreement, pin.headers[i].Height, r.label, pin.label)
+					ErrPeerDisagreement, pin.value[i].Height, r.label, pin.label)
 			}
 		}
 	}
-	return pin.headers, nil
+	return pin.value, nil
 }

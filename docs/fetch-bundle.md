@@ -87,12 +87,18 @@ to each selected peer. Each peer must supply a complete usable range before
 it can contribute to quorum; pages from different incomplete peers are not
 combined.
 `--timeout` must be positive and bounds the overall fetch phase. One request may
-use all of it. With a `--quorum` below the number of peers, the command does not wait
-long for a peer that it can do without. Once the quorum has answered, it waits for the
-others until half of `--timeout` has passed, but at most 30 seconds, because a late
-answer can still disagree. A peer that is silent then is not asked again. In
-`v0.1.0-rc2` and earlier every request ended after 30 seconds, even with a longer
-`--timeout`, and a silent peer could use up all the time of the others.
+use all of it, but only 10 seconds to connect and 10 more for the TLS handshake. A
+host that is down gives no answer, however long one waits.
+
+With several peers, every request goes to all of them. When it is clear whether
+there is a quorum, the command still waits for the other peers, because a late answer
+can disagree. This wait lasts 10 seconds, or a quarter of the time that it took to get
+there. After a peer was late, only the 1st, 2nd, 4th, 8th and so on of the next
+requests waits 1 second for it, until it answers in time. A wait uses at most half of
+the time that is left for waiting, and all waits together stay below half of
+`--timeout`. So peers beyond the quorum cannot use up the time of the others. In
+`v0.1.0-rc2` and earlier a silent peer could do that, and every request ended after 30
+seconds, even with a longer `--timeout`.
 
 Segment queries require positive heights. Each segment is limited to 10000
 blocks, with at most 1000 segments and 100000 blocks in total, matching the

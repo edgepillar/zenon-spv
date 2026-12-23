@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
-	"sync/atomic"
 	"time"
 )
 
@@ -45,14 +45,17 @@ func newRPCResponseBudget() *rpcResponseBudget {
 type Client struct {
 	URL  string
 	HTTP *http.Client
-
-	silent atomic.Bool // see MultiClient.AskAllPeers
 }
 
-// usualRequestLimit is the time for one request unless a caller changes it.
-const usualRequestLimit = 30 * time.Second
-
-var errSilentPeer = errors.New("not asked again, because an earlier request got no answer in time")
+const (
+	// usualRequestLimit is the time for one request unless a caller changes it.
+	usualRequestLimit = 30 * time.Second
+	// connectLimit is the time to open a connection, and again for its TLS
+	// handshake. A host that is down gives no answer, however long one waits. Go
+	// continues with both after the query has ended, so without this limit each
+	// query could leave a connection open.
+	connectLimit = 10 * time.Second
+)
 
 // NewClient returns a Client with a sane default HTTP timeout and a
 // transport that disables transparent gzip decompression. Disabling
@@ -71,9 +74,11 @@ func NewClient(url string) *Client {
 		HTTP: &http.Client{
 			Timeout: usualRequestLimit,
 			Transport: &http.Transport{
-				Proxy:              http.ProxyFromEnvironment,
-				DisableCompression: true,
-				Protocols:          protocols,
+				Proxy:               http.ProxyFromEnvironment,
+				DialContext:         (&net.Dialer{Timeout: connectLimit}).DialContext,
+				TLSHandshakeTimeout: connectLimit,
+				DisableCompression:  true,
+				Protocols:           protocols,
 			},
 		},
 	}
@@ -123,9 +128,6 @@ func (c *Client) callWithBudget(ctx context.Context, method string, params any, 
 // callResultWithBudget gives internal decoders the result span of the validated,
 // bounded response. A caller that retains a value copies the portion it owns.
 func (c *Client) callResultWithBudget(ctx context.Context, method string, params any, budget *rpcResponseBudget) (json.RawMessage, error) {
-	if c.silent.Load() {
-		return nil, errSilentPeer
-	}
 	if budget.remaining <= 0 {
 		return nil, ErrResponseTooLarge
 	}

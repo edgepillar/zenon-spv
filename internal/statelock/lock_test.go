@@ -149,9 +149,9 @@ func TestStateLockRejectsUnsafePathsWithoutPrivateDiagnostics(t *testing.T) {
 				t.Skipf("symlink unavailable: %v", err)
 			}
 			lock, err := Acquire(path)
-			if lock != nil || err == nil {
+			if lock != nil || err != ErrInvalidPath {
 				_ = lock.Close()
-				t.Fatal("final symlink acquired a writer lock")
+				t.Fatalf("final symlink acquired a writer lock or was not named: %v", err)
 			}
 			raw, err := os.ReadFile(original)
 			if err != nil || !bytes.Equal(raw, marker) {

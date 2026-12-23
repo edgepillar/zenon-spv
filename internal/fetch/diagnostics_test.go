@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 )
@@ -63,6 +65,7 @@ func TestUnreachablePeerIsExplainedWithoutItsAddress(t *testing.T) {
 	name := &net.DNSError{Err: "no such host", Name: privateDiagnosticMarker, Server: privateDiagnosticMarker, IsNotFound: true}
 	refused := os.NewSyscallError("connect", syscall.ECONNREFUSED)
 	certificate := &tls.CertificateVerificationError{Err: errors.New(privateDiagnosticMarker)}
+	_, down := (&net.Dialer{Timeout: time.Nanosecond}).Dial("tcp", "127.0.0.1:1")
 	for _, test := range []struct {
 		stage string
 		cause error
@@ -70,6 +73,7 @@ func TestUnreachablePeerIsExplainedWithoutItsAddress(t *testing.T) {
 	}{
 		{"post", &net.OpError{Op: "dial", Err: name}, ": host name lookup failed"},
 		{"post", &net.OpError{Op: "dial", Err: refused}, ": connection refused"},
+		{"post", down, ": host does not answer"},
 		{"post", certificate, ": TLS certificate not accepted"},
 		{"post", http.ErrSchemeMismatch, ": peer does not use TLS"},
 		{"post", tls.RecordHeaderError{Msg: privateDiagnosticMarker}, ": peer does not use TLS"},
@@ -83,6 +87,12 @@ func TestUnreachablePeerIsExplainedWithoutItsAddress(t *testing.T) {
 		if want := "rpc " + test.stage + " failed" + test.want; err.Error() != want || !errors.Is(err, test.cause) {
 			t.Errorf("got %q, want %q", err, want)
 		}
+	}
+}
+
+func TestStandardLoggerDiscardsWhatNetHTTPQuotesFromPeers(t *testing.T) {
+	if log.Writer() != io.Discard {
+		t.Fatal("net/http can write bytes that a peer chose to stderr")
 	}
 }
 
@@ -246,7 +256,7 @@ func TestFrontierQuorumFailureSummarizesOnlyFailedPositions(t *testing.T) {
 		t.Fatalf("failed frontier quorum continued with evidence: %v", err)
 	}
 	message := err.Error()
-	for _, want := range []string{"1/4 peers reached on frontier", "quorum=2", "503", "-32000", "invalid JSON-RPC response"} {
+	for _, want := range []string{"1 of 4 peers usable", "quorum 2", "503", "-32000", "invalid JSON-RPC response"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("frontier failure omitted %q: %s", want, message)
 		}

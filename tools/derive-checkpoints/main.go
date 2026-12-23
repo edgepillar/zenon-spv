@@ -54,7 +54,7 @@ func runWithOutput(args []string, stdout, diagnostics io.Writer) error {
 	peersFlag := fs.String("peers", os.Getenv("ZENON_SPV_PEERS"), "comma-separated peer URLs (or set ZENON_SPV_PEERS)")
 	fs.Lookup("peers").DefValue = ""
 	heightsFlag := fs.String("heights", "", "comma-separated heights to derive checkpoints for")
-	timeout := fs.Duration("timeout", 60*time.Second, "overall RPC timeout for all requested heights")
+	timeout := fs.Duration("timeout", 60*time.Second, "overall RPC timeout for all requested heights; one request ends after 30s")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(diagnostics)

@@ -3,14 +3,16 @@
 Ordinary RPC error formatting must not copy configured endpoints or free-form
 transport and server messages into logs. Endpoints can contain credentials,
 private hostnames, paths, or access tokens. A failed HTTP response or JSON-RPC
-error can echo those inputs or contain terminal control sequences.
+error can echo those inputs or contain terminal control sequences. Go's HTTP client
+also quotes bytes that a peer sends after a complete answer in the standard logger.
+The programs discard that logger's output.
 
 `Client.Call` reports the failing stage and, when available, cancellation or
 timeout classification. If a request did not reach its peer, the error says why:
-the host name lookup failed, the peer does not use TLS, its certificate was not
-accepted, it closed the connection, or the operating system's own text, such as
-`connection refused`. None of these contains the host name or address. In
-`v0.1.0-rc2` and earlier they all read `rpc post failed`.
+the host name lookup failed, the host does not answer, the peer does not use TLS, its
+certificate was not accepted, it closed the connection, or the operating system's own
+text, such as `connection refused`. None of these contains the host name or address.
+In `v0.1.0-rc2` and earlier they all read `rpc post failed` or `deadline exceeded`.
 HTTP failures report the numeric status without reading
 or printing the error body. JSON-RPC failures report the numeric code without
 printing the remote message. Envelope parsing retains its existing fixed,
@@ -40,7 +42,11 @@ is still a failed call.
 The client speaks HTTP/1.1 only, even if a peer offers HTTP/2. A query that times
 out closes its HTTP/1.1 connection, and the next query opens a new one. An HTTP/2
 connection stays in use, so one that has stopped answering, for example after a
-laptop slept, would block all later queries to that peer.
+laptop slept, would block all later queries to that peer. Opening a connection has its
+own limit of 10 seconds, and the TLS handshake another 10. Go continues with both after
+the query has ended, so without a limit each query could leave a connection open. Go
+has no such limit for the handshake with a SOCKS proxy. If your proxy accepts
+connections but never answers, they stay open.
 
 Typed fetch methods also wrap momentum and account-block conversion failures.
 The ordinary message identifies the conversion stage and, when available, a

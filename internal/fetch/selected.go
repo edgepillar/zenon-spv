@@ -81,11 +81,7 @@ func (m *MultiClient) FetchSelectedDetailed(ctx context.Context, heights []uint6
 	if err := validateSelectedHeights(heights); err != nil {
 		return nil, err
 	}
-	results := make([]peerDetailedResult, len(m.Peers))
-	m.askPeers(ctx, q, func(ctx context.Context, i int, p *Client) error {
-		d, err := p.FetchSelectedDetailed(ctx, heights)
-		results[i] = peerDetailedResult{label: PeerLabel(i), detailed: d, err: err}
-		return err
-	})
-	return reconcileDetailed(results, q)
+	return reconcileDetailed(askPeers(ctx, m, q, func(ctx context.Context, p *Client) ([]DetailedHeader, error) {
+		return p.FetchSelectedDetailed(ctx, heights)
+	}), q)
 }

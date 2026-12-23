@@ -63,7 +63,7 @@ func run(args []string) error {
 	outPath := fs.String("out", "", "path to write the schedule JSON (required)")
 	batchSize := fs.Uint64("batch-size", 100, "momentums fetched per batch")
 	quorum := fs.Int("quorum", 0, "minimum agreeing peers, at least 2 (0 = require unanimous over all --peers)")
-	timeout := fs.Duration("timeout", 5*time.Minute, "overall RPC timeout for the run")
+	timeout := fs.Duration("timeout", 5*time.Minute, "overall RPC timeout for the run; one request ends after 30s")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(os.Stderr)
@@ -112,7 +112,7 @@ func run(args []string) error {
 	schedule, err := deriveSchedule(ctx, multi, *chainID, *from, *through, *batchSize, os.Stderr)
 	if err != nil {
 		// A failed request cannot tell which limit ended it, so name the option here.
-		if ctx.Err() != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, fetch.ErrNotEnoughPeers)) {
+		if ctx.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("%w\n--timeout %s ended this run; a long range needs a longer one", err, *timeout)
 		}
 		return err

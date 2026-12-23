@@ -296,6 +296,10 @@ var (
 	errFetchedTargetMismatch     = errors.New("fetched range differs from the previously agreed target")
 )
 
+// maxTickWait bounds the time of a tick that goes into waiting for peers that the
+// quorum can do without.
+const maxTickWait = 30 * time.Second
+
 // tick runs one iteration: fetch frontier, fetch headers, verify,
 // return result + maybe-updated state.
 func (l *Loop) tick(ctx context.Context, state verify.VerifiedState) (TickResult, verify.VerifiedState) {
@@ -305,7 +309,7 @@ func (l *Loop) tick(ctx context.Context, state verify.VerifiedState) (TickResult
 			Message: "watch requires a nonempty verified state"}, state
 	}
 	tip := tipHeader.Height
-	l.Multi.AskAllPeers()
+	l.Multi.LimitWaits(maxTickWait)
 	targetHeader, err := l.Multi.FetchFrontierAtAgreedHeight(ctx, l.SafetyMargin)
 	if err != nil {
 		return TickResult{Tip: tip, Err: err, Outcome: verify.OutcomeRefused, Reason: verify.ReasonMissingEvidence,
