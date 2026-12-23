@@ -41,8 +41,8 @@ is schema 2 and identifies K. See [retention policy](retention-policy.md).
 ## JSON schema 1
 
 `--json` emits one object on stdout with no progress text. Omit it, or pass
-`--json=false`, for a short text report. Text failures use stderr. Invalid
-arguments are not echoed. `--help` prints usage and exits 0 without loading
+`--json=false`, for a short text report. Text failures use stderr and name the usual
+causes. Invalid arguments and paths are not echoed. `--help` prints usage and exits 0 without loading
 configuration. As with other commands, put flags before any positional input;
 inspection accepts no positional input at all.
 

@@ -78,8 +78,15 @@ FETCH_SHA256=$(sha256 "$FETCH") RPC=${PEERS%%,*}
 
 Then run the example above, or the one that
 [collects from one RPC](#collect-and-observe-from-one-explicit-rpc), as it is. Each
-writes `"status":"matched"` to `observation.json`. Hashing your own build here
-replaces the review of the programs only for this trial.
+writes `"status":"matched"` to `observation.json`:
+
+```bash
+jq . "$RECORDS/observation.json"
+```
+
+Another result ends this shell. The file then has the
+[category](#summary-and-remaining-pilot-work) that says why. Hashing your own build
+here replaces the review of the programs only for this trial.
 
 ## Process and file boundary
 
@@ -204,7 +211,7 @@ selection. No bundle path is supplied:
 ```bash
 "$OBSERVE" \
   --collector "$FETCH" --collector-sha256 "$FETCH_SHA256" \
-  --rpc "$RPC" --height "$TIP" --count "$QUERY_COUNT" \
+  --rpc "$RPC" --height "$TIP" --count $((TIP - OLDEST + 1)) \
   --segments "$SEGMENTS" \
   --verifier "$SPV" --verifier-sha256 "$SPV_SHA256" \
   --consumer "$CONSUME" --consumer-sha256 "$CONSUME_SHA256" \
@@ -385,6 +392,17 @@ to complete. Successful child records retain their exact four-field shape.
 A child that did not start has null status and zero stream counts.
 No paths, target identities, fingerprints, binary pins or raw errors are echoed.
 Count zero is a failed match, never evidence that an account or block is absent.
+
+The [consumer page](query-report-consumer.md) explains the categories of a report that
+does not match. The observer adds these:
+
+| `category` | Usual cause |
+|---|---|
+| `process_failure` | A program that the observer started ended with an error. The summary has its `exit_code`. Run this program by itself to see the message. |
+| `binary_mismatch` | A program does not have the SHA-256 that you gave. |
+| `invalid_bundle` | The collector did not return a complete JSON bundle. |
+| `timeout` | A program did not finish within `--timeout`. |
+| `cancelled` | You stopped the observer. |
 
 On Linux and macOS, both Ctrl+C (`SIGINT`) and `SIGTERM` enter the existing
 cancellation path. The observer cancels and joins its direct child, closes the

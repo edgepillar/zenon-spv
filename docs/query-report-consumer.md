@@ -141,22 +141,41 @@ can leave a partial summary. The summary omits references, chain identities,
 fingerprints, file paths, raw errors and private report caveats. The input
 files still contain sensitive query and trust information and remain private.
 
+| `category` | Usual cause |
+|---|---|
+| `process_failure` | The verifier did not exit with 0. Its own report or stderr says why. |
+| `input_unavailable` | A path is wrong, or the file is unreadable or too large. |
+| `invalid_expectations` | The expectations have a wrong format, for example a `z1` address instead of hex. |
+| `invalid_report` | The report is not a complete JSON report of a supported version. |
+| `report_mismatch` | The command, tip, context pin or outcome differs. |
+| `target_mismatch` | The report covers another block: its address, height, hash or position differs. |
+| `guarantee_mismatch` | A required guarantee is not in `proven`. |
+| `trust_mismatch` | The result relies on an assumption that you did not allow. |
+
 ### Try it on the trial report
 
 After the operator guide's [trial](operator-pilot.md#trial-inputs-from-public-nodes),
-this block checks its `segments.json` in the same shell. It takes the tip from
+these blocks check its `segments.json` in the same shell. They take the tip from
 `state.json` and the block hash from a node. That node also supplied the evidence,
-so a match shows only that the programs work together:
+so a match shows only that the programs work together.
+
+First convert the address. The 32 characters after `z1` are its raw bytes in base 32,
+and the expectations need them in hex:
 
 ```bash
 ADDRESS=${SEGMENTS%:*} HEIGHT=${SEGMENTS#*:}
-# The 32 characters after "z1" are the raw address in base 32. Convert them to hex.
 RAW=$(jq -rn --arg z1 "$ADDRESS" '
   [$z1[2:34] | split("")[] as $c | "qpzry9x8gf2tvdw0s3jn54khce6mua7l" | index($c)]
   | [range(0; 32; 8) as $i | reduce .[$i:$i + 8][] as $v (0; . * 32 + $v)
      | . as $n | range(9; -1; -1) as $d | ($n / pow(16; $d) | floor) % 16]
   | map("0123456789abcdef"[.:. + 1]) | add')
 HASH=$(rpc getAccountBlocksByHeight "\"$ADDRESS\",$HEIGHT,1" | jq -er '.result.list[0].hash')
+echo "block $HEIGHT of $RAW has the hash $HASH"
+```
+
+Then write down what the report must show:
+
+```bash
 jq --arg pin "$PIN" --arg raw "$RAW" --argjson height "$HEIGHT" --arg hash "$HASH" '{
   schema_version: 1, command: "verify-segment", context_fingerprint: $pin,
   verification_tip: (.retained_window.tip | {hash, height}),
@@ -167,16 +186,22 @@ jq --arg pin "$PIN" --arg raw "$RAW" --argjson height "$HEIGHT" --arg hash "$HAS
     "TRUST_EXTERNAL_PROTOCOL_PROFILE", "TRUST_EXTERNAL_PRODUCER_SCHEDULE",
     "TRUST_RETAINED_WINDOW_DEPTH"]
 }' "$RECORDS/state.json" > "$PRIVATE/expectations.json"
+```
 
+Build the consumer and run it:
+
+```bash
 CONSUME="$PRIVATE_RUN/consume-query-report$EXE"
 go build -trimpath -o "$CONSUME" ./tools/consume-query-report
 "$CONSUME" --report "$RECORDS/segments.json" --expectations "$PRIVATE/expectations.json" \
   --verifier-exit-code "$(cat "$RECORDS/segments.json.exit")"
 ```
 
-It prints the `matched` line shown above. If you change the hash, a height or the tip
-in `expectations.json`, it prints `not_matched` and exits 2. The conversion does not
-check the address checksum. `fetch-bundle` checked it when it collected the block.
+It prints the `matched` line shown above. To see a mismatch, first run `set +e`,
+because its exit code 2 would end this shell. Then change the hash, a height or the
+tip in `expectations.json` and repeat the last command. It prints `not_matched` with
+the category. Restore the file and run `set -e` before you go on. The conversion does
+not check the address checksum. `fetch-bundle` checked it when it collected the block.
 
 The [block observer](block-observer.md#try-it-with-the-trial-inputs) can use the same
 expectations.

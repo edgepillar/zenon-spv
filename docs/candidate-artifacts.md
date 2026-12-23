@@ -97,7 +97,24 @@ were rebuilt byte for byte this way. The tool does not sign anything, and
 
 You can rebuild the released programs and compare every byte. A match shows that
 they come from the source. You then trust the Go release, but not the machine that
-built the programs. Any host works, because Go compiles for other systems too.
+built the programs. You need Git, Go 1.25 or later, about 250 MB and a few minutes. Any
+host works, because Go compiles for other systems too.
+
+Start in an empty directory. `TARGET` is the system of the programs that you rebuild,
+not your own. For the Windows programs use `TARGET=windows ENDING=zip`:
+
+```bash
+TARGET=darwin ENDING=tar.gz
+NAME=zenon-spv-v0.1.0-rc2-$TARGET-amd64
+curl -LO "https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc2/$NAME.$ENDING"
+```
+
+Unpack the archive, with `unzip` for the Windows programs:
+
+```bash
+tar -xf "$NAME.$ENDING"
+ARCHIVE_DIRECTORY=$PWD/$NAME
+```
 
 Go writes the version from the latest tag into each program, and CI builds before
 the release has its tag. So clone without tags:
@@ -106,7 +123,6 @@ the release has its tag. So clone without tags:
 git clone --no-tags https://github.com/edgepillar/zenon-spv.git rebuild
 cd rebuild
 git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
-TARGET=darwin # or windows
 GOTOOLCHAIN=go1.27.5 GOWORK=off GOFLAGS= CGO_ENABLED=1 \
   GOOS=$TARGET GOARCH=amd64 GOAMD64=v1 go build -trimpath -o "../rebuilt-$TARGET/" \
   ./cmd/zenon-spv ./cmd/fetch-bundle ./tools/consume-query-report ./tools/derive-checkpoints \
@@ -114,15 +130,19 @@ GOTOOLCHAIN=go1.27.5 GOWORK=off GOFLAGS= CGO_ENABLED=1 \
 cd "../rebuilt-$TARGET"
 ```
 
-Then compare them with the programs in the unpacked release archive. Its
-`manifest.json` names the Go release and the revision. This must print `same` for
-all seven programs:
+Then compare the programs with those in the archive. Its `manifest.json` names the Go
+release and the revision:
 
 ```bash
+go version
 for program in *; do
   cmp "$program" "$ARCHIVE_DIRECTORY/$program" && echo "$program: same"
 done
 ```
+
+This must print `same` for all seven programs. Please post the result on
+[#527](https://github.com/edgepillar/zenon-spv/issues/527), also if a program differs:
+your system and processor, `TARGET` and the output of the last block.
 
 These values are for `v0.1.0-rc2`. On 22 December 2026 all 14 macOS and Windows
 programs of that release were rebuilt this way with identical bytes, on Ubuntu,

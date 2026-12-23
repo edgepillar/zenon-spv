@@ -155,6 +155,12 @@ func TestInspectStateRequiresValidNonemptyState(t *testing.T) {
 			} else if r.Status != "error" || r.Error == nil || r.Error.Stage != "state" {
 				t.Fatal("invalid state reached inspection")
 			}
+			cause := map[int]string{2: "there is no state at this path", 70: inspectionHints["state"]}[code]
+			var out, diagnostics bytes.Buffer
+			if got := runInspectState(f.args, &out, &diagnostics); got != code || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
+				!strings.HasSuffix(diagnostics.String(), ": "+cause+"\n") {
+				t.Fatalf("text report disclosed an input or named no cause: %s", &diagnostics)
+			}
 			if check != nil {
 				check(t)
 			} else if _, err := os.Stat(f.statePath); !os.IsNotExist(err) {
@@ -261,8 +267,9 @@ func TestInspectStateArgumentsAndPrivateErrors(t *testing.T) {
 			t.Fatal("inspection failure lost its stage")
 		}
 		var out, diagnostics bytes.Buffer
-		if code := runInspectState(tc.args, &out, &diagnostics); code != tc.code || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") {
-			t.Fatal("text error disclosed an input or reached normal output")
+		if code := runInspectState(tc.args, &out, &diagnostics); code != tc.code || out.Len() != 0 || strings.Contains(diagnostics.String(), "PRIVATE") ||
+			!strings.HasSuffix(diagnostics.String(), ": "+inspectionHints[tc.stage]+"\n") {
+			t.Fatalf("text error disclosed an input, reached normal output or named no cause: %s", &diagnostics)
 		}
 	}
 	var out, diagnostics bytes.Buffer

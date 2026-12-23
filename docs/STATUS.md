@@ -192,7 +192,8 @@ evidence. On `main`:
 - A failed connection, state lock or schedule output says why, for example
   `connection refused`, `host name lookup failed`, `its directory does not exist` or
   `no space left on device`. The texts still contain no URL or path. If `--timeout`
-  ends a run of `derive-producer-schedule`, the error names that option.
+  ends a run of `derive-producer-schedule`, the error names that option. The text errors
+  of `inspect-state` name the usual causes, and `observe-block` names the wrong option.
 
 None of the changes after rc2 is in rc2.
 
