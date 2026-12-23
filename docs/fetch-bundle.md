@@ -157,6 +157,35 @@ replace the collector's repeated-evidence or verifier policy checks.
 The candidate can still fail signature, linkage, commitment, or policy checks.
 Authenticate checkpoint provenance and run the verifier before using evidence.
 
+## Bundle format
+
+A bundle is one JSON object. All commands and the [Go API](public-go-api.md) read the
+same format, and a program that queries a node itself can write it too. See the
+recorded [headers](../examples/verify-bundle/testdata/headers.json) and the recorded
+[proof of one block](../examples/verify-bundle/testdata/payment.json).
+
+| Field | Content |
+| --- | --- |
+| `version` | `1` |
+| `chain_id` | The chain ID of the network, 1 for mainnet. |
+| `claimed_genesis` | The hash of the anchor that the bundle was made for. |
+| `headers` | Momentums in ascending order without gaps. The list is empty in a proof-only bundle. |
+| `commitments` | One entry for each account block: the `height` of the momentum that confirmed it, the `address`, `height` and `hash` of the block as `target`, and the complete content of that momentum as `flat.sorted_headers`. |
+| `segments` | One entry for each range of account blocks: the `address`, and the `blocks` in ascending order without gaps. |
+
+Momentums and account blocks have the field names of the node's RPC answers, with
+these differences:
+
+- Addresses and token standards are their raw bytes in hexadecimal, not `z1…` or
+  `zts1…`.
+- `amount` is a JSON number with all its digits. It can exceed 2^53, the limit of a
+  parser that uses floating-point numbers.
+- `dataHash` replaces `data` and is its SHA3-256 hash. `descendantBlocksHash` replaces
+  `descendantBlocks` and is the SHA3-256 hash of their hashes in order.
+- `contentHash` replaces `content`. It is the SHA3-256 hash of all its entries, each as
+  20 bytes of address, 8 bytes of big-endian height and 32 bytes of hash, sorted by
+  these bytes.
+
 ## Headers for a resumed state
 
 By default a header bundle claims its observed window start as
