@@ -5,8 +5,8 @@
 | Version | Status |
 |---|---|
 | `main` | Fixes land here first. |
-| [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2) | Current preview pre-release. Fixes ship in the next release candidate. |
-| [`v0.1.0-rc1`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1) | Superseded by rc2 and not updated. |
+| [`v0.1.0-rc3`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3) | Current preview pre-release. Fixes ship in the next release. |
+| [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2) and [`v0.1.0-rc1`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1) | Superseded by rc3 and not updated. |
 
 No production release exists yet.
 

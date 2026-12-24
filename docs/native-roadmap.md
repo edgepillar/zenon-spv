@@ -1,6 +1,6 @@
 # Native verifier roadmap
 
-> **Current release:** `v0.1.0-rc2`, published 18 December 2026 from `a834515`.
+> **Current release:** `v0.1.0-rc3`, published 24 December 2026 from `ba256da`.
 > [STATUS](STATUS.md) records its evidence, open gates and the changes on `main`
 > since then. The review candidate and ledger below are the November review
 > records that preceded it.
@@ -104,8 +104,9 @@ Linux/macOS record 7,399 PASS events and zero skips; Windows records 7,462 PASS
 and 16 explicit SKIP events. Separate scenario skip ledgers are not added to
 full-suite counts. Documentation-only successors do not advance this runtime
 selection or the fixed human-review candidate. The `5caa58d` record is retained
-verbatim in the historical runtime ledger. The released `v0.1.0-rc1` and
-`v0.1.0-rc2` preview sources and their qualification are in [STATUS](STATUS.md).
+verbatim in the historical runtime ledger. The released `v0.1.0-rc1`,
+`v0.1.0-rc2` and `v0.1.0-rc3` preview sources and their qualification are in
+[STATUS](STATUS.md).
 
 The [fixed source-enumeration receipt](source-root-control-reuse.md) lets macOS
 and Windows verify the actual complete-suite root and its six passed children

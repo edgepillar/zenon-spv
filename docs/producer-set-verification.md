@@ -621,8 +621,8 @@ is no longer an open question (Codex P2 resolved in §4).
 
 A schedule names the producer of each momentum in a range, so it cannot cover momentums
 that do not exist yet. A program that follows the chain, for example a
-[shop](accept-payments.md), needs protection for exactly these. After rc2, the producers
-of an old schedule can serve as *known producers*.
+[shop](accept-payments.md), needs protection for exactly these. Since `v0.1.0-rc3`, the
+producers of an old schedule can serve as *known producers*.
 
 **The rule.** A producer supports the momentum that it signed and every earlier one,
 because each momentum contains the hash of the one before it. With known producers, a

@@ -39,7 +39,7 @@ To use your own go-zenon node, select it by IP address, for example
 `http://localhost:35997` fails too. The public nodes in these guides reported
 v0.0.10 on 22 December 2026.
 
-On Linux, the released programs after `v0.1.0-rc2` look up host names without the
+On Linux, the released programs since `v0.1.0-rc3` look up host names without the
 system's C library. They use `/etc/hosts` and DNS. A name that only another
 service knows, such as a `.local` name, needs an entry in `/etc/hosts` or an IP
 address in the URL.
@@ -200,7 +200,7 @@ bundle against its own anchor, so it rejects that claim with
 independently selected anchor. The bundle then claims that anchor after the
 collector checks its chain ID and any fetched momentum at the anchor height.
 `--checkpoint` is refused in this mode because the bundle stays bound to the
-existing anchor. After `v0.1.0-rc2`, a window that starts below the anchor
+existing anchor. Since `v0.1.0-rc3`, a window that starts below the anchor
 height is refused, because no state from that anchor can accept its first
 header. With `--proof-only`, a range whose last fetched height is at or below
 the anchor height is refused, because a state from that anchor retains only

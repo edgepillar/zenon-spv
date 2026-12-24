@@ -50,8 +50,8 @@ and a momentum takes 10 to 15 seconds.
   not depend on your nodes. If it prints another one, delete the file and use other nodes.
   A payment counts only when ten of these producers support it, so all your nodes together
   cannot make one up without the keys of ten producers. See [known
-  producers](producer-set-verification.md#11-known-producers). `v0.1.0-rc2` does not have
-  this option, so build the programs from `main`. With `PRODUCERS = []` the program runs
+  producers](producer-set-verification.md#11-known-producers). The programs before
+  `v0.1.0-rc3` do not have this option. With `PRODUCERS = []` the program runs
   without it, and your nodes together can then make up a payment.
 
 ## The program
@@ -214,7 +214,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
-| `later: 'tip_timestamp_unix'` | The programs are older than this page. Build them again from `main`. |
+| `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. |
 | `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
 | `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Store `block["amount"]` in a text column instead, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. |
 | `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |

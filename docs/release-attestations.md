@@ -18,12 +18,12 @@ repository's attestation store. Only this job receives the `id-token` and
 
 ## Verify the release files
 
-You need [`gh`](https://cli.github.com) with a GitHub login, about 180 MB and a minute.
+You need [`gh`](https://cli.github.com) with a GitHub login, about 240 MB and a minute.
 Start in an empty directory. First download the release and check its files against
 its list:
 
 ```sh
-gh release download v0.1.0-rc2 --repo edgepillar/zenon-spv
+gh release download v0.1.0-rc3 --repo edgepillar/zenon-spv
 sha256sum -c SHA256SUMS 2> /dev/null || shasum -a 256 -c SHA256SUMS
 ```
 
@@ -37,16 +37,20 @@ for file in *.tar.gz *.zip; do
 done
 ```
 
-The first block must print `OK` and the second `attested` for all six files. A changed
-file fails with `HTTP 404`, because there is no attestation for its digest. If you did
+The first block must print `OK` and the second `attested` for all eight files. A changed
+file fails with `HTTP 404`, because there is no attestation for its digest. An error such
+as `operation timed out` or `public good verifier is not available` comes from a failed
+download by `gh` and says nothing about the file: run the block again. If you did
 not take part in this project, your result is useful evidence. Please post both lists
 and `gh --version` on [#527](https://github.com/edgepillar/zenon-spv/issues/527), also
 if something differs.
 
-`v0.1.0-rc2` was attested on 18 December 2026 by
-[run 50304855992](https://github.com/edgepillar/zenon-spv/actions/runs/50304855992/attempts/1).
-One attestation covers its three archives and three tested candidates, at
-Rekor log index 4465707889. `SHA256SUMS` itself is not a subject. `v0.1.0-rc1` was
+`v0.1.0-rc3` was attested on 24 December 2026 by
+[run 51618565117](https://github.com/edgepillar/zenon-spv/actions/runs/51618565117/attempts/1).
+One attestation covers its four archives and four tested candidates, at
+Rekor log index 4578277465. `v0.1.0-rc2` was attested on 18 December 2026 by
+[run 50304855992](https://github.com/edgepillar/zenon-spv/actions/runs/50304855992/attempts/1),
+at Rekor log index 4465707889. `SHA256SUMS` itself is not a subject. `v0.1.0-rc1` was
 published before this workflow existed and is [not signed](STATUS.md), so the second
 block fails for its files.
 
@@ -57,7 +61,7 @@ programs in an archive. The programs have no Apple signature, so macOS can
 refuse to start them when they have the mark. `gh` and `curl` do not set it:
 
 ```sh
-gh release download v0.1.0-rc2 --repo edgepillar/zenon-spv \
+gh release download v0.1.0-rc3 --repo edgepillar/zenon-spv \
   --pattern '*darwin*' --pattern SHA256SUMS
 ```
 
