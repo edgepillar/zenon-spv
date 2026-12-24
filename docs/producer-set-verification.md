@@ -672,8 +672,8 @@ the producer of each momentum. So none of these momentums is made up.
   state.
 - **No slot check.** The rule does not show that a producer was elected for its slot.
 
-**A list that does not depend on your nodes.** This command makes the list of the
-producers before the built-in checkpoint 13,000,000:
+**A list with a known hash.** This command makes the list of the producers before the
+built-in checkpoint 13,000,000:
 
 ```sh
 derive-producer-schedule --peers "$PEERS" --from 12995905 --through 13000000 \
@@ -684,6 +684,14 @@ On 23 December 2026, two public nodes gave the `schedule_hash`
 `0009e6ae0df4233060b4515851d5077e5e2ed346ee9a62ff1e6284f7408332bf`. If your nodes give the
 same hash, you have the same 86 producers. You then trust this page for the list, as you
 trust the program for the checkpoint.
+
+The two nodes were `my.hc1node.com` and `node.zenonhub.io`. If you use the same nodes, the
+hash protects you from what they do later, but not from what they did on that day. For 79
+of the producers, both nodes also have a transaction before the checkpoint that sends their
+address to the pillar contract. The other seven are in the genesis file of go-zenon.
+**Nobody has checked the list with an unrelated node yet.** With a node of your own, use
+`--peers http://localhost:35997,https://my.hc1node.com:35997` in the command, and please
+post the hash on [#527](https://github.com/edgepillar/zenon-spv/issues/527).
 
 **A new list.** Make one when few of the listed producers are still active. Make it twice,
 once with your nodes and once only with nodes that your program does not use. Both must

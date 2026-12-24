@@ -49,11 +49,12 @@ and a momentum takes 10 to 15 seconds.
   ```
 
   The right list has the `schedule_hash`
-  `0009e6ae0df4233060b4515851d5077e5e2ed346ee9a62ff1e6284f7408332bf`, so it does not
-  depend on your nodes. If the last line does not appear, delete the file and use other nodes.
+  `0009e6ae0df4233060b4515851d5077e5e2ed346ee9a62ff1e6284f7408332bf`. If the last line
+  does not appear, delete the file and use other nodes.
   A payment counts only when ten of these producers support it, so all your nodes together
   cannot make one up without the keys of ten producers. See [known
-  producers](producer-set-verification.md#11-known-producers). The programs before
+  producers](producer-set-verification.md#11-known-producers), also for the origin of this
+  list. The programs before
   `v0.1.0-rc3` do not have this option. With `PRODUCERS = []` the program runs
   without it, and your nodes together can then make up a payment.
 
