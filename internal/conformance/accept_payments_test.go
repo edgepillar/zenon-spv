@@ -116,10 +116,15 @@ func (p *shopProgram) start() (string, error) {
 	}
 	cmd := exec.Command(p.python, "shop.py")
 	cmd.Dir = p.dir
-	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8",
-		"PATH="+filepath.Dir(p.bins["zenon-spv"])+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(p.environment(), "PYTHONIOENCODING=utf-8")
 	out, err := cmd.CombinedOutput()
 	return strings.ReplaceAll(string(out), "\r\n", "\n"), err
+}
+
+// environment has the tested programs in PATH, as the pages ask for.
+func (p *shopProgram) environment() []string {
+	return append(os.Environ(),
+		"PATH="+filepath.Dir(p.bins["zenon-spv"])+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func (p *shopProgram) pass() string {
@@ -167,13 +172,9 @@ func documentedCommands(t *testing.T, name, heading string) string {
 // shell runs commands in the folder of the program and stops at the first error.
 func (p *shopProgram) shell(commands string) (string, error) {
 	p.t.Helper()
-	for name, path := range p.bins {
-		if err := os.Symlink(path, filepath.Join(p.dir, name)); err != nil && !errors.Is(err, fs.ErrExist) {
-			p.t.Fatal(err)
-		}
-	}
 	cmd := exec.Command("bash", "-c", "set -e\n"+commands)
 	cmd.Dir = p.dir
+	cmd.Env = p.environment()
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

@@ -15,17 +15,17 @@ Every `verify-*` command and `watch` selects its starting trust root in this ord
 ## Start from a built-in checkpoint
 
 The programs contain the hashes of a few mainnet momentums, so an anchor from this
-list does not come from a node. These commands use the latest one. They need `jq` and
-the two programs of `make build`:
+list does not come from a node. These commands use the latest one. They need `jq`, and the
+two programs must be in `PATH` as in the [quickstart](../README.md#quickstart):
 
 ```bash
 DIR=$HOME/zenon-spv-state PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
 mkdir -p "$DIR"
-[ -e "$DIR/anchor.json" ] || ./zenon-spv inspect-config --json | jq '.verification_context
+[ -s "$DIR/anchor.json" ] || zenon-spv inspect-config --json | jq '.verification_context
   | {chain_id: .anchor.chain_id} + (.checkpoints | last)' > "$DIR/anchor.json"
 START=$(jq .height "$DIR/anchor.json")
 if [ -e "$DIR/state.json" ]; then
-  START=$(./zenon-spv inspect-state --genesis-config "$DIR/anchor.json" \
+  START=$(zenon-spv inspect-state --genesis-config "$DIR/anchor.json" \
     --retain-headers 4096 --state "$DIR/state.json" --json | jq .retained_window.tip.height)
 fi
 TIP=$(curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
@@ -35,15 +35,15 @@ TIP=$(curl -sS -H 'content-type: application/json' "${PEERS%%,*}" \
 
 Now verify every momentum up to the present, in steps of 100,000. In December 2026 a step
 loaded about 110 MB from the two nodes and took about half a minute. The way from the
-checkpoint at 13,000,000 has 19 steps, so it takes about ten minutes and 2 GB:
+checkpoint at 13,000,000 has 19 steps, so it takes 10 to 20 minutes and 2 GB:
 
 ```bash
 while [ "$START" -lt $((TIP - 20)) ]; do
   COUNT=$((TIP - 10 - START))
   if [ "$COUNT" -gt 100000 ]; then COUNT=100000; fi
-  ./fetch-bundle --peers "$PEERS" --genesis-config "$DIR/anchor.json" --timeout 5m \
+  fetch-bundle --peers "$PEERS" --genesis-config "$DIR/anchor.json" --timeout 5m \
     --height $((START + COUNT)) --count "$COUNT" --out "$DIR/headers.json" || break
-  ./zenon-spv verify-headers --genesis-config "$DIR/anchor.json" --retain-headers 4096 \
+  zenon-spv verify-headers --genesis-config "$DIR/anchor.json" --retain-headers 4096 \
     --state "$DIR/state.json" "$DIR/headers.json" > "$DIR/report.txt" \
     || { cat "$DIR/report.txt"; break; }
   START=$((START + COUNT))
@@ -56,16 +56,16 @@ continue after the last verified step, also in a new terminal. Then let `watch` 
 state up to date:
 
 ```bash
-./zenon-spv watch --genesis-config "$DIR/anchor.json" --state "$DIR/state.json" \
+zenon-spv watch --genesis-config "$DIR/anchor.json" --state "$DIR/state.json" \
   --retain-headers 4096 --peers "$PEERS"
 ```
 
-To see later whether it still follows the chain, run this in another terminal, in the same
-folder. The time of the `tip` is usually one to three minutes ago:
+To see later whether it still follows the chain, run this in another terminal. The programs
+must be in its `PATH` too. The time of the `tip` is usually one to three minutes ago:
 
 ```bash
 DIR=$HOME/zenon-spv-state
-./zenon-spv inspect-state --genesis-config "$DIR/anchor.json" --state "$DIR/state.json" \
+zenon-spv inspect-state --genesis-config "$DIR/anchor.json" --state "$DIR/state.json" \
   --retain-headers 4096
 ```
 
@@ -96,18 +96,18 @@ counts.
   move both files away and [start from the checkpoint](#start-from-a-built-in-checkpoint).
 
 Set `DIR` to the folder with these two files, and `PEERS` to nodes that have the right
-momentums. Leave out `./` for installed programs:
+momentums:
 
 ```bash
-./zenon-spv inspect-state --state "$DIR/state.json" --genesis-config "$DIR/anchor.json" \
+zenon-spv inspect-state --state "$DIR/state.json" --genesis-config "$DIR/anchor.json" \
   --retain-headers 4096 --json \
   | jq '{chain_id: .verification_context.anchor.chain_id,
          height: .retained_window.oldest.height,
          header_hash: .retained_window.oldest.hash}' > "$DIR/anchor-new.json"
 START=$(jq .height "$DIR/anchor-new.json") OLD=$DIR/old-$(date +%s)
-./fetch-bundle --genesis-config "$DIR/anchor-new.json" --peers "$PEERS" \
+fetch-bundle --genesis-config "$DIR/anchor-new.json" --peers "$PEERS" \
   --height $((START + 10)) --count 10 --out "$DIR/headers-new.json" \
-  && ./zenon-spv verify-headers --genesis-config "$DIR/anchor-new.json" \
+  && zenon-spv verify-headers --genesis-config "$DIR/anchor-new.json" \
     --retain-headers 4096 --state "$DIR/state-new.json" "$DIR/headers-new.json" \
   && mkdir "$OLD" && mv "$DIR/anchor.json" "$DIR/state.json" "$OLD" \
   && mv "$DIR/anchor-new.json" "$DIR/anchor.json" \

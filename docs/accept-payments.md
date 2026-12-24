@@ -28,10 +28,12 @@ and a momentum takes 10 to 15 seconds.
 ## Prepare
 
 - Install `zenon-spv`, `fetch-bundle` and `derive-producer-schedule` as in the
-  [quickstart](../README.md#quickstart). Their folder must be in `PATH`.
+  [quickstart](../README.md#quickstart). Their folder must be in `PATH`. The release archive
+  contains all three. With Go, the last one is
+  `github.com/edgepillar/zenon-spv/tools/derive-producer-schedule`.
 - Make `anchor.json` and `state.json` as in [start from a built-in
-  checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint). Leave out its last
-  command, because the program below starts `watch` itself. Run it in the folder with
+  checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint). Do not start `watch`
+  there, because the program below starts it itself. Run the program in the folder with
   these two files.
 - Choose nodes that different people run, and best also one of your own. With two nodes
   both must answer, so nothing is confirmed while one is down. With three, add
@@ -40,8 +42,7 @@ and a momentum takes 10 to 15 seconds.
 - Make the list of known producers once, in the shell of the checkpoint steps:
 
   ```sh
-  go build ./tools/derive-producer-schedule
-  ./derive-producer-schedule --peers "$PEERS" --from 12995905 --through 13000000 \
+  derive-producer-schedule --peers "$PEERS" --from 12995905 --through 13000000 \
     --out "$DIR/known-producers.json"
   ```
 
@@ -59,7 +60,8 @@ and a momentum takes 10 to 15 seconds.
 Save it as `shop.py` next to `anchor.json` and `state.json`, enter your address in `SHOP`,
 and start it with `python3 shop.py`. It prints a line for each payment and keeps them in
 `shop.db`. Each pass saves about 3 MB, so choose a longer pause than 30 seconds for an SD
-card.
+card. As a service, or with the output in a file, start it with `python3 -u shop.py`.
+Otherwise Python keeps back its messages for a long time.
 
 ```python
 import json, re, sqlite3, subprocess, tempfile, time, urllib.request
@@ -186,6 +188,16 @@ if __name__ == "__main__":
             print("later:", error)
         time.sleep(30)
 ```
+
+A program in another language needs the same steps. These points are easy to miss:
+
+- Exit code 0 of `verify-segment` means only that this block is in the chain you follow.
+  Compare `to_address`, `token_standard`, `amount` and `block_type` yourself. Type 2 is a
+  payment of a user, and type 4 one of an embedded contract, for example a reward. Type 4
+  has no signature, so do not require `SIGNATURE_AUTHENTICITY` for it.
+- `fetch-bundle` exits with 1 after any failure, for example when a node does not answer. That
+  does not mean that the payment is wrong. Try again later.
+- [Verification reports](verification-reports.md) describes the fields and reasons.
 
 ## Connect a payment with an order
 

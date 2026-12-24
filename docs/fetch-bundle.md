@@ -64,7 +64,9 @@ arguments, or unrelated application diagnostics.
 
 Invalid flag syntax uses the fixed stderr diagnostic
 `fetch-bundle: invalid command syntax` and exits with code 1 before RPC or
-output publication. Supplied flag names and values are not echoed. Explicit
+output publication. Supplied flag names and values are not echoed. Every other failure
+while collecting a bundle also exits with code 1, for example a peer that does not answer.
+This program gives no verdict, so its 1 is not the `REJECT` of `zenon-spv`. Explicit
 `--help` or `-h` retains the existing usage text and exit code 1, without
 printing selected or environment endpoint credentials.
 

@@ -4,8 +4,8 @@ Both programs can describe their running build without reading RPC settings,
 anchors, profiles, schedules, or state files:
 
 ```sh
-./zenon-spv version --json
-./fetch-bundle version --json
+zenon-spv version --json
+fetch-bundle version --json
 ```
 
 `--version` is an alias for `version` when it is the first argument.
