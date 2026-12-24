@@ -16,10 +16,10 @@ shows the shortest way to use the programs in your own, or to check the release.
 This module is the implementation. The [verification contract](docs/verification-contract.md) defines current guarantees; the sibling [`zenon-spv-vault`](https://github.com/0x3639/zenon-spv-vault) provides design history and upstream context. See the [development roadmap](docs/native-roadmap.md) for the staged product and research tracks.
 
 The native verifier checks offline v1/v2 header and account-block inclusion.
-Its `v0.1.0-rc2` read-only inclusion preview is a
-[GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
-with Linux, macOS and Windows amd64 executables and a Sigstore
-[attestation](docs/release-attestations.md); see [status](docs/STATUS.md).
+Its `v0.1.0-rc3` read-only inclusion preview is a
+[GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3)
+with executables for Linux, macOS and Windows on amd64 and for Linux on arm64, and a
+Sigstore [attestation](docs/release-attestations.md); see [status](docs/STATUS.md).
 Zeno, state-root and node research is collected under
 [Research and experimental tracks](#research-and-experimental-tracks).
 
@@ -61,15 +61,12 @@ Every ACCEPT carries a machine-readable trust audit + a human-readable caveat. S
 Import `github.com/edgepillar/zenon-spv` as package `spv` for offline native
 v1/v2 header and account inclusion checks, for example to
 [check a payment](docs/public-go-api.md#check-a-payment). [Accept
-payments](docs/accept-payments.md) is a guide for programs in any language. The `v0.1.0-rc2`
+payments](docs/accept-payments.md) is a guide for programs in any language. The `v0.1.0-rc3`
 pre-release pins the released source:
 
 ```bash
-go get github.com/edgepillar/zenon-spv@v0.1.0-rc2
+go get github.com/edgepillar/zenon-spv@v0.1.0-rc3
 ```
-
-The payment check needs `VerifyAccountBlock`, which was added after that release. Until
-the next one, use `@main` instead.
 
 Run the example from this checkout:
 
@@ -126,20 +123,20 @@ failing input.
 
 ## Quickstart
 
-Download the programs for Linux, macOS or Windows on amd64 from the
-[pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2),
-or install them with Go. This also works on Apple Silicon and arm64 Linux. On macOS,
+Download the programs for Linux, macOS or Windows on amd64, or for Linux on arm64, from
+the [pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3),
+or install them with Go. This also gives native programs on Apple Silicon. On macOS,
 download an archive [with `gh` or `curl`](docs/release-attestations.md#download-on-macos),
 not with a browser:
 
 ```sh
-go install github.com/edgepillar/zenon-spv/cmd/zenon-spv@v0.1.0-rc2
-go install github.com/edgepillar/zenon-spv/cmd/fetch-bundle@v0.1.0-rc2
+go install github.com/edgepillar/zenon-spv/cmd/zenon-spv@v0.1.0-rc3
+go install github.com/edgepillar/zenon-spv/cmd/fetch-bundle@v0.1.0-rc3
 ```
 
 Go checks the source against its public checksum database and puts the programs into
 `$(go env GOPATH)/bin`. The other released programs are below `tools/`, for example
-`github.com/edgepillar/zenon-spv/tools/observe-block@v0.1.0-rc2`.
+`github.com/edgepillar/zenon-spv/tools/observe-block@v0.1.0-rc3`.
 
 The examples on this page start the programs with `./`, as after a build in the
 checkout. Leave it out for installed programs. Then their folder must be in `PATH`:
@@ -239,31 +236,22 @@ the block, the default of `Policy.W`:
 ```
 
 **Step 4.** Verify it offline. `verify-segment` checks the headers, the proof that the
-momentum lists the block, and the block itself:
+momentum lists the block, and the block itself. `--show-blocks` adds the fields of the
+block:
 
 ```bash
-./zenon-spv verify-segment --genesis-config /tmp/anchor.json /tmp/bundle.json
+./zenon-spv verify-segment --show-blocks --genesis-config /tmp/anchor.json /tmp/bundle.json
 ```
 
 A successful run prints `ACCEPT ReasonOK` twice, for the headers and for the block.
-The block has `CONTENT_INCLUSION` and `SIGNATURE_AUTHENTICITY` in `proven:`. The
-output shows the address as raw bytes, `00a33564…`, instead of its `z1` form, and `at`
-is the position of the block in the list.
+The block has `CONTENT_INCLUSION` and `SIGNATURE_AUTHENTICITY` in `proven:`. Its fields
+follow below `block:`, with an `amount` of 4100000000. ZNN has 8 decimals, so these are
+41 ZNN. The last line but one shows the time of the momentum, 23 March 2022.
 
 So the block belongs to a chain of signed momentums that begins at the checkpoint. The
 output also says what is not proven. Above all, nobody checked who was allowed to
 produce these momentums, because that needs a
 [producer schedule](docs/producer-set-verification.md).
-
-The report does not show the amount. It is in the bundle that was just verified, in base
-units of which 100,000,000 are 1 ZNN:
-
-```bash
-python3 -c "import json,sys; print(json.load(sys.stdin)['segments'][0]['blocks'][0]['amount'])" < /tmp/bundle.json
-```
-
-A build of `main` shows it itself, with the recipient, the token and the time of the
-momentum, if Step 4 begins with `./zenon-spv verify-segment --show-blocks`.
 
 [Accept payments](docs/accept-payments.md) shows a complete program for a shop.
 

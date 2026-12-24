@@ -5,9 +5,9 @@ The selected owned experiment ran on 28 November 2026 at `c64f545`.
 Its Linux consumer and
 parent oracle use the separately qualified source `58e03fa`. The frozen
 native review candidate remains `6ecc231`: the human-review handoff for the
-native v1/v2 core. The `v0.1.0-rc1` and `v0.1.0-rc2` preview sources below are
-later revisions; their paragraphs list what changed since `afdac3b` and since
-rc1. [Source and evidence details](typed-query-readiness.md) ·
+native v1/v2 core. The `v0.1.0-rc1`, `v0.1.0-rc2` and `v0.1.0-rc3` preview sources
+below are later revisions; their paragraphs list what changed since `afdac3b`, since
+rc1 and since rc2. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
 
 The [public Go API and module path](public-go-api.md) shipped in
@@ -15,26 +15,25 @@ The [public Go API and module path](public-go-api.md) shipped in
 `v0.1.0-rc1` Native v1/v2 Read-Only Inclusion Preview was published as a
 [GitHub pre-release][rc1-release] on 16 December 2026 from the tag at
 `238c339`. `v0.1.0-rc2` followed as a [second pre-release][rc2-release] on
-18 December 2026 from the tag at `a834515`. Each release's archives hold the
-CI-tested executables byte for byte, with `LICENSE`, `THIRD_PARTY_NOTICES` and
-the CI manifest, and `SHA256SUMS` lists them. The rc1 files are not signed. The
-rc2 archives and tested candidates carry a Sigstore attestation from the
-manual [attestation workflow](release-attestations.md), made after
-publication. The Go module resolves each tag to its commit. Both followed the
-[release procedure](release-procedure.md):
+18 December 2026 from the tag at `a834515`, and `v0.1.0-rc3` as a
+[third one][rc3-release] on 24 December 2026 from the tag at `ba256da`. Each release's
+archives hold the CI-tested executables byte for byte, with `LICENSE`,
+`THIRD_PARTY_NOTICES` and the CI manifest, and `SHA256SUMS` lists them. The rc1
+files are not signed. The archives and tested candidates of rc2 and rc3 carry
+Sigstore attestations from the manual [attestation workflow](release-attestations.md),
+made after publication. The Go module resolves each tag to its commit. All three
+followed the [release procedure](release-procedure.md):
 [`tools/package-release.py`](candidate-artifacts.md#package-a-release)
-rebuilt the rc1 assets byte for byte and packaged rc2 twice with identical
+rebuilt the rc1 assets byte for byte, and packaged rc2 and rc3 twice with identical
 bytes. Vulnerability reports follow the [security policy](SECURITY.md). CI
 builds macOS executables on the Intel image only. Hosted Apple Silicon runners
 did not take a trial job within GitHub's capacity limits, last on 22 December 2026,
 and the `darwin/amd64` executables run on Apple Silicon under Rosetta 2.
 
-There are no release files for arm64. [`go install`](../README.md#quickstart) builds
-the programs there from the published source. On 22 December 2026 all tests, and the
-commands of the operator, consumer and observer guides with live nodes, passed on a
-hosted Linux arm64 runner at `b753d57`. This was our own run. CI now also runs the
-native qualification on Linux arm64 and exports a tested candidate there. Whether a
-release includes it is decided for each release.
+rc3 is the first release with files for Linux on arm64. CI runs the native
+qualification there too. On 22 December 2026 all tests, and the commands of the
+operator, consumer and observer guides with live nodes, passed on a hosted Linux arm64
+runner at `b753d57`. This was our own run.
 
 The preview source is [`238c339`][preview-source], the merge
 of PR #543. Its [main CI][preview-ci] passed full Linux amd64, macOS amd64
@@ -113,7 +112,25 @@ attestation, at Rekor log index 4465707889. `gh attestation verify` accepted
 each anonymously downloaded asset for that workflow on `main`, and it refused
 a copy with one byte appended.
 
-After rc2, `main` adds `spv.ParseGenesisConfigJSON`, so a Go application can
+The rc3 source is [`ba256da`][rc3-source], the merge of PR #629. Its
+[main CI][rc3-ci] passed full qualification on Linux amd64, Linux arm64, macOS amd64 and
+Windows amd64, and govulncheck reports no findings for these four or for darwin/arm64.
+All 50 run archives matched their GitHub SHA-256 digests and ZIP CRCs. The candidate
+archive checker verified the four tested candidates against that revision and the input
+fingerprint `5ed01e95d14bcfa38042414e500a77291789c1128e08e108c188ea413e6f67c2`,
+computed from a clean checkout; Windows again reports its five known skipped subtests.
+All 28 released executables record go1.27.5 and an unmodified `ba256da` checkout, and a
+rebuild on macOS gave the same bytes for each of them. The Go proxy resolves
+`@v0.1.0-rc3` to that commit, its `h1:` hash matches the checksum database, and all
+983 module archive files match the Git source. All 45 fuzz targets ran for six
+minutes each at `ba256da` without a failure. `go.mod`, `LICENSE` and
+`THIRD_PARTY_NOTICES` are unchanged.
+
+On 24 December 2026 the [`release-attest` run][rc3-attest] checked the eight published rc3 assets
+against `SHA256SUMS` and attested them in one Sigstore attestation, at Rekor log index
+4578277465.
+
+Since rc2, this source adds `spv.ParseGenesisConfigJSON`, so a Go application can
 read the CLI's `--genesis-config` anchor file under the CLI's rules without
 importing internal packages. An accepted `VerifySegment` item now carries the
 block's type, recipient, amount, token standard, consumed send hash and data
@@ -139,15 +156,15 @@ state from that anchor cannot use them. On Windows, a retained-only query or
 `spv.LoadTrustedState` no longer makes a concurrent state save fail while it
 has the file open. We [tested this][windows-save-run] on a hosted Windows Server
 2025 runner with two `inspect-state` and two `--retained-only` loops on one state
-file. With rc2, 789 of 900 saves failed and kept the previous state. On `main`,
-none of 900 failed.
+file. With rc2, 789 of 900 saves failed and kept the previous state. With this
+change, none of 900 failed.
 
 A [22 December scoped review][post-rc2-scoped-review] covered `a834515..6ab6c2a`,
 the first of these changes. It is by the same reviewer as the rc1 and rc2 reviews.
 On Debian 13 with go1.27.5, build, vet and race tests were clean. They read the
 changes in the six Go files outside the tests and reported no correctness issues.
-Their one suggestion is on `main`: a Windows save that fails twice now reports both
-errors. The review does not cover Windows at run time or later changes.
+Their one suggestion is in rc3 too: a Windows save that fails twice reports both
+errors. The review does not cover Windows at run time or the changes after `6ab6c2a`.
 
 Files from rc2 stay usable. On 23 December 2026, rc2 and `main` at `b4cfe54` gave the
 same result in 563 of 567 comparisons of JSON reports, exit codes, context fingerprints
@@ -155,7 +172,9 @@ and state files, also when each version continued a state file of the other. In 
 mode, 197 of 200 runs gave the same outcomes and reasons. All seven differences are one
 change in the list below: a header for another chain is `REJECT` with a protocol profile
 too. Bundles and checkpoints from live nodes were identical, and producer schedules had
-the same `schedule_hash`. A state file of rc2 also works with `--known-producers`.
+the same `schedule_hash`. A state file of rc2 also works with `--known-producers`. On
+24 December the programs of rc3 repeated a part of this: rc2 and rc3 collected identical
+bundles from live nodes, and each continued a state file of the other with the same result.
 
 On 23 December 2026 `watch` from `52f61ed` followed the two public nodes for three hours.
 Each of its 1,034 ticks ended in a saved state, without a refusal or an error. After the
@@ -168,7 +187,7 @@ Internal code reviews of `main` on 22 and 23 December 2026, a reading of the rel
 code that they did not cover, trials by AI agents in the role of new users, and trials
 with full disks, wrong inputs and failing peers found defects that are also in rc2. This
 work was done for the project and does not count as independent review. No finding showed
-an inclusion accepted without its evidence. On `main`:
+an inclusion accepted without its evidence. In rc3:
 
 - An empty path for `--schedule`, `--state`, `--genesis-config` or `--protocol-profile`
   is a usage error. A script with an unset variable, such as `--schedule "$SCHEDULE"`,
@@ -244,7 +263,7 @@ an inclusion accepted without its evidence. On `main`:
   the tip of the state an anchor. An unusable anchor or `--retain-headers` value is no
   longer reported as an invalid retained state.
 
-None of the changes after rc2 is in rc2.
+None of these changes is in rc2.
 
 The earlier proposed source [`0393229`][earlier-preview-source] passed full
 Linux amd64, macOS amd64 and Windows amd64 CI. Qualification checked 40 CI
@@ -362,7 +381,7 @@ measurement at `f5543e8`.
 | N2 / G3 | **OPEN** | The archived node switched branches, recovered from process interruptions, refused mismatched stored components and rebuilt them from the selected ledger. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. An author-run mainnet pilot of the public API from outside the module (PR #580) is not an independent consumer. |
-| D6 / G6 | **OPEN** | Scoped reviews of [rc1][rc1-scoped-review] and of the [`238c339..a834515` delta][rc2-scoped-review] are recorded, each with an independent Linux amd64 run. A [third one][post-rc2-scoped-review] covers `a834515..6ab6c2a`. The `v0.1.0-rc2` assets carry a [Sigstore attestation][rc2-attest]; the rc1 assets do not. Full independent review and independent Windows and macOS host evidence remain open. |
+| D6 / G6 | **OPEN** | Scoped reviews of [rc1][rc1-scoped-review] and of the [`238c339..a834515` delta][rc2-scoped-review] are recorded, each with an independent Linux amd64 run. A [third one][post-rc2-scoped-review] covers `a834515..6ab6c2a`. The rest of the rc3 delta, `6ab6c2a..ba256da`, has no independent review yet. The assets of [rc2][rc2-attest] and [rc3][rc3-attest] carry Sigstore attestations; the rc1 assets do not. Full independent review and independent Windows and macOS host evidence remain open. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
 
 | Active track | Next action |
@@ -495,6 +514,10 @@ and [readiness history](typed-query-readiness.md).
 [runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
 [rc1-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1
 [rc2-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2
+[rc3-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3
+[rc3-source]: https://github.com/edgepillar/zenon-spv/commit/ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b
+[rc3-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/51461533980/attempts/1
+[rc3-attest]: https://github.com/edgepillar/zenon-spv/actions/runs/51618565117/attempts/1
 [rc2-source]: https://github.com/edgepillar/zenon-spv/commit/a834515cc011455415b0b4018c30da15d0bf3eba
 [rc2-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/50202213763/attempts/1
 [windows-save-run]: https://github.com/edgepillar/zenon-spv/actions/runs/50982980741

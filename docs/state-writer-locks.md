@@ -65,8 +65,8 @@ On Windows, a program that opens the state file without sharing deletion
 blocks its replacement until it closes the file. Editors, backup tools and Go
 programs that use `os.Open` can do this. A writer then reports a failed save
 and keeps the previous file. In `v0.1.0-rc2` and earlier, `--retained-only`
-queries and `spv.LoadTrustedState` also blocked a writer in this way. On `main`
-after that tag they share deletion, and the writer can replace the file while
+queries and `spv.LoadTrustedState` also blocked a writer in this way. Since
+`v0.1.0-rc3` they share deletion, and the writer can replace the file while
 they read it. This needs a filesystem with POSIX rename support, such as local
 NTFS.
 

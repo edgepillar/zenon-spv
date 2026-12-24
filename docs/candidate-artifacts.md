@@ -100,13 +100,14 @@ they come from the source. You then trust the Go release, but not the machine th
 built the programs. You need Git, Go 1.25 or later, about 250 MB and a few minutes. Any
 host works, because Go compiles for other systems too.
 
-Start in an empty directory. `TARGET` is the system of the programs that you rebuild,
-not your own. For the Windows programs use `TARGET=windows ENDING=zip`:
+Start in an empty directory. `TARGET` and `ARCH` name the system of the programs that you
+rebuild, not your own. The others are `TARGET=linux`, also with `ARCH=arm64`, and
+`TARGET=windows ENDING=zip`:
 
 ```bash
-TARGET=darwin ENDING=tar.gz
-NAME=zenon-spv-v0.1.0-rc2-$TARGET-amd64
-curl -LO "https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc2/$NAME.$ENDING"
+TARGET=darwin ARCH=amd64 ENDING=tar.gz
+NAME=zenon-spv-v0.1.0-rc3-$TARGET-$ARCH
+curl -LO "https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc3/$NAME.$ENDING"
 ```
 
 Unpack the archive. On macOS, `tar` can unpack the zip file too. On Linux use `unzip`
@@ -123,12 +124,12 @@ the release has its tag. So clone without tags:
 ```bash
 git clone --no-tags https://github.com/edgepillar/zenon-spv.git rebuild
 cd rebuild
-git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
-GOTOOLCHAIN=go1.27.5 GOWORK=off GOFLAGS= CGO_ENABLED=1 \
-  GOOS=$TARGET GOARCH=amd64 GOAMD64=v1 go build -trimpath -o "../rebuilt-$TARGET/" \
+git checkout --detach ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b
+GOTOOLCHAIN=go1.27.5 GOWORK=off GOFLAGS= CGO_ENABLED=0 \
+  GOOS=$TARGET GOARCH=$ARCH GOAMD64=v1 go build -trimpath -o "../rebuilt-$TARGET-$ARCH/" \
   ./cmd/zenon-spv ./cmd/fetch-bundle ./tools/consume-query-report ./tools/derive-checkpoints \
   ./tools/derive-producer-schedule ./tools/observe-block ./tools/verify-mainnet-genesis
-cd "../rebuilt-$TARGET"
+cd "../rebuilt-$TARGET-$ARCH"
 ```
 
 Then compare the programs with those in the archive. Its `manifest.json` names the Go
@@ -143,24 +144,13 @@ done
 
 This must print `same` for all seven programs. Please post the result on
 [#527](https://github.com/edgepillar/zenon-spv/issues/527), also if a program differs:
-your system and processor, `TARGET` and the output of the last block.
+your system and processor, `TARGET`, `ARCH` and the output of the last block.
 
-These values are for `v0.1.0-rc2`. On 22 December 2026 all 14 macOS and Windows
-programs of that release were rebuilt this way with identical bytes, on Ubuntu,
-Windows Server 2025, and macOS on Intel and Apple Silicon. These were our own runs.
-
-Six of the seven Linux programs of rc2 also contain code from a C compiler, so their
-bytes depend on it. All seven matched on Ubuntu 26.04 with its gcc 15.2.0, with
-`TARGET=linux` and the C flags of CI:
-
-```bash
-export CGO_CFLAGS='-O2 -g -march=x86-64' CGO_CXXFLAGS='-O2 -g -march=x86-64' CGO_LDFLAGS='-O2 -g'
-```
-
-On Ubuntu 24.04 and Debian 12 only `consume-query-report` matched. Later candidates
-are built with `CGO_ENABLED=0` on every platform. For them use that value. Then
-`TARGET=linux` works on every host too, without these flags. For an arm64 candidate
-also use `GOARCH=arm64`.
+These values are for `v0.1.0-rc3`. On 24 December 2026 all 28 programs were rebuilt this
+way with identical bytes on macOS on Apple Silicon. This was our own run. For `v0.1.0-rc2`
+use the [rc2 version of this
+page](https://github.com/edgepillar/zenon-spv/blob/ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b/docs/candidate-artifacts.md#rebuild-the-programs).
+Its Linux programs contain code from a C compiler, so they need other commands.
 
 ## Manifest schema 1
 

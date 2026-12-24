@@ -240,7 +240,7 @@ remain necessary. The byte limits are not a total process heap or RSS guarantee.
 
 A segment row identifies an accepted block by address, height and hash. The
 report carries neither the block's fields, such as recipient and amount, nor
-its committing momentum. On `main` after `v0.1.0-rc2`, a Go application can
+its committing momentum. Since `v0.1.0-rc3`, a Go application can
 read the verified fields from `Result.Block` in the
 [public API](public-go-api.md). Reading them from the proof bundle with another
 parser is not equivalent. The bundle decoder follows Go's `encoding/json`, so a

@@ -1,13 +1,13 @@
-# Independent host evidence for the v0.1.0-rc2 preview
+# Independent host evidence for the v0.1.0-rc3 preview
 
 [Issue #527](https://github.com/edgepillar/zenon-spv/issues/527) asks for
 independent target-host evidence. Its
 [current list](https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7930898555)
 says what is still missing: Windows amd64, and macOS on Intel or Apple Silicon. This
-page is about the [`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2) preview source
-[`a834515`](https://github.com/edgepillar/zenon-spv/tree/a834515cc011455415b0b4018c30da15d0bf3eba).
-For `v0.1.0-rc1`, use the
-[rc1 version of this page](https://github.com/edgepillar/zenon-spv/blob/a834515cc011455415b0b4018c30da15d0bf3eba/docs/independent-host-evidence.md).
+page is about the [`v0.1.0-rc3`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3) preview source
+[`ba256da`](https://github.com/edgepillar/zenon-spv/tree/ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b).
+For `v0.1.0-rc2`, use the
+[rc2 version of this page](https://github.com/edgepillar/zenon-spv/blob/ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b/docs/independent-host-evidence.md).
 This page lists commands to run on your own machine, the results to expect
 and what to share. You build and test from source with your own toolchain;
 nothing here downloads the CI executables. The results are your local
@@ -29,9 +29,9 @@ observations, not signed attestations.
 ## Linux and macOS
 
 ```bash
-git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc2
-cd zenon-spv-rc2
-git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
+git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc3
+cd zenon-spv-rc3
+git checkout --detach ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b
 export GOTOOLCHAIN=local GOWORK=off GOFLAGS=
 go version
 go mod download
@@ -51,7 +51,7 @@ Check the exported programs and print the summary:
 
 ```bash
 python3 -I -B tools/check-exported-candidate.py --require-skip-ledger --directory "$candidate" \
-  --expect-revision a834515cc011455415b0b4018c30da15d0bf3eba \
+  --expect-revision ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b \
   --expect-os "$(go env GOOS)" --expect-architecture "$(go env GOARCH)"
 echo "checker exit $?"
 
@@ -74,9 +74,9 @@ In this block, `go run ./tools/offline-pilot` takes a few minutes. It writes to 
 so the terminal stays silent.
 
 ```powershell
-git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc2
-Set-Location zenon-spv-rc2
-git checkout --detach a834515cc011455415b0b4018c30da15d0bf3eba
+git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc3
+Set-Location zenon-spv-rc3
+git checkout --detach ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b
 $env:GOTOOLCHAIN = 'local'; $env:GOWORK = 'off'; $env:GOFLAGS = ''
 go version
 go mod download
@@ -89,7 +89,7 @@ go run ./tools/offline-pilot --export-binaries $candidate > (Join-Path $work 're
 "pilot exit $LASTEXITCODE"
 
 python -I -B tools/check-exported-candidate.py --require-skip-ledger --directory $candidate `
-  --expect-revision a834515cc011455415b0b4018c30da15d0bf3eba --expect-os windows --expect-architecture amd64
+  --expect-revision ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b --expect-os windows --expect-architecture amd64
 "checker exit $LASTEXITCODE"
 
 $manifest = Get-Content -Raw (Join-Path $candidate 'manifest.json') | ConvertFrom-Json
@@ -113,17 +113,16 @@ file or a quiet prompt does not mean the step succeeded.
   Linux and macOS report `"test_status":"passed"` with no skipped subtests.
   Windows reports `"passed_with_skips"` with the five subtests in the
   source's own skip ledger.
-- The manifest reports `go1.27.5`, revision `a834515cc011455415b0b4018c30da15d0bf3eba`,
+- The manifest reports `go1.27.5`, revision `ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b`,
   `modified` false and input fingerprint
-  `443580f12fa675f629d4ccf555e39b43cc274e73568ae012096ed3d85b8d11fe`. The
+  `5ed01e95d14bcfa38042414e500a77291789c1128e08e108c188ea413e6f67c2`. The
   fingerprint does not depend on the platform, because the repository
   checks these inputs out with LF line endings everywhere.
-- The executable hashes can differ from the CI artifacts. Your clone has the
-  release tag, which Go writes into the programs, and on Linux the host's C
-  compiler adds code. The checker binds your build to the source and to your own
-  test run. To compare the released macOS and Windows programs byte for byte,
-  [rebuild them](candidate-artifacts.md#rebuild-the-programs). This needs only Go
-  and Git, and its result is useful evidence too.
+- The executable hashes differ from the CI artifacts, because your clone has the
+  release tag, which Go writes into the programs. The checker binds your build to
+  the source and to your own test run. To compare the released programs byte for
+  byte, [rebuild them](candidate-artifacts.md#rebuild-the-programs). This needs only
+  Go and Git, and its result is useful evidence too.
 - The last step is optional and contacts two public RPC endpoints. It exits 0
   and reports that both peers match the embedded mainnet anchor
   `9e204601d1b7b1427fe12bc82622e610d8a6ad43c40abf020eb66e538bb8eeb0`. Agreement

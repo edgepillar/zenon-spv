@@ -6,13 +6,12 @@ no network code: [`fetch-bundle`](fetch-bundle.md) or a program of your own
 collects the evidence as a [JSON bundle](fetch-bundle.md#bundle-format).
 
 Pin the source revision you reviewed. The
-[`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
-pre-release tag pins `a834515`:
-`go get github.com/edgepillar/zenon-spv@v0.1.0-rc2`. That tag lacks
+[`v0.1.0-rc3`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3)
+pre-release tag pins `ba256da`:
+`go get github.com/edgepillar/zenon-spv@v0.1.0-rc3`. The earlier tags lack
 `VerifyAccountBlock`, `KnownProducersJSON`, `TimeAtHeight`, `Result.Block`,
 `AccountBlock`, the `BlockType` and `Reason` constants, `ParseGenesisConfigJSON`, and the
-functions that read and write addresses and token standards as text. They were added on
-`main` later, so pin a later reviewed revision to use them.
+functions that read and write addresses and token standards as text.
 
 ## Check a payment
 
@@ -152,9 +151,8 @@ if made, ok := state.TimeAtHeight(tip); !ok || time.Since(made).Abs() > 10*time.
 
 Pass the independently selected chain ID, anchor height and 32-byte anchor
 hash to `NewVerifiedState`. To reuse the anchor file that the CLI reads with
-`--genesis-config`, pass its bytes to `spv.ParseGenesisConfigJSON`, added
-after rc2. It applies the CLI's strict format and 16 KiB bound and does not
-authenticate the file.
+`--genesis-config`, pass its bytes to `spv.ParseGenesisConfigJSON`. It applies the
+CLI's strict format and 16 KiB bound and does not authenticate the file.
 Provide `ProtocolProfileJSON` for v2 using the same [anchor-bound activation
 profile](header-versions.md) as the CLI.
 `ProducerScheduleJSON` makes authorization under a finite, operator-attested
@@ -225,8 +223,8 @@ check blocks of different ages. An older block otherwise returns `REFUSED` with
    Addresses, hashes and token standards are raw byte arrays. `FormatAddress` and
    `FormatTokenStandard` give the `z1…` and `zts1…` forms, and `ParseAddress` and
    `ParseTokenStandard` read them. Nodes write a hash as `%x` does.
-4. After rc2, an accepted `VerifyAccountBlock` result or `VerifySegment` item
-   also carries the block's type, recipient, amount, token standard, consumed
+4. An accepted `VerifyAccountBlock` result or `VerifySegment` item also carries
+   the block's type, recipient, amount, token standard, consumed
    send hash and data hash in `Block`. The verifier recomputed the block hash
    from these values, so read
    them here instead of parsing the bundle again. A second parser can read
@@ -253,8 +251,8 @@ module. Give the application its own checkpoint path instead of saving to one
 that a running `zenon-spv` writer uses. A durability error
 after rename can leave new bytes visible. Keep the previous in-memory state
 and handle the error before consuming the new checkpoint. Do not store a
-`VerifiedState` with `encoding/json`: after rc2 that returns an error, and in
-`v0.1.0-rc2` it writes an empty object without one.
+`VerifiedState` with `encoding/json`: that returns an error, and in `v0.1.0-rc2` and
+earlier it writes an empty object without one.
 
 Use `spv.ContextFingerprint(anchor, opts)` to compute the same settings
 fingerprint as `zenon-spv inspect-config --json`. Build `opts` from the anchor,
