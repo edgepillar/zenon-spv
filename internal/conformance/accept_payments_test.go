@@ -313,6 +313,59 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	}
 }
 
+// A payment must not go missing without a word when the lists of the nodes are long.
+func TestDocumentedPaymentProgramWithLongLists(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.peer.frontier.Store(5019)
+	received := map[string]any{"blockType": 3, "pairedAccountBlock": p.payments[0]}
+	// The newest blocks of the shop come first. A node has not confirmed the first of them.
+	blocks := func(count int, momentum uint64) []map[string]any {
+		list := slices.Repeat([]map[string]any{{"blockType": 2, "confirmationDetail": map[string]any{"momentumHeight": momentum}}}, count)
+		if momentum > 5000 {
+			list[0] = map[string]any{"blockType": 2, "confirmationDetail": nil}
+		}
+		return list
+	}
+	// Hints that are too new to be checked. Only their number matters here.
+	waiting := func(count int) []map[string]any {
+		row := maps.Clone(p.payments[0])
+		row["confirmationDetail"] = map[string]any{"momentumHeight": 5019}
+		return slices.Repeat([]map[string]any{row}, count)
+	}
+	const paid, partial = "paid: 1000 ", " lists only some of the payments\n"
+	for _, test := range []struct {
+		name            string
+		unreceived, own []map[string]any
+		paid, partial   bool
+	}{
+		{"on the last page of waiting payments", append(waiting(498), p.payments[0]), nil, true, false},
+		{"beyond the 500 waiting payments", append(waiting(500), p.payments[0]), nil, false, true},
+		{"behind an unconfirmed page", nil, append(slices.Repeat(blocks(1, 5010), 50), received), true, false},
+		{"on the third page of received payments", nil, append(blocks(120, 5010), received), true, false},
+		{"on the last page of received payments", nil, append(blocks(998, 5010), received), true, false},
+		{"beyond the 1,000 received payments", nil, append(blocks(1000, 5010), received), false, true},
+		{"behind blocks older than the state", nil, append(append(blocks(40, 5010), blocks(960, 4000)...), received), false, false},
+		{"received after 500 others waited", append(waiting(500), p.payments[0]), []map[string]any{received}, true, true},
+	} {
+		if err := os.Remove(filepath.Join(p.dir, "shop.db")); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		nodes := paymentNode(t, p.peer.url, test.unreceived, test.own) + "," + paymentNode(t, p.peer.url, test.unreceived, test.own)
+		p.replace(p.nodes, nodes)
+		p.nodes = nodes
+		out, warnings := p.pass(), 0
+		if test.partial {
+			warnings = 2 // one for each node
+		}
+		if strings.Contains(out, paid) != test.paid || strings.Count(out, partial) != warnings {
+			t.Errorf("a payment %s: %s", test.name, out)
+		}
+	}
+	if !strings.Contains(p.page, "| `lists only some of the payments` |") {
+		t.Error("the page does not explain the message")
+	}
+}
+
 // When the network starts version 2 momentums, the program stops until its owner follows
 // docs/header-versions.md. Payments that were not deep enough before must count after it.
 func TestPaymentsCountAfterVersion2Starts(t *testing.T) {
@@ -533,7 +586,8 @@ func readPage(t *testing.T, name string) string {
 	return strings.ReplaceAll(string(page), "\r\n", "\n")
 }
 
-// paymentNode lists payments and forwards every other request to the recorded node.
+// paymentNode lists payments page by page, as a node does, and forwards every other
+// request to the recorded node.
 func paymentNode(t *testing.T, upstream string, unreceived, own []map[string]any) string {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -544,12 +598,15 @@ func paymentNode(t *testing.T, upstream string, unreceived, own []map[string]any
 		}
 		var request struct {
 			Method string `json:"method"`
+			Params []any  `json:"params"`
 		}
 		_ = json.Unmarshal(body, &request)
 		var list []map[string]any
+		more := false
 		switch request.Method {
 		case "ledger.getUnreceivedBlocksByAddress":
-			list = unreceived
+			list = unreceived[:min(len(unreceived), 500)]
+			more = len(unreceived) >= 500
 		case "ledger.getAccountBlocksByPage":
 			list = own
 		default:
@@ -564,7 +621,9 @@ func paymentNode(t *testing.T, upstream string, unreceived, own []map[string]any
 			_, _ = io.Copy(w, response.Body)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"list": list}})
+		page, size := int(request.Params[1].(float64)), int(request.Params[2].(float64))
+		list = list[min(page*size, len(list)):min((page+1)*size, len(list))]
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"list": list, "more": more}})
 	}))
 	t.Cleanup(server.Close)
 	return server.URL
