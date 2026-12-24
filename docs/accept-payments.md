@@ -104,21 +104,31 @@ def ask(node, method, *params):
     query = {"jsonrpc": "2.0", "id": 1, "method": "ledger." + method, "params": params}
     request = urllib.request.Request(node, json.dumps(query).encode(), {"content-type": "application/json"})
     with urllib.request.urlopen(request, timeout=15) as answer:
-        return json.load(answer)["result"]["list"] or []
+        return json.load(answer)["result"]
 
 
-def listed():
-    """What the nodes call payments to the shop. Nothing of this is verified yet."""
+def listed(first):
+    """What the nodes call payments to the shop since that momentum. Nothing of this is verified yet."""
     found = set()
     for node in PEERS[1].split(","):
         try:
             rows = []
             for page in range(10):  # a node lists at most ten pages of 50
-                rows += ask(node, "getUnreceivedBlocksByAddress", SHOP, page, 50)
+                waiting = ask(node, "getUnreceivedBlocksByAddress", SHOP, page, 50)
+                rows += waiting["list"] or []
                 if len(rows) < 50 * (page + 1):
                     break
+            complete = not waiting["more"]
             # A payment leaves that list when a wallet receives it. The shop's own blocks still name it.
-            rows += [b["pairedAccountBlock"] for b in ask(node, "getAccountBlocksByPage", SHOP, 0, 50) if b["blockType"] == 3]
+            for page in range(20):  # the newest first
+                own = ask(node, "getAccountBlocksByPage", SHOP, page, 50)["list"] or []
+                rows += [b["pairedAccountBlock"] for b in own if b["blockType"] == 3]
+                if len(own) < 50 or own[-1]["confirmationDetail"] and own[-1]["confirmationDetail"]["momentumHeight"] < first:
+                    break  # all others are older than the state
+            else:
+                complete = False
+            if not complete:
+                print(node, "lists only some of the payments")
             found |= {(b["hash"], b["address"], b["height"], b["confirmationDetail"]["momentumHeight"]) for b in rows}
         except Exception as error:
             print(node, "gives no list of payments:", repr(error))
@@ -158,7 +168,7 @@ reported = set()
 
 def check_payments(db):
     first, last = checkable()
-    for name, payer, height, confirmed in listed():
+    for name, payer, height, confirmed in listed(first):
         if confirmed > last or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
             continue  # too early, or done
         if confirmed < first:
@@ -227,6 +237,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | --- | --- |
 | nothing | It is too early, or the payment went to another address. |
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
+| `lists only some of the payments` | New payments may be missing until a wallet receives the waiting ones. See the two limits below. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
 | `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. |
@@ -254,10 +265,15 @@ After a pause the program catches up by 1,000 momentums in each pass. Because th
 holds more than that, it also finds the payments of a pause that was longer than the
 state. Two limits belong to the lists of the nodes:
 
-- A node lists at most 500 payments that wait for you, so receive them with a wallet from
-  time to time.
-- For payments that you have received, the program reads the newest 50 blocks of your
-  account. If you make more blocks between two passes, read more pages.
+- A node lists at most 500 payments that wait for you, in the order of their hashes. If
+  more wait, a new one may be missing, and both nodes leave out the same ones. Everybody
+  can cause this with 500 tiny payments. So receive them with a wallet from time to time.
+  With an address for each order, only that order has to wait.
+- For payments that you have received, the program reads the blocks of your account since
+  the first momentum in the state, but at most the newest 1,000.
+
+The program prints `lists only some of the payments` when one of them is reached. After a
+wallet has received the payments, the program finds them among the blocks of your account.
 
 ## What this does not check
 
