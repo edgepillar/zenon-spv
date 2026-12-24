@@ -63,7 +63,11 @@ refuse to start them when they have the mark. `gh` and `curl` do not set it:
 ```sh
 gh release download v0.1.0-rc3 --repo edgepillar/zenon-spv \
   --pattern '*darwin*' --pattern SHA256SUMS
+grep darwin SHA256SUMS | shasum -a 256 -c
 ```
+
+`SHA256SUMS` lists all files of the release. Without `grep`, `shasum` reports every file
+that you did not download as `FAILED open or read`.
 
 ## What it shows
 

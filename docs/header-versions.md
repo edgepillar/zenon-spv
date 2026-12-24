@@ -68,10 +68,10 @@ state soon holds the last momentums before the switch too. With the tip as the a
 a payment in these momentums could no longer be checked.
 
 Set `V2` to the confirmed height and `PEERS` to your peers. Run this in the folder with
-the programs and the old files. Leave out `./` for installed programs:
+the old files. The programs must be in `PATH` as in the [quickstart](../README.md#quickstart):
 
 ```bash
-./zenon-spv inspect-state --state state.json --genesis-config anchor.json \
+zenon-spv inspect-state --state state.json --genesis-config anchor.json \
   --retain-headers 4096 --json \
   | jq '{chain_id: .verification_context.anchor.chain_id,
          height: .retained_window.oldest.height,
@@ -80,9 +80,9 @@ jq --argjson v2 "$V2" '{version: 1, anchor: ., valid_through: (.height + 1000000
   v2_from_height: $v2, source: "say how you confirmed the height"}' \
   anchor-v2.json > activation-v2.json
 START=$(jq .height anchor-v2.json)
-./fetch-bundle --genesis-config anchor-v2.json --peers "$PEERS" \
+fetch-bundle --genesis-config anchor-v2.json --peers "$PEERS" \
   --height $((START + 10)) --count 10 --out headers-v2.json
-./zenon-spv verify-headers --genesis-config anchor-v2.json --retain-headers 4096 \
+zenon-spv verify-headers --genesis-config anchor-v2.json --retain-headers 4096 \
   --protocol-profile activation-v2.json --state state-v2.json headers-v2.json
 ```
 

@@ -123,42 +123,55 @@ failing input.
 
 ## Quickstart
 
-Download the programs for Linux, macOS or Windows on amd64, or for Linux on arm64, from
-the [pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3),
-or install them with Go. This also gives native programs on Apple Silicon. On macOS,
-download an archive [with `gh` or `curl`](docs/release-attestations.md#download-on-macos),
-not with a browser:
+Get the programs in one of three ways. The last line of each block puts them into `PATH`
+for this terminal. The commands in the guides need that.
+
+**Download them** from the
+[pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3). It has files
+for Linux, macOS and Windows on amd64 and for Linux on arm64. On Linux and macOS, enter your
+system in the first line: `linux-amd64`, `linux-arm64` or `darwin-amd64`. The check must
+print `OK`:
+
+```sh
+NAME=zenon-spv-v0.1.0-rc3-linux-amd64
+URL=https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc3
+curl -fL --remote-name-all "$URL/$NAME.tar.gz" "$URL/SHA256SUMS"
+grep "$NAME" SHA256SUMS | (sha256sum -c 2> /dev/null || shasum -a 256 -c) \
+  && tar -xf "$NAME.tar.gz"
+export PATH="$PWD/$NAME:$PATH"
+```
+
+On Windows unpack the zip file and add its folder to `Path`. Most commands on these pages
+need a Unix shell such as Git Bash. On macOS do not download the archive [with a
+browser](docs/release-attestations.md#download-on-macos).
+
+**Or install them with Go.** This also gives native programs on Apple Silicon. Go checks the
+source against its public checksum database:
 
 ```sh
 go install github.com/edgepillar/zenon-spv/cmd/zenon-spv@v0.1.0-rc3
 go install github.com/edgepillar/zenon-spv/cmd/fetch-bundle@v0.1.0-rc3
+export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
-Go checks the source against its public checksum database and puts the programs into
-`$(go env GOPATH)/bin`. The other released programs are below `tools/`, for example
+The other released programs are below `tools/`, for example
 `github.com/edgepillar/zenon-spv/tools/observe-block@v0.1.0-rc3`.
 
-The examples on this page start the programs with `./`, as after a build in the
-checkout. Leave it out for installed programs. Then their folder must be in `PATH`:
-
-```sh
-export PATH="$PATH:$(go env GOPATH)/bin"
-```
-
-To work on the source, build it from a checkout.
-After `make build`, the binaries are at `./zenon-spv` and `./fetch-bundle`.
-To build them without Make, use separate explicit output commands:
+**Or build them from a checkout,** to work on the source:
 
 ```sh
 go build -o zenon-spv ./cmd/zenon-spv
 go build -o fetch-bundle ./cmd/fetch-bundle
+export PATH="$PWD:$PATH"
 ```
 
-First run a smoke test with recorded data. It needs a checkout but no network. With
-installed programs only, go on with the [live example](#try-it-against-live-mainnet):
+`zenon-spv version` shows which program you use.
+
+First run a smoke test with recorded data. It needs a checkout but no network. Without a
+checkout, go on with the [live example](#try-it-against-live-mainnet):
 
 ```bash
-./zenon-spv verify-headers \
+zenon-spv verify-headers \
   --genesis-config internal/testdata/genesis_test.json \
   internal/testdata/headers_valid.json
 ```
@@ -184,15 +197,16 @@ under the configured trust root and checkpoints, not full Zenon chain validity. 
 A mainnet bundle also lists `TRUST_CHECKPOINT_ANCHOR`. The test data above uses
 another chain ID, and only mainnet has embedded checkpoints.
 
-Exit codes: **0** = ACCEPT, **1** = REJECT, **2** = REFUSED. Two more mean that there
-is no result: **64** for wrong options, and **70** for an operational failure such as
-an unreadable file.
+Exit codes of `zenon-spv`: **0** = ACCEPT, **1** = REJECT, **2** = REFUSED. Two more mean
+that there is no result: **64** for wrong options, and **70** for an operational failure
+such as an unreadable file. `fetch-bundle` gives no verdict. It exits with 1 after any
+failure, for example when a node does not answer.
 
 Exit code 0 establishes only the guarantees listed under `proven:`. Without
 `--schedule`, PRODUCER_AUTHORIZATION stays unproven, and no mode proves
 CANONICALITY.
 
-`./zenon-spv help` prints all commands and options.
+`zenon-spv help` prints all commands and options.
 
 ## Try it against live mainnet
 
@@ -207,7 +221,7 @@ PEERS=https://my.hc1node.com:35997,https://node.zenonhub.io:35997
 
 **Step 1.** Choose the starting point. This momentum is one of the checkpoints that
 are built into the program, so it does not come from a node.
-`./zenon-spv inspect-config --json` lists them:
+`zenon-spv inspect-config --json` lists them:
 
 ```bash
 START=1000000
@@ -230,7 +244,7 @@ right after the starting point. The verifier needs six of them after the momentu
 the block, the default of `Policy.W`:
 
 ```bash
-./fetch-bundle --peers "$PEERS" --genesis-config /tmp/anchor.json \
+fetch-bundle --peers "$PEERS" --genesis-config /tmp/anchor.json \
   --height $((MOMENTUM + 6)) --count $((MOMENTUM + 6 - START)) \
   --segments "$ADDR:$HEIGHT" --out /tmp/bundle.json
 ```
@@ -240,7 +254,7 @@ momentum lists the block, and the block itself. `--show-blocks` adds the fields 
 block:
 
 ```bash
-./zenon-spv verify-segment --show-blocks --genesis-config /tmp/anchor.json /tmp/bundle.json
+zenon-spv verify-segment --show-blocks --genesis-config /tmp/anchor.json /tmp/bundle.json
 ```
 
 A successful run prints `ACCEPT ReasonOK` twice, for the headers and for the block.
@@ -279,8 +293,8 @@ Record the running tools' build metadata without loading state or contacting
 peers:
 
 ```sh
-./zenon-spv version --json
-./fetch-bundle version --json
+zenon-spv version --json
+fetch-bundle version --json
 ```
 
 See [build identity](docs/build-identity.md) for unknown source metadata,
@@ -325,14 +339,14 @@ After a run with `--state state.json`, inspect this trusted local state without 
 bundle or RPC refresh:
 
 ```sh
-./zenon-spv inspect-state --state state.json --json
+zenon-spv inspect-state --state state.json --json
 ```
 
 Supply the matching anchor/profile for non-default state. See
 [state inspection](docs/state-inspection.md) for effective window/depth ranges
-and the distinction between successful inspection and proof verification. In a build of
-`main`, `tip_timestamp_unix` is the time of the tip. It tells whether `watch` still
-follows the chain.
+and the distinction between successful inspection and proof verification.
+`tip_timestamp_unix` is the time of the tip. It tells whether `watch` still follows the
+chain.
 
 ## Subcommand cheatsheet
 
