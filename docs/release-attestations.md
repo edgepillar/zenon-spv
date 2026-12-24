@@ -38,7 +38,9 @@ done
 ```
 
 The first block must print `OK` and the second `attested` for all eight files. A changed
-file fails with `HTTP 404`, because there is no attestation for its digest. If you did
+file fails with `HTTP 404`, because there is no attestation for its digest. An error such
+as `operation timed out` or `public good verifier is not available` comes from a failed
+download by `gh` and says nothing about the file: run the block again. If you did
 not take part in this project, your result is useful evidence. Please post both lists
 and `gh --version` on [#527](https://github.com/edgepillar/zenon-spv/issues/527), also
 if something differs.
