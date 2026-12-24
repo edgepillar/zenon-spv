@@ -44,11 +44,13 @@ and a momentum takes 10 to 15 seconds.
   ```sh
   derive-producer-schedule --peers "$PEERS" --from 12995905 --through 13000000 \
     --out "$DIR/known-producers.json"
+  grep -q '"schedule_hash": "0009e6ae0df4233060b4515851d5077e5e2ed346ee9a62ff1e6284f7408332bf"' \
+    "$DIR/known-producers.json" && echo "This is the right list."
   ```
 
-  It must print the `schedule_hash`
-  `0009e6ae0df4233060b4515851d5077e5e2ed346ee9a62ff1e6284f7408332bf`. Then the list does
-  not depend on your nodes. If it prints another one, delete the file and use other nodes.
+  The right list has the `schedule_hash`
+  `0009e6ae0df4233060b4515851d5077e5e2ed346ee9a62ff1e6284f7408332bf`, so it does not
+  depend on your nodes. If the last line does not appear, delete the file and use other nodes.
   A payment counts only when ten of these producers support it, so all your nodes together
   cannot make one up without the keys of ten producers. See [known
   producers](producer-set-verification.md#11-known-producers). The programs before
