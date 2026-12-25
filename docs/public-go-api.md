@@ -137,7 +137,8 @@ not name the list.
 After a stop of more than eleven hours, `watch` catches up faster than your program can
 check, and drops momentums whose payments nobody has checked. Then follow the chain in steps:
 run `watch --once --batch-size 1000`, check the payments, and repeat until it no longer
-advances.
+advances. If your database or the evidence for a payment fails, try again before the next
+step.
 
 A loaded state does not follow the file. Load it again to see newer momentums. If `watch`
 has stopped, or if its nodes stand still, you get no error, only no newer momentums. So
