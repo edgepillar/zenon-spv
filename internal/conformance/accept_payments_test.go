@@ -68,8 +68,8 @@ func newShopProgram(t *testing.T, withProfile bool) *shopProgram {
 	// a wrong hash for another payment, which must not count twice.
 	wrong := maps.Clone(p.payments[1])
 	wrong["hash"] = strings.Repeat("00", 32)
-	p.nodes = paymentNode(t, p.peer.url, p.payments[1:], nil) + "," + paymentNode(t, p.peer.url, []map[string]any{wrong},
-		[]map[string]any{{"blockType": 2}, {"blockType": 3, "pairedAccountBlock": p.payments[0]}})
+	p.nodes = paymentNode(t, p.peer.url, p.payments[1:], nil, "") + "," + paymentNode(t, p.peer.url, []map[string]any{wrong},
+		[]map[string]any{{"blockType": 2}, {"blockType": 3, "pairedAccountBlock": p.payments[0]}}, "")
 
 	writeCLIJSON(t, p.dir, "anchor.json", c.Chain.Anchor)
 	writeCLIJSON(t, p.dir, "known-producers.json", schedule)
@@ -108,6 +108,29 @@ func (p *shopProgram) replace(old, replacement string) {
 	p.text = strings.Replace(p.text, old, replacement, 1)
 }
 
+// withNodes puts other nodes into the program and returns them.
+func (p *shopProgram) withNodes(first, second string) string {
+	p.t.Helper()
+	nodes := first + "," + second
+	p.replace(p.nodes, nodes)
+	return nodes
+}
+
+// shorten makes a new state that holds fewer momentums, and smaller passes.
+func (p *shopProgram) shorten(hold, step int) {
+	p.t.Helper()
+	settings := []string{"--genesis-config", filepath.Join(p.dir, "anchor.json"), "--retain-headers", fmt.Sprint(hold), "--protocol-profile", filepath.Join(p.dir, "profile.json")}
+	path := filepath.Join(p.dir, "state.json")
+	if err := os.Remove(path); err != nil {
+		p.t.Fatal(err)
+	}
+	if seeded := runQueryCLI(p.t, p.bins["zenon-spv"], append(append([]string{"verify-headers", "--state", path}, settings...), filepath.Join(p.dir, "seed.json"))...); seeded.code != 0 {
+		p.t.Fatalf("seed: %s%s", seeded.stdout, seeded.stderr)
+	}
+	p.replace(`"--retain-headers", "4096"`, fmt.Sprintf(`"--retain-headers", "%d"`, hold))
+	p.replace("STEP = 1000 ", fmt.Sprintf("STEP = %d ", step))
+}
+
 // start runs the program. Python prints CRLF on Windows.
 func (p *shopProgram) start() (string, error) {
 	p.t.Helper()
@@ -134,6 +157,15 @@ func (p *shopProgram) pass() string {
 		p.t.Fatalf("%v: %s", err, out)
 	}
 	return out
+}
+
+// follow moves the nodes on, and lets a pass add the new momentums to the state at its end.
+func (p *shopProgram) follow(frontier uint64) {
+	p.t.Helper()
+	p.peer.frontier.Store(frontier)
+	if out := p.pass(); strings.Contains(out, "paid") {
+		p.t.Errorf("a payment counts before the state has its successors: %s", out)
+	}
 }
 
 func (p *shopProgram) database(statement string) string {
@@ -181,16 +213,16 @@ func (p *shopProgram) shell(commands string) (string, error) {
 
 func TestDocumentedPaymentProgram(t *testing.T) {
 	p := newShopProgram(t, true)
-	page, dir, payments, peer := p.page, p.dir, p.payments, p.peer
+	page, dir, payments := p.page, p.dir, p.payments
 	replace, pass, database := p.replace, p.pass, p.database
 
 	// The nodes are at 5014, so the state ends at 5008 and no payment is deep enough.
-	peer.frontier.Store(5014)
+	p.follow(5014)
 	if out := pass(); out != "" {
 		t.Errorf("too early: %s", out)
 	}
 	// Now the state ends at 5013. The payments in 5003 and 5007 count, the one in 5011 does not.
-	peer.frontier.Store(5019)
+	p.follow(5019)
 	out := pass()
 	for i, amount := range []string{"paid: 1000 ", "paid: 2000 "} {
 		if strings.Count(out, amount) != 1 || !strings.Contains(out, payments[i]["hash"].(string)) {
@@ -331,7 +363,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 // A payment must not go missing without a word when the lists of the nodes are long.
 func TestDocumentedPaymentProgramWithLongLists(t *testing.T) {
 	p := newShopProgram(t, true)
-	p.peer.frontier.Store(5019)
+	p.follow(5019)
 	received := map[string]any{"blockType": 3, "pairedAccountBlock": p.payments[0]}
 	// The newest blocks of the shop come first. A node has not confirmed the first of them.
 	blocks := func(count int, momentum uint64) []map[string]any {
@@ -365,9 +397,7 @@ func TestDocumentedPaymentProgramWithLongLists(t *testing.T) {
 		if err := os.Remove(filepath.Join(p.dir, "shop.db")); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		nodes := paymentNode(t, p.peer.url, test.unreceived, test.own) + "," + paymentNode(t, p.peer.url, test.unreceived, test.own)
-		p.replace(p.nodes, nodes)
-		p.nodes = nodes
+		p.nodes = p.withNodes(paymentNode(t, p.peer.url, test.unreceived, test.own, ""), paymentNode(t, p.peer.url, test.unreceived, test.own, ""))
 		out, warnings := p.pass(), 0
 		if test.partial {
 			warnings = 2 // one for each node
@@ -378,6 +408,76 @@ func TestDocumentedPaymentProgramWithLongLists(t *testing.T) {
 	}
 	if !strings.Contains(p.page, "| `lists only some of the payments` |") {
 		t.Error("the page does not explain the message")
+	}
+}
+
+// While the program catches up, the state drops old momentums in every pass. A payment must
+// still count when the database or a node works again. Here the state holds 8 momentums, and
+// a pass takes 2, so the payment in 5003 is soon at its end.
+func TestDocumentedPaymentProgramAfterFailures(t *testing.T) {
+	broken := func(method string) func(*shopProgram) {
+		return func(p *shopProgram) {
+			p.nodes = p.withNodes(paymentNode(t, p.peer.url, p.payments, nil, method), paymentNode(t, p.peer.url, p.payments, nil, method))
+		}
+	}
+	for name, test := range map[string]struct {
+		fail, repair func(p *shopProgram)
+		message      string
+	}{
+		"the database": {
+			func(p *shopProgram) { p.database("ALTER TABLE payments RENAME COLUMN time TO something") },
+			func(p *shopProgram) { p.database("ALTER TABLE payments RENAME COLUMN something TO time") },
+			"no column named time", // as with a database of an older page
+		},
+		"the evidence":         {broken("ledger.getAccountBlocksByHeight"), broken(""), "fetch-bundle: exit 1"},
+		"the list of payments": {broken("ledger.getUnreceivedBlocksByAddress"), broken(""), "later: no node gives a list of payments"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newShopProgram(t, true)
+			p.shorten(8, 2)
+			p.follow(5013)
+			test.fail(p)
+			p.peer.frontier.Store(5019)
+			said := ""
+			for range 5 {
+				said += p.pass()
+			}
+			if strings.Contains(said, "paid: ") || !strings.Contains(said, test.message) || strings.Contains(said, "older than the state") {
+				t.Errorf("while it fails: %s", said)
+			}
+			test.repair(p)
+			out := ""
+			for range 5 {
+				out += p.pass()
+			}
+			if rows := p.database("SELECT momentum, amount FROM payments ORDER BY momentum"); rows != "(5003, 1000) (5007, 2000)" {
+				t.Errorf("recorded payments: %s\n%s", rows, out)
+			}
+		})
+	}
+	if !strings.Contains(readPage(t, "accept-payments.md"), "| `later: the state stays as it is` |") {
+		t.Error("the page does not explain the message")
+	}
+}
+
+// A block that the verifier refuses, or that only one node names, must not stop the program.
+func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.shorten(8, 2)
+	invented, misplaced := maps.Clone(p.payments[0]), maps.Clone(p.payments[0])
+	invented["height"], invented["hash"] = 77, strings.Repeat("11", 32) // the nodes have no block 77
+	misplaced["hash"] = strings.Repeat("22", 32)
+	misplaced["confirmationDetail"] = map[string]any{"momentumHeight": 5002}
+	p.nodes = p.withNodes(paymentNode(t, p.peer.url, []map[string]any{misplaced, invented}, nil, ""), paymentNode(t, p.peer.url, []map[string]any{misplaced, p.payments[1]}, nil, ""))
+	p.peer.frontier.Store(5019)
+	out := ""
+	for range 6 {
+		out += p.pass()
+	}
+	for _, line := range []string{"block 1 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: zenon-spv: exit 2: ReasonMissingProof", "block 77 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: fetch-bundle: exit 1", "paid: 2000 "} {
+		if !strings.Contains(out, line) {
+			t.Errorf("the output lacks %q: %s", line, out)
+		}
 	}
 }
 
@@ -409,7 +509,7 @@ func TestPaymentsCountAfterVersion2Starts(t *testing.T) {
 		}
 		p.text = regexp.MustCompile("(?m)^"+name+" = .*$").ReplaceAllLiteralString(p.text, setting[1])
 	}
-	out := p.pass()
+	out := p.pass() + p.pass() // the new state does not reach the end yet
 	if strings.Count(out, "\n") != 2 || strings.Count(out, "paid: 1000 ") != 1 || strings.Count(out, "paid: 2000 ") != 1 {
 		t.Errorf("after the switch: %s", out)
 	}
@@ -557,7 +657,7 @@ func TestPaymentsCountAfterAReplacedBranch(t *testing.T) {
 	p.replace(`"anchor.json"`, `"anchor-v2.json"`)
 	p.replace(`"state.json"`, `"state-v2.json"`)
 	p.replace(`"profile.json"`, `"activation-v2.json"`)
-	if out := p.pass(); strings.Count(out, "\n") != 2 || strings.Count(out, "paid: 1000 ") != 1 || strings.Count(out, "paid: 2000 ") != 1 {
+	if out := p.pass() + p.pass(); strings.Count(out, "\n") != 2 || strings.Count(out, "paid: 1000 ") != 1 || strings.Count(out, "paid: 2000 ") != 1 {
 		t.Errorf("with the new state and profile: %s", out)
 	}
 }
@@ -603,7 +703,7 @@ func readPage(t *testing.T, name string) string {
 
 // paymentNode lists payments page by page, as a node does, and forwards every other
 // request to the recorded node.
-func paymentNode(t *testing.T, upstream string, unreceived, own []map[string]any) string {
+func paymentNode(t *testing.T, upstream string, unreceived, own []map[string]any, broken string) string {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
@@ -616,6 +716,10 @@ func paymentNode(t *testing.T, upstream string, unreceived, own []map[string]any
 			Params []any  `json:"params"`
 		}
 		_ = json.Unmarshal(body, &request)
+		if request.Method == broken || request.Method == "ledger.getAccountBlocksByHeight" && request.Params[1] == 77.0 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		var list []map[string]any
 		more := false
 		switch request.Method {

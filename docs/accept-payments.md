@@ -21,7 +21,7 @@ The program repeats four steps:
 4. **Record once.** The hash of the block is the key in the database. So a payment
    counts once, also after a restart or when several programs run at the same time.
 
-A payment usually counts four to five minutes after its momentum. `watch` stays six
+A payment usually counts about five minutes after its momentum. `watch` stays six
 momentums behind the nodes, ten known producers support a payment after about eleven more,
 and a momentum takes 10 to 15 seconds.
 
@@ -67,7 +67,7 @@ card. As a service, or with the output in a file, start it with `python3 -u shop
 Otherwise Python keeps back its messages for a long time.
 
 ```python
-import json, re, sqlite3, subprocess, tempfile, time, urllib.request
+import collections, json, re, sqlite3, subprocess, tempfile, time, urllib.request
 
 SHOP = "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"  # the address that receives the payments
 TOKEN = "zts1znnxxxxxxxxxxxxx9z4ulx"  # ZNN
@@ -75,6 +75,7 @@ PEERS = ["--peers", "https://my.hc1node.com:35997,https://node.zenonhub.io:35997
 ANCHOR = ["--genesis-config", "anchor.json"]
 STATE = ["--state", "state.json", *ANCHOR, "--retain-headers", "4096"]
 PRODUCERS = ["--known-producers", "known-producers.json", "--min-known-producers", "10"]
+STEP = 1000  # momentums for each pass, much less than the state retains
 
 
 def check(text):
@@ -90,13 +91,18 @@ def check(text):
         raise SystemExit(f"{text} is mistyped")
 
 
+class Refused(Exception):
+    """The verifier has the evidence for a block and does not accept it."""
+
+
 def run(*command):
     """The output of a program. Every exit code except 0 is an error."""
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
         text = " ".join((result.stderr or result.stdout).split())
         reasons = re.findall(r'"(?:stage|reason)":"(\w+)"', text)  # in a JSON report
-        raise RuntimeError(f"{command[0]}: exit {result.returncode}: {' '.join(reasons) or '...' + text[-300:]}")
+        kind = Refused if command[1] == "verify-segment" and result.returncode in (1, 2) else RuntimeError
+        raise kind(f"{command[0]}: exit {result.returncode}: {' '.join(reasons) or '...' + text[-300:]}")
     return result.stdout
 
 
@@ -104,12 +110,13 @@ def ask(node, method, *params):
     query = {"jsonrpc": "2.0", "id": 1, "method": "ledger." + method, "params": params}
     request = urllib.request.Request(node, json.dumps(query).encode(), {"content-type": "application/json"})
     with urllib.request.urlopen(request, timeout=15) as answer:
-        return json.load(answer)["result"]
+        return json.loads(answer.read(10_000_000))["result"]  # a node must not fill the memory
 
 
 def listed(first):
-    """What the nodes call payments to the shop since that momentum. Nothing of this is verified yet."""
-    found = set()
+    """What the nodes call payments to the shop since that momentum, and how many nodes name each one.
+    Nothing of this is verified yet. The second value is the number of nodes that gave a list."""
+    found, lists = collections.Counter(), 0
     for node in PEERS[1].split(","):
         try:
             rows = []
@@ -129,15 +136,20 @@ def listed(first):
                 complete = False
             if not complete:
                 print(node, "lists only some of the payments")
-            found |= {(b["hash"], b["address"], b["height"], b["confirmationDetail"]["momentumHeight"]) for b in rows}
+            found.update({(b["hash"], b["address"], b["height"], b["confirmationDetail"]["momentumHeight"]) for b in rows})
+            lists += 1
         except Exception as error:
             print(node, "gives no list of payments:", repr(error))
-    return found
+    return found, lists
+
+
+def follow():
+    """Adds the next momentums to the state. When it is full, it drops as many old ones."""
+    run("zenon-spv", "watch", "--once", *STATE, *PEERS, "--batch-size", str(STEP))
 
 
 def checkable():
-    """Follow the chain by up to 1,000 momentums. Returns the first and the last momentum that can be checked."""
-    run("zenon-spv", "watch", "--once", *STATE, *PEERS, "--batch-size", "1000")
+    """The first and the last momentum that can be checked."""
     state = json.loads(run("zenon-spv", "inspect-state", *STATE, *PRODUCERS, "--json"))
     age = time.time() - state["retained_window"]["tip_timestamp_unix"]
     if not 0 < age < 600:
@@ -168,7 +180,11 @@ reported = set()
 
 def check_payments(db):
     first, last = checkable()
-    for name, payer, height, confirmed in listed(first):
+    found, lists = listed(first)
+    if not lists:
+        raise RuntimeError("no node gives a list of payments")
+    stay = False
+    for (name, payer, height, confirmed), nodes in found.items():
         if confirmed > last or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
             continue  # too early, or done
         if confirmed < first:
@@ -176,18 +192,26 @@ def check_payments(db):
                 print(f"block {height} of {payer} is older than the state, so it is not checked")
             reported.add(name)
             continue
+        real = nodes == lists  # a single node can make up a payment without evidence
         try:
             block, momentum = verified(payer, height, confirmed)
+            real = True
             ours = block["to_address"] == SHOP and block["token_standard"] == TOKEN and block["block_type"] in (2, 4)
             amount = int(block["amount"]) if ours else 0
             with db:  # one transaction, so settle the order here as well
                 new = db.execute("INSERT OR IGNORE INTO payments (hash, amount, momentum, time, data_hash) VALUES (?, ?, ?, ?, ?)",
                                  (block["hash"], amount, momentum["height"], momentum["timestamp_unix"], block["data_hash"])).rowcount
+        except Refused as error:
+            print(f"block {height} of {payer}:", error)
+            continue
         except Exception as error:
             print(f"block {height} of {payer}:", error)
+            stay = stay or real and confirmed < first + STEP  # the next step can drop its momentum
             continue
         if new:
             print("paid:" if amount else "not counted:", block["amount"], block["token_standard"], "by", payer, "in block", block["hash"])
+    if stay:
+        raise RuntimeError("the state stays as it is until the payments above are recorded")
 
 
 if __name__ == "__main__":
@@ -197,6 +221,7 @@ if __name__ == "__main__":
     while True:
         try:
             check_payments(db)
+            follow()  # only now, because it drops old momentums
         except Exception as error:
             print("later:", error)
         time.sleep(30)
@@ -212,6 +237,9 @@ A program in another language needs the same steps. These points are easy to mis
 - A node lists waiting payments in the order of their hashes, not of their time. So do not
   stop at the first payment that you know, and look at the field `more`. It is `true` when
   the list may be incomplete.
+- Every step of `watch` drops as many old momentums as it adds. So first check the payments,
+  and take the next step only when they are recorded. Otherwise a payment can get too old
+  to be checked while your database does not work.
 - `fetch-bundle` exits with 1 after any failure, for example when a node does not answer. That
   does not mean that the payment is wrong. Try again later.
 - [Verification reports](verification-reports.md) describes the fields and reasons.
@@ -243,6 +271,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `not counted:` | The block is confirmed, but it pays in another token, for example QSR instead of ZNN, or nothing. The line shows the amount and the token. It can also be a payment to somebody else that a node listed by mistake. `shop.db` contains it with the amount 0. |
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `lists only some of the payments` | New payments may be missing until a wallet receives the waiting ones. See the two limits below. |
+| `later: the state stays as it is` | The program could not record a payment that soon gets too old to be checked. Repair what the lines above it name, for example the database or a node. New payments wait until then. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
 | `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. |
