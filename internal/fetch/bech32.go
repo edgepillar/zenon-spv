@@ -53,9 +53,26 @@ func bech32HrpExpand(hrp string) []byte {
 	return out
 }
 
+// maxBech32Length is the limit of BIP-173. A Zenon address has 40 characters and a token
+// standard has 26.
+const maxBech32Length = 90
+
+// excerpt shortens a text that a node chose. An error is copied each time that another one
+// wraps it, so a long text in it can take many times its size.
+func excerpt(text string) string {
+	const longest = 64
+	if len(text) <= longest {
+		return text
+	}
+	return text[:longest] + "..."
+}
+
 // bech32Decode validates the HRP and checksum and returns the
 // payload as a slice of 5-bit values (still in bech32 packing).
 func bech32Decode(bech, wantHRP string) ([]byte, error) {
+	if len(bech) > maxBech32Length {
+		return nil, fmt.Errorf("bech32: %q has more than %d characters", excerpt(bech), maxBech32Length)
+	}
 	lower := strings.ToLower(bech)
 	if lower != bech && strings.ToUpper(bech) != bech {
 		return nil, errors.New("bech32: mixed case")

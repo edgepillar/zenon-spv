@@ -112,6 +112,12 @@ func FuzzBech32DecoderChecksumParts(f *testing.F) {
 		}
 		for _, hrp := range []string{"z", "zts"} {
 			got, err := bech32Decode(encoded, hrp)
+			if len(encoded) > maxBech32Length {
+				if err == nil || len(err.Error()) > 400 {
+					t.Fatalf("a long text gives %v", err)
+				}
+				continue
+			}
 			previous, oldErr := decodeChecksumConcatReference(encoded, hrp)
 			if !bytes.Equal(got, previous) || reflect.TypeOf(err) != reflect.TypeOf(oldErr) {
 				t.Fatal("decoder bytes or error type changed")
