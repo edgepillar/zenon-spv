@@ -104,6 +104,12 @@ the time that is left for waiting, and all waits together stay below half of
 `v0.1.0-rc2` and earlier a silent peer could do that, and every request ended after 30
 seconds, even with a longer `--timeout`.
 
+A large answer that has arrived is still read to its end, which can take a second or two
+more. In `v0.1.0-rc3` and earlier, one hostile peer could make every program that asks
+peers use several gigabytes of memory, or take ten seconds and more after the time limit.
+It needed an answer with a very long address or with millions of members. Newer versions
+refuse such answers early.
+
 Segment queries require positive heights. Each segment is limited to 10000
 blocks, with at most 1000 segments and 100000 blocks in total, matching the
 default verifier limits. Inclusive ranges ending at `uint64` maximum remain

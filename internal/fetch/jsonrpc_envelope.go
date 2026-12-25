@@ -52,8 +52,11 @@ func decodeRPCResponse(raw []byte, requestID int) (rpcResponse, error) {
 	return rpcResponse{Error: &rpcError{Code: *code, Message: *message}}, nil
 }
 
+// maxRPCMembers bounds the time for the control fields. A node sends three or four members.
+const maxRPCMembers = 1000
+
 // decodeRPCObject rejects duplicate control fields and case aliases while
-// allowing unrelated extension members. Field names and values are not echoed
+// allowing some unrelated extension members. Field names and values are not echoed
 // in parser diagnostics. Callers provide fresh temporary fields for each object.
 // Selected fields borrow the validated value bytes from raw.
 // A nil target marks a known field whose value is discarded after JSON scanning;
@@ -70,7 +73,10 @@ func decodeRPCObject(raw []byte, fields map[string]*json.RawMessage) error {
 
 	var discarded map[string]bool
 	remaining := bytes.TrimLeft(raw[1:len(raw)-1], whitespace)
-	for len(remaining) != 0 {
+	for members := 0; len(remaining) != 0; members++ {
+		if members == maxRPCMembers {
+			return fmt.Errorf("%w: too many object members", ErrInvalidRPCResponse)
+		}
 		if remaining[0] != '"' {
 			return fmt.Errorf("%w: malformed object member", ErrInvalidRPCResponse)
 		}

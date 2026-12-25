@@ -202,7 +202,7 @@ func decodeAccountHeaders(rpcContent []rpcAccountHdr) ([]chain.AccountHeader, er
 	for i, h := range rpcContent {
 		addr, err := DecodeZenonAddress(h.Address)
 		if err != nil {
-			return nil, fmt.Errorf("address[%d] %q: %w", i, h.Address, err)
+			return nil, fmt.Errorf("address[%d] %q: %w", i, excerpt(h.Address), err)
 		}
 		hash, err := decodeHex32(h.Hash)
 		if err != nil {
@@ -231,7 +231,7 @@ func contentHashOf(content []rpcAccountHdr) (chain.Hash, error) {
 	for i, h := range content {
 		addr, err := DecodeZenonAddress(h.Address)
 		if err != nil {
-			return chain.Hash{}, fmt.Errorf("address[%d] %q: %w", i, h.Address, err)
+			return chain.Hash{}, fmt.Errorf("address[%d] %q: %w", i, excerpt(h.Address), err)
 		}
 		hash, err := decodeHex32(h.Hash)
 		if err != nil {
