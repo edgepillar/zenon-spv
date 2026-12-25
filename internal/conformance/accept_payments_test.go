@@ -254,19 +254,34 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	if out := pass(); !strings.Contains(out, "block 1 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: Python int too large to convert to SQLite INTEGER\n") || !strings.Contains(out, "paid: 2000 ") {
 		t.Errorf("too large amount: %s", out)
 	}
-	if !strings.Contains(page, "| `too large to convert to SQLite INTEGER` |") {
-		t.Error("the page does not explain a too large amount")
+	for _, message := range []string{"too large to convert to SQLite INTEGER", "not counted:"} {
+		if !strings.Contains(page, "| `"+message+"` |") {
+			t.Errorf("the page does not explain %q", message)
+		}
 	}
 	replace(`int(block["amount"]) * (2**63 if block["height"] == 1 else 1)`, `int(block["amount"])`)
-	// The same payments are not for this shop if it has another address or token.
+	// The same payments do not count if the shop has another address or token. The program
+	// must say so, because customers mix up tokens.
 	const token, otherToken = "zts1znnxxxxxxxxxxxxx9z4ulx", "zts1qsrxxxxxxxxxxxxxmrhjll"
 	for _, change := range [][2]string{{shopAddress, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}} {
 		if err := os.Remove(filepath.Join(dir, "shop.db")); err != nil {
 			t.Fatal(err)
 		}
 		replace(change[0], change[1])
-		if out := pass(); out != "" {
+		out := pass()
+		for i, amount := range []string{"1000", "2000"} {
+			if !strings.Contains(out, fmt.Sprintf("not counted: %s %s by %v in block %v\n", amount, token, payments[i]["address"], payments[i]["hash"])) {
+				t.Errorf("with %s, payment %d: %s", change[1], i+1, out)
+			}
+		}
+		if strings.Count(out, "\n") != 2 {
 			t.Errorf("with %s: %s", change[1], out)
+		}
+		if rows := database("SELECT momentum, amount FROM payments ORDER BY momentum"); rows != "(5003, 0) (5007, 0)" {
+			t.Errorf("with %s: recorded %s", change[1], rows)
+		}
+		if out := pass(); out != "" {
+			t.Errorf("with %s, second pass: %s", change[1], out)
 		}
 		replace(change[1], change[0])
 	}

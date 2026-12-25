@@ -186,8 +186,8 @@ def check_payments(db):
         except Exception as error:
             print(f"block {height} of {payer}:", error)
             continue
-        if new and amount:
-            print("paid:", amount, "by", payer, "in block", block["hash"])
+        if new:
+            print("paid:" if amount else "not counted:", block["amount"], block["token_standard"], "by", payer, "in block", block["hash"])
 
 
 if __name__ == "__main__":
@@ -236,6 +236,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | The program prints | Meaning |
 | --- | --- |
 | nothing | It is too early, or the payment went to another address. |
+| `not counted:` | The block is confirmed, but it pays in another token, for example QSR instead of ZNN, or nothing. The line shows the amount and the token. It can also be a payment to somebody else that a node listed by mistake. `shop.db` contains it with the amount 0. |
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `lists only some of the payments` | New payments may be missing until a wallet receives the waiting ones. See the two limits below. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
