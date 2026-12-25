@@ -183,8 +183,11 @@ def check_payments(db):
     found, lists = listed(first)
     if not lists:
         raise RuntimeError("no node gives a list of payments")
-    stay = False
-    for (name, payer, height, confirmed), nodes in found.items():
+    # A single node can name payments that do not exist. So the ones that enough nodes name come first.
+    enough = min(lists, int(PEERS[PEERS.index("--quorum") + 1])) if "--quorum" in PEERS else lists
+    stay, started = False, time.monotonic()
+    for (name, payer, height, confirmed), nodes in found.most_common():
+        real = nodes >= enough
         if confirmed > last or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
             continue  # too early, or done
         if confirmed < first:
@@ -192,7 +195,9 @@ def check_payments(db):
                 print(f"block {height} of {payer} is older than the state, so it is not checked")
             reported.add(name)
             continue
-        real = nodes == lists  # a single node can make up a payment without evidence
+        if not real and time.monotonic() - started > 60:
+            print("no time for more payments that only a few nodes name")
+            break
         try:
             block, momentum = verified(payer, height, confirmed)
             real = True
@@ -237,6 +242,8 @@ A program in another language needs the same steps. These points are easy to mis
 - A node lists waiting payments in the order of their hashes, not of their time. So do not
   stop at the first payment that you know, and look at the field `more`. It is `true` when
   the list may be incomplete.
+- One node can list many payments that do not exist. So first check the ones that enough
+  nodes name, and limit the time for the others.
 - Every step of `watch` drops as many old momentums as it adds. So first check the payments,
   and take the next step only when they are recorded. Otherwise a payment can get too old
   to be checked while your database does not work.
@@ -271,6 +278,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `not counted:` | The block is confirmed, but it pays in another token, for example QSR instead of ZNN, or nothing. The line shows the amount and the token. It can also be a payment to somebody else that a node listed by mistake. `shop.db` contains it with the amount 0. |
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `lists only some of the payments` | New payments may be missing until a wallet receives the waiting ones. See the two limits below. |
+| `no time for more payments` | A node names many payments that the others do not know. The ones that enough nodes name count all the same. If this goes on, replace that node. |
 | `later: the state stays as it is` | The program could not record a payment that soon gets too old to be checked. Repair what the lines above it name, for example the database or a node. New payments wait until then. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |

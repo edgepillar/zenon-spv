@@ -481,6 +481,54 @@ func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
 	}
 }
 
+// With three nodes and a quorum of two, one bad node must not delay the payments that the
+// others name.
+func TestDocumentedPaymentProgramWithABadNode(t *testing.T) {
+	p := newShopProgram(t, true)
+	var invented []map[string]any
+	for i := range 40 {
+		row := maps.Clone(p.payments[0])
+		row["height"], row["hash"] = 77, fmt.Sprintf("%064x", i+1) // the nodes have no block 77
+		invented = append(invented, row)
+	}
+	nodes := paymentNode(t, p.peer.url, invented, nil, "") + "," + paymentNode(t, p.peer.url, p.payments, nil, "") + "," + paymentNode(t, p.peer.url, p.payments, nil, "")
+	p.replace(`"`+p.nodes+`"]`, `"`+nodes+`", "--quorum", "2"]`)
+	p.nodes = nodes
+	p.follow(5019)
+	out := p.pass()
+	if first := strings.Index(out, "block 77"); strings.Count(out, "paid: ") != 2 || first < 0 || strings.LastIndex(out, "paid: ") > first {
+		t.Errorf("the invented payments come first: %.600s", out)
+	}
+	if count := strings.Count(out, "block 77"); count != len(invented) {
+		t.Errorf("%d of %d invented payments were checked", count, len(invented))
+	}
+	// They get only a minute, but the others get all the time that they need.
+	p.database("DELETE FROM payments")
+	p.replace("started > 60:", "started > 0:")
+	out = p.pass()
+	if strings.Count(out, "paid: ") != 2 || strings.Contains(out, "block 77") || strings.Count(out, "no time for more payments") != 1 || strings.Contains(out, "later: ") {
+		t.Errorf("without time: %.600s", out)
+	}
+	if !strings.Contains(p.page, "| `no time for more payments` |") {
+		t.Error("the page does not explain the message")
+	}
+
+	// Two of three nodes are enough to keep the state while their evidence is missing.
+	p = newShopProgram(t, true)
+	p.shorten(8, 2)
+	p.follow(5013)
+	const evidence = "ledger.getAccountBlocksByHeight"
+	nodes = paymentNode(t, p.peer.url, nil, nil, "") + "," + paymentNode(t, p.peer.url, p.payments, nil, evidence) + "," + paymentNode(t, p.peer.url, p.payments, nil, evidence)
+	p.replace(`"`+p.nodes+`"]`, `"`+nodes+`", "--quorum", "2"]`)
+	p.peer.frontier.Store(5019)
+	for range 4 {
+		out = p.pass()
+	}
+	if !strings.Contains(out, "later: the state stays as it is") || strings.Contains(out, "older than the state") {
+		t.Errorf("one node leaves the payments out: %s", out)
+	}
+}
+
 // When the network starts version 2 momentums, the program stops until its owner follows
 // docs/header-versions.md. Payments that were not deep enough before must count after it.
 func TestPaymentsCountAfterVersion2Starts(t *testing.T) {
