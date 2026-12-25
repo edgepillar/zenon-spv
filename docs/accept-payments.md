@@ -186,8 +186,8 @@ def check_payments(db):
         except Exception as error:
             print(f"block {height} of {payer}:", error)
             continue
-        if new and amount:
-            print("paid:", amount, "by", payer, "in block", block["hash"])
+        if new:
+            print("paid:" if amount else "not counted:", block["amount"], block["token_standard"], "by", payer, "in block", block["hash"])
 
 
 if __name__ == "__main__":
@@ -208,6 +208,9 @@ A program in another language needs the same steps. These points are easy to mis
   Compare `to_address`, `token_standard`, `amount` and `block_type` yourself. Type 2 is a
   payment of a user, and type 4 one of an embedded contract, for example a reward. Type 4
   has no signature, so do not require `SIGNATURE_AUTHENTICITY` for it.
+- A node lists waiting payments in the order of their hashes, not of their time. So do not
+  stop at the first payment that you know, and look at the field `more`. It is `true` when
+  the list may be incomplete.
 - `fetch-bundle` exits with 1 after any failure, for example when a node does not answer. That
   does not mean that the payment is wrong. Try again later.
 - [Verification reports](verification-reports.md) describes the fields and reasons.
@@ -236,6 +239,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | The program prints | Meaning |
 | --- | --- |
 | nothing | It is too early, or the payment went to another address. |
+| `not counted:` | The block is confirmed, but it pays in another token, for example QSR instead of ZNN, or nothing. The line shows the amount and the token. It can also be a payment to somebody else that a node listed by mistake. `shop.db` contains it with the amount 0. |
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `lists only some of the payments` | New payments may be missing until a wallet receives the waiting ones. See the two limits below. |
 | `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
