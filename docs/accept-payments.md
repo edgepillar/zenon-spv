@@ -208,6 +208,9 @@ A program in another language needs the same steps. These points are easy to mis
   Compare `to_address`, `token_standard`, `amount` and `block_type` yourself. Type 2 is a
   payment of a user, and type 4 one of an embedded contract, for example a reward. Type 4
   has no signature, so do not require `SIGNATURE_AUTHENTICITY` for it.
+- A node lists waiting payments in the order of their hashes, not of their time. So do not
+  stop at the first payment that you know, and look at the field `more`. It is `true` when
+  the list may be incomplete.
 - `fetch-bundle` exits with 1 after any failure, for example when a node does not answer. That
   does not mean that the payment is wrong. Try again later.
 - [Verification reports](verification-reports.md) describes the fields and reasons.
