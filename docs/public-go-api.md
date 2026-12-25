@@ -44,7 +44,9 @@ an address. Each entry has the payer's `address`, the `height` and the `hash` of
 block, and the momentum in `confirmationDetail.momentumHeight`. For a known hash,
 `ledger.getAccountBlockByHash` returns the same fields, and `confirmationDetail` is
 null until a momentum confirms the block. Then also compare the hash with `TargetHash`
-at the end. A wrong entry only makes the check fail.
+at the end. A wrong entry only makes the check fail. The list is not in the order of time,
+and it [leaves out payments](accept-payments.md#when-a-payment-does-not-arrive) when more
+than 500 wait. Its field `more` is then `true`.
 
 **3. Collect the evidence** for this block:
 
