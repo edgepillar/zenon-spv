@@ -48,8 +48,12 @@ Peer agreement cannot establish operator independence, network identity,
 canonical history, or finality. A fully consistent fabricated chain signed by
 the same claimed key can pass these observation checks. Independently justify
 the endpoints, network, selected history, and distribution channel before using
-a candidate as an embedded trust input. This tooling change does not refresh
-or independently verify the existing historical checkpoint list.
+a candidate as an embedded trust input.
+
+On 25 December 2026, seven seed nodes from the source of go-zenon v0.0.10 returned the
+momentums 1,000,000, 5,000,000, 10,000,000 and 13,000,000 over the peer-to-peer network.
+Their hashes were the embedded ones. We do not know who operates these nodes, so this
+confirms the list but does not replace the trust in the release.
 
 ## After adding a checkpoint
 

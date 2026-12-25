@@ -689,9 +689,14 @@ The two nodes were `my.hc1node.com` and `node.zenonhub.io`. If you use the same 
 hash protects you from what they do later, but not from what they did on that day. For 79
 of the producers, both nodes also have a transaction before the checkpoint that sends their
 address to the pillar contract. The other seven are in the genesis file of go-zenon.
-**Nobody has checked the list with an unrelated node yet.** With a node of your own, use
-`--peers http://localhost:35997,https://my.hc1node.com:35997` in the command, and please
-post the hash on [#527](https://github.com/edgepillar/zenon-spv/issues/527).
+
+**Other nodes confirm the list.** On 25 December 2026 we read the same 4,096 momentums over
+the peer-to-peer network of Zenon. The source of go-zenon v0.0.10 names seed nodes, and
+seven of them answered and were up to date. A connection proves the identity of such a
+node. Each of the seven gave exactly this list, with valid signatures and the same
+`schedule_hash`. We do not know who operates them, and one operator can have several. With
+a node of your own, you need to trust none of this: use
+`--peers http://localhost:35997,https://my.hc1node.com:35997` in the command above.
 
 **A new list.** Make one when few of the listed producers are still active. Make it twice,
 once with your nodes and once only with nodes that your program does not use. Both must
