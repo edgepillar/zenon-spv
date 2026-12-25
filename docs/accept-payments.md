@@ -19,7 +19,8 @@ The program repeats four steps:
 3. **Verify.** `fetch-bundle` collects the evidence for one block from both nodes, and
    `zenon-spv verify-segment` checks it against the state.
 4. **Record once.** The hash of the block is the key in the database. So a payment
-   counts once, also after a restart or when several programs run at the same time.
+   counts once, also after a restart. Do not start the program several times in one folder.
+   Each copy would move the state on without waiting for the others.
 
 A payment usually counts about five minutes after its momentum. `watch` stays six
 momentums behind the nodes, ten known producers support a payment after about eleven more,
@@ -37,8 +38,10 @@ and a momentum takes 10 to 15 seconds.
   these two files.
 - Choose nodes that different people run, and best also one of your own. With two nodes
   both must answer, so nothing is confirmed while one is down. With three, add
-  `"--quorum", "2"` to `PEERS`, and one of them can be down. Do not use a quorum of 1. It
-  would let one node decide.
+  `"--quorum", "2"` to `PEERS`, and one of them can be down. The program can then be
+  slower, by about 10 seconds for each payment. A node that contradicts the others cannot make a
+  payment count, but it stops the program until you leave it out. Do not use a quorum of 1.
+  It would let one node decide.
 - Make the list of known producers once, in the shell of the checkpoint steps:
 
   ```sh
@@ -54,9 +57,8 @@ and a momentum takes 10 to 15 seconds.
   A payment counts only when ten of these producers support it, so all your nodes together
   cannot make one up without the keys of ten producers. See [known
   producers](producer-set-verification.md#11-known-producers), also for the origin of this
-  list. The programs before
-  `v0.1.0-rc3` do not have this option. With `PRODUCERS = []` the program runs
-  without it, and your nodes together can then make up a payment.
+  list. With `PRODUCERS = []` the program runs without it, and your nodes together can then
+  make up a payment. Programs before `v0.1.0-rc3` do not work with this page.
 
 ## The program
 
@@ -67,7 +69,7 @@ card. As a service, or with the output in a file, start it with `python3 -u shop
 Otherwise Python keeps back its messages for a long time.
 
 ```python
-import collections, json, re, sqlite3, subprocess, tempfile, time, urllib.request
+import collections, json, multiprocessing, re, sqlite3, subprocess, tempfile, time, urllib.request
 
 SHOP = "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"  # the address that receives the payments
 TOKEN = "zts1znnxxxxxxxxxxxxx9z4ulx"  # ZNN
@@ -109,37 +111,53 @@ def run(*command):
 def ask(node, method, *params):
     query = {"jsonrpc": "2.0", "id": 1, "method": "ledger." + method, "params": params}
     request = urllib.request.Request(node, json.dumps(query).encode(), {"content-type": "application/json"})
-    with urllib.request.urlopen(request, timeout=15) as answer:
-        return json.loads(answer.read(10_000_000))["result"]  # a node must not fill the memory
+    try:
+        with urllib.request.urlopen(request, timeout=15) as answer:
+            return json.loads(answer.read(10_000_000))["result"]  # a node must not fill the memory
+    except OSError as error:
+        raise RuntimeError(str(error)) from None  # this error can leave the process of hints
+
+
+def hint(block):
+    """The hash, payer, height and momentum of a payment as one text. A node can send anything, so all else is an error."""
+    text = f'{block["hash"]} {block["address"]} {block["height"]} {block["confirmationDetail"]["momentumHeight"]}'
+    return re.fullmatch("[0-9a-f]{64} z1[0-9a-z]{38} [0-9]{1,18} [0-9]{1,18}", text)[0]
+
+
+def hints(node, first):
+    """What a node calls payments to the shop since that momentum, and whether these are all."""
+    found = set()
+    for page in range(10):  # a node lists at most ten pages of 50
+        waiting = ask(node, "getUnreceivedBlocksByAddress", SHOP, page, 50)
+        blocks = (waiting["list"] or [])[:50]
+        found.update(hint(block) for block in blocks)
+        if len(blocks) < 50:
+            break
+    complete = not waiting["more"]
+    # A payment leaves that list when a wallet receives it. The shop's own blocks still name it.
+    for page in range(20):  # the newest first
+        own = (ask(node, "getAccountBlocksByPage", SHOP, page, 50)["list"] or [])[:50]
+        found.update(hint(block["pairedAccountBlock"]) for block in own if block["blockType"] == 3)
+        if len(own) < 50 or own[-1]["confirmationDetail"] and own[-1]["confirmationDetail"]["momentumHeight"] < first:
+            return found, complete  # all others are older than the state
+    return found, False
 
 
 def listed(first):
-    """What the nodes call payments to the shop since that momentum, and how many nodes name each one.
-    Nothing of this is verified yet. The second value is the number of nodes that gave a list."""
+    """The payments that the nodes name, and how many nodes name each one. Nothing of this is verified yet.
+    The second value is the number of nodes that gave a list."""
     found, lists = collections.Counter(), 0
     for node in PEERS[1].split(","):
         try:
-            rows = []
-            for page in range(10):  # a node lists at most ten pages of 50
-                waiting = ask(node, "getUnreceivedBlocksByAddress", SHOP, page, 50)
-                rows += waiting["list"] or []
-                if len(rows) < 50 * (page + 1):
-                    break
-            complete = not waiting["more"]
-            # A payment leaves that list when a wallet receives it. The shop's own blocks still name it.
-            for page in range(20):  # the newest first
-                own = ask(node, "getAccountBlocksByPage", SHOP, page, 50)["list"] or []
-                rows += [b["pairedAccountBlock"] for b in own if b["blockType"] == 3]
-                if len(own) < 50 or own[-1]["confirmationDetail"] and own[-1]["confirmationDetail"]["momentumHeight"] < first:
-                    break  # all others are older than the state
-            else:
-                complete = False
-            if not complete:
-                print(node, "lists only some of the payments")
-            found.update({(b["hash"], b["address"], b["height"], b["confirmationDetail"]["momentumHeight"]) for b in rows})
-            lists += 1
+            with multiprocessing.Pool(1) as pool:  # a process of its own can be stopped, whatever the node sends
+                payments, complete = pool.apply_async(hints, (node, first)).get(timeout=100)
         except Exception as error:
             print(node, "gives no list of payments:", repr(error))
+            continue
+        if not complete:
+            print(node, "lists only some of the payments")
+        found.update(payments)
+        lists += 1
     return found, lists
 
 
@@ -181,19 +199,20 @@ reported = set()
 def check_payments(db):
     first, last = checkable()
     found, lists = listed(first)
-    if not lists:
-        raise RuntimeError("no node gives a list of payments")
-    # A single node can name payments that do not exist. So the ones that enough nodes name come first.
-    enough = min(lists, int(PEERS[PEERS.index("--quorum") + 1])) if "--quorum" in PEERS else lists
+    enough = int(PEERS[PEERS.index("--quorum") + 1]) if "--quorum" in PEERS else len(PEERS[1].split(","))
+    if lists < enough:
+        raise RuntimeError("too few nodes give a list of payments")
     stay, started = False, time.monotonic()
-    for (name, payer, height, confirmed), nodes in found.most_common():
-        real = nodes >= enough
+    # A single node can name payments that do not exist. So the ones that enough nodes name come first.
+    for text, nodes in found.most_common():
+        name, payer, height, confirmed = text.split()
+        real, confirmed = nodes >= enough, int(confirmed)
         if confirmed > last or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
             continue  # too early, or done
         if confirmed < first:
-            if name not in reported:
+            if real and name not in reported:
                 print(f"block {height} of {payer} is older than the state, so it is not checked")
-            reported.add(name)
+                reported.add(name)
             continue
         if not real and time.monotonic() - started > 60:
             print("no time for more payments that only a few nodes name")
@@ -211,6 +230,7 @@ def check_payments(db):
             continue
         except Exception as error:
             print(f"block {height} of {payer}:", error)
+            db.rollback()  # Python 3.9 can leave the transaction open when a commit fails
             stay = stay or real and confirmed < first + STEP  # the next step can drop its momentum
             continue
         if new:
@@ -242,8 +262,14 @@ A program in another language needs the same steps. These points are easy to mis
 - A node lists waiting payments in the order of their hashes, not of their time. So do not
   stop at the first payment that you know, and look at the field `more`. It is `true` when
   the list may be incomplete.
+- A node can send anything. So check the type and the length of every value before you use or
+  print it, take at most as many entries as you asked for, and limit the time and the size
+  of the whole answer. A timeout for each read is not enough.
 - One node can list many payments that do not exist. So first check the ones that enough
-  nodes name, and limit the time for the others.
+  nodes name, and limit the time for the others. If too few nodes give a list, try again
+  before the next step.
+- Take the hash of the payment from the report of `verify-segment`, not from the list. A
+  node can list one payment with several hashes.
 - Every step of `watch` drops as many old momentums as it adds. So first check the payments,
   and take the next step only when they are recorded. Otherwise a payment can get too old
   to be checked while your database does not work.
@@ -255,7 +281,10 @@ A program in another language needs the same steps. These points are easy to mis
 
 The program knows who paid, not what for. These rules avoid the usual mistakes:
 
-- Give each order an address of its own. Or ask the customer to put the order number into
+- An order is paid when the sum of its payments reaches the price. Compare it yourself. The
+  rows with the amount 0 are payments in another token or to somebody else.
+- Give each order an address of its own. In each pass, check all open addresses one after
+  the other, and call `follow` only after the last one. Or ask the customer to put the order number into
   the data field of the payment. The SHA3-256 hash of that text is `data_hash`, in
   Python `hashlib.sha3_256(b"order 1234").hexdigest()`.
 - Do not accept the hash of a block as proof that this customer paid. Everybody can copy
@@ -277,14 +306,16 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | nothing | It is too early, or the payment went to another address. |
 | `not counted:` | The block is confirmed, but it pays in another token, for example QSR instead of ZNN, or nothing. The line shows the amount and the token. It can also be a payment to somebody else that a node listed by mistake. `shop.db` contains it with the amount 0. |
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
+| `gives no list of payments` | This node does not answer, or it sends something else than a list. The others are enough if they reach the quorum. If it goes on, replace the node. |
+| `later: too few nodes give a list` | The same for so many nodes that the quorum is missing. New payments wait. |
 | `lists only some of the payments` | New payments may be missing until a wallet receives the waiting ones. See the two limits below. |
-| `no time for more payments` | A node names many payments that the others do not know. The ones that enough nodes name count all the same. If this goes on, replace that node. |
+| `no time for more payments` | A node names many payments that the others do not know. The ones that enough nodes name count all the same. If this goes on, leave out one node after the other to find it. |
 | `later: the state stays as it is` | The program could not record a payment that soon gets too old to be checked. Repair what the lines above it name, for example the database or a node. New payments wait until then. |
-| `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. |
+| `later:` with `exit 2` | A node does not answer, or the nodes disagree. The program continues when they agree again. If this goes on, the message names two nodes that disagree, for example `peer[3]` and `peer[1]`, the third and the first in `PEERS`. Leave out one after the other to find the wrong one. |
 | `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
-| `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. |
+| `later:` with `exit 64`, or `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. Or one of the settings at the top is mistyped. |
 | `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
-| `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Store `block["amount"]` in a text column instead, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. |
+| `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Store `block["amount"]` in a text column instead, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. Do this before you accept such a token, because the program does not go on without recording the payment. |
 | `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state, and new payments wait. Stop the program, and [find out who is right](anchor-configuration.md#start-again-from-an-older-momentum). That page also shows how to go on if the network has replaced its last momentums. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. If other nodes give the same message, too few producers of the list are still active. Then make a [new list](producer-set-verification.md#11-known-producers). |
@@ -298,10 +329,16 @@ momentum](anchor-configuration.md#start-again-from-an-older-momentum). Keep `sho
 `known-producers.json`. The program then finds the real payments since that momentum. This
 does not work if even the oldest momentum in the state is made up, usually after eleven
 hours or more. Then put back an older copy. So copy `state.json` and `anchor.json` every
-day and keep several copies. This is safe while the program runs. In a good copy,
-`inspect-state --known-producers known-producers.json` shows support up to about 20
-momentums below the tip. Without a copy, make a new state from the checkpoint. Payments
-before its first momentum are then not checked.
+day and keep several copies. This is safe while the program runs. In a good copy, this
+command shows support up to about 20 momentums below the tip:
+
+```bash
+zenon-spv inspect-state --state state.json --genesis-config anchor.json \
+  --retain-headers 4096 --known-producers known-producers.json --min-known-producers 10
+```
+
+Without a copy, make a new state from the checkpoint. Payments before its first momentum
+are then not checked.
 
 After a pause the program catches up by 1,000 momentums in each pass. Because the state
 holds more than that, it also finds the payments of a pause that was longer than the

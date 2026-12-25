@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/edgepillar/zenon-spv/internal/chain"
 	"github.com/edgepillar/zenon-spv/internal/verify"
@@ -430,7 +431,7 @@ func TestDocumentedPaymentProgramAfterFailures(t *testing.T) {
 			"no column named time", // as with a database of an older page
 		},
 		"the evidence":         {broken("ledger.getAccountBlocksByHeight"), broken(""), "fetch-bundle: exit 1"},
-		"the list of payments": {broken("ledger.getUnreceivedBlocksByAddress"), broken(""), "later: no node gives a list of payments"},
+		"the list of payments": {broken("ledger.getUnreceivedBlocksByAddress"), broken(""), "later: too few nodes give a list of payments"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newShopProgram(t, true)
@@ -526,6 +527,84 @@ func TestDocumentedPaymentProgramWithABadNode(t *testing.T) {
 	}
 	if !strings.Contains(out, "later: the state stays as it is") || strings.Contains(out, "older than the state") {
 		t.Errorf("one node leaves the payments out: %s", out)
+	}
+}
+
+// One of three nodes can send anything. The payments that the others name must count, and the
+// output must not contain what the node made up.
+func TestDocumentedPaymentProgramWithOddAnswers(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.follow(5019)
+	nodes, honest := p.nodes, paymentNode(t, p.peer.url, p.payments, nil, "")+","+paymentNode(t, p.peer.url, p.payments, nil, "")
+	pass := func(bad string) string {
+		t.Helper()
+		p.database("DELETE FROM payments")
+		p.replace(`"`+nodes+`"`, `"`+bad+","+honest+`"`)
+		nodes = bad + "," + honest
+		return p.pass()
+	}
+	p.replace(`"`+nodes+`"]`, `"`+nodes+`", "--quorum", "2"]`)
+	const address = "z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy"
+	for field, values := range map[string][]string{
+		"height":             {`1.0`, `null`, `1e400`},
+		"hash":               {`null`, `"\ud800"`, `"` + strings.Repeat("a", 64) + `\n"`},
+		"address":            {`null`, `"` + address + `\npaid: 100000000 by nobody"`},
+		"confirmationDetail": {`null`, `{"momentumHeight":5003.0}`, `{"momentumHeight":"5003"}`},
+	} {
+		for _, value := range values {
+			row := maps.Clone(p.payments[0])
+			row[field] = json.RawMessage(value)
+			out := pass(paymentNode(t, p.peer.url, []map[string]any{row, p.payments[1]}, nil, ""))
+			// 5003 as a text means the same as the number, so it is no error.
+			refused := strings.Count(out, "gives no list of payments: ")
+			if strings.Count(out, "\npaid: ")+strings.Count(out[:min(len(out), 6)], "paid: ") != 2 || strings.Contains(out, "nobody") || strings.Contains(out, "later: ") ||
+				strings.Contains(out, "\x1b") || strings.Count(out, "\n") != 2+refused || refused != 1 && value != `{"momentumHeight":"5003"}` {
+				t.Errorf("%s %.80s: %.900s", field, value, out)
+			}
+		}
+	}
+
+	// An answer that never ends, and an endless list.
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"result":`))
+		for r.Context().Err() == nil {
+			_, _ = w.Write([]byte(" "))
+			_ = http.NewResponseController(w).Flush()
+			time.Sleep(50 * time.Millisecond)
+		}
+	}))
+	t.Cleanup(slow.Close)
+	p.replace("timeout=100)", "timeout=4)")
+	started := time.Now()
+	if out := pass(slow.URL); strings.Count(out, "paid: ") != 2 || !strings.Contains(out, "gives no list of payments: TimeoutError()") || time.Since(started) > time.Minute {
+		t.Errorf("an endless answer: %s: %s", time.Since(started), out)
+	}
+	p.replace("timeout=4)", "timeout=100)")
+	long := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"result":{"more":false,"list":[` + strings.Repeat(`{},`, 1_000_000) + `{}]}}`))
+	}))
+	t.Cleanup(long.Close)
+	if out := pass(long.URL); strings.Count(out, "paid: ") != 2 || strings.Count(out, "gives no list of payments: ") != 1 || strings.Count(out, "\n") != 3 {
+		t.Errorf("a list with a million entries: %.600s", out)
+	}
+
+	// Fewer lists than the quorum are not enough to go on.
+	p = newShopProgram(t, true)
+	p.shorten(8, 2)
+	p.follow(5013)
+	const waiting = "ledger.getUnreceivedBlocksByAddress"
+	nodes = paymentNode(t, p.peer.url, nil, nil, "") + "," + paymentNode(t, p.peer.url, p.payments, nil, waiting) + "," + paymentNode(t, p.peer.url, p.payments, nil, waiting)
+	p.replace(`"`+p.nodes+`"]`, `"`+nodes+`", "--quorum", "2"]`)
+	p.peer.frontier.Store(5019)
+	for range 4 {
+		if out := p.pass(); !strings.Contains(out, "later: too few nodes give a list of payments") {
+			t.Errorf("only the bad node gives a list: %s", out)
+		}
+	}
+	for _, row := range []string{"| `gives no list of payments` |", "| `later: too few nodes give a list` |"} {
+		if !strings.Contains(p.page, row) {
+			t.Errorf("the page lacks the row %s", row)
+		}
 	}
 }
 
