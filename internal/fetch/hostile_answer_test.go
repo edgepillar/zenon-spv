@@ -52,10 +52,11 @@ func TestAnswerWithManyMembersIsRefused(t *testing.T) {
 	if r, err := decodeRPCResponse(answer(maxRPCMembers-3), 1); err != nil || string(r.Result) != "7" {
 		t.Errorf("%d members: %s %v", maxRPCMembers, r.Result, err)
 	}
+	// A million members would take 16 MB without the limit. The race detector needs 2 MB.
 	for _, others := range []int{maxRPCMembers - 2, 1_000_000} {
 		raw := answer(others)
 		var err error
-		if used := allocated(func() { _, err = decodeRPCResponse(raw, 1) }); !errors.Is(err, ErrInvalidRPCResponse) || used > 1<<20 {
+		if used := allocated(func() { _, err = decodeRPCResponse(raw, 1) }); !errors.Is(err, ErrInvalidRPCResponse) || used > 8<<20 {
 			t.Errorf("%d members: %v, %d bytes", others+3, err, used)
 		}
 	}
