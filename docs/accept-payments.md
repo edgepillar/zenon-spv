@@ -207,7 +207,8 @@ A program in another language needs the same steps. These points are easy to mis
 - Exit code 0 of `verify-segment` means only that this block is in the chain you follow.
   Compare `to_address`, `token_standard`, `amount` and `block_type` yourself. Type 2 is a
   payment of a user, and type 4 one of an embedded contract, for example a reward. Type 4
-  has no signature, so do not require `SIGNATURE_AUTHENTICITY` for it.
+  has no signature, so do not require `SIGNATURE_AUTHENTICITY` for it. Some payments of type
+  4 [cannot be checked](contract-batches.md#sends-that-no-momentum-names).
 - A node lists waiting payments in the order of their hashes, not of their time. So do not
   stop at the first payment that you know, and look at the field `more`. It is `true` when
   the list may be incomplete.
@@ -251,7 +252,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state, and new payments wait. Stop the program, and [find out who is right](anchor-configuration.md#start-again-from-an-older-momentum). That page also shows how to go on if the network has replaced its last momentums. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. If other nodes give the same message, too few producers of the list are still active. Then make a [new list](producer-set-verification.md#11-known-producers). |
 | `is older than the state` | The payment was confirmed before the first momentum in the state. The [live example](../README.md#try-it-against-live-mainnet) shows how to check an old block. |
-| `ReasonMissingProof` | A node named a wrong momentum. The entry of the other node counts. |
+| `ReasonMissingProof` | If the payer is an embedded contract (`z1qxemdedded…`), the payment can be real. Some momentums [do not name such a payment](contract-batches.md#sends-that-no-momentum-names), and this version cannot check it. Look at it in a node of your own. For any other payer, a node named a wrong momentum, and the entry of the other node counts. |
 | `ReasonProtocolProfileRequired` or `ReasonProtocolProfileCoverage` | The network has started version 2 momentums, or your profile for them has ended. New payments wait. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2). Then use the three new files: `ANCHOR = ["--genesis-config", "anchor-v2.json"]` and `STATE = ["--state", "state-v2.json", *ANCHOR, "--retain-headers", "4096", "--protocol-profile", "activation-v2.json"]`. |
 
 If your nodes did supply made-up momentums, they are in `state.json`. Choose other nodes

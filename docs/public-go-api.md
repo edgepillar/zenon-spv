@@ -80,7 +80,8 @@ the expected payment:
   `zts1znnxxxxxxxxxxxxx9z4ulx` and QSR is `zts1qsrxxxxxxxxxxxxxmrhjll`.
 - `Amount` is in base units. ZNN and QSR have 8 decimals, so 1 ZNN is 100,000,000.
 - An embedded contract pays with `spv.BlockTypeContractSend`, for example a reward. Such
-  a block has no signature, so `SIGNATURE_AUTHENTICITY` is not proven for it.
+  a block has no signature, so `SIGNATURE_AUTHENTICITY` is not proven for it. Some of these
+  payments [cannot be checked](contract-batches.md#sends-that-no-momentum-names).
 - Remember the `TargetHash` of every payment you have credited. The same evidence is
   accepted again the next time.
 - `state.TimeAtHeight(result.MomentumHeight)` tells when the payment was confirmed, in UTC.
@@ -96,7 +97,7 @@ constant for each name, for example `spv.ReasonInsufficientFinality`:
 | `ReasonTooFewKnownProducers` | Fewer than ten known producers support the momentum. Wait as above, usually for about eleven momentums after the payment. If `ThroughHeight` of `state.ProducerSupport()` stays behind while the state grows, the headers may be made up. |
 | `ReasonHeightOutOfWindow` | Compare the momentum with `Tip()`. If it is newer, extend the state. If it is older, this state no longer has it. A larger `RetainHeaders`, up to 4096, prevents that from now on. To check it anyway, use a second state: start from an anchor before the payment, stop fewer than `RetainHeaders` momentums after it, and collect the evidence with that anchor. |
 | `ReasonMissingEvidence` | The bundle does not contain this block. Check the address and height, and collect again. |
-| `ReasonMissingProof` | The bundle contains the block, but not the momentum that confirmed it. `fetch-bundle` already says so in a `NOTE`. Ask another node for the momentum. |
+| `ReasonMissingProof` | The bundle contains the block, but not the momentum that confirmed it. `fetch-bundle` already says so in a `NOTE`. Ask another node for the momentum. If all name the same one and the payer is an embedded contract, the payment can be real, but [this version cannot check it](contract-batches.md#sends-that-no-momentum-names). |
 | `ReasonGenesisMismatch` | The evidence was collected for another anchor, or without `--genesis-config`. Collect it with the anchor file of this state. |
 
 Any [other reason](verification-reports.md#reason-codes) means that the evidence or the

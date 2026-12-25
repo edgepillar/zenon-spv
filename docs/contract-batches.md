@@ -1,9 +1,29 @@
 # Contract batch inclusion
 
 Contract-send descendants precede their contract-receive block on the account
-chain. They also appear individually in momentum content. The native light
+chain. The pinned node software also puts them into momentum content one by one, but
+[not every producer does](#sends-that-no-momentum-names). The native light
 client verifies each block using its own `AccountHeader` target and flat content
 evidence; a receive proof does not substitute for a child's evidence.
+
+## Sends that no momentum names
+
+A momentum can name only the receive and leave out the sends that it produced. Nodes
+accept this: [the check of the content](https://github.com/zenon-network/go-zenon/blob/v0.0.10-alphanet/verifier/momentum.go)
+skips such sends and requires only the receive. The sends are confirmed all the same.
+
+Between the momentums 14,883,986 and 14,895,985 on mainnet (22 to 25 December 2026, UTC),
+embedded contracts made 78 sends. The content names 66 of them. The other 12 are in
+momentums of two producers, and 6 of these pay users. The two producers named none of
+their sends, and the 26 other producers named all of theirs.
+
+This version cannot prove such a send. It refuses it with `ReasonMissingProof`, so a real
+payment of a contract, for example a reward, can stay unconfirmed. Nothing false is
+accepted. Payments of users are not affected, because a node accepts a user's block only
+if the content names it.
+
+In all 12 cases the send is the block directly before the receive. The hash of the receive
+covers it through `previousHash`, so a later version can prove the send from the receive.
 
 ## Pinned node behavior
 

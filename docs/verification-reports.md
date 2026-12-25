@@ -203,7 +203,7 @@ Some of these also apply to the account blocks of a segment.
 | `ReasonHeightOutOfWindow` | `REFUSED` | The state does not hold the header of this momentum. It is older than the retained headers or above the tip. In `watch`, the peers are behind the oldest retained header. | Retain more headers with `--retain-headers`, or start a state just before the block. |
 | `ReasonInsufficientFinality` | `REFUSED` | Fewer than W headers follow the momentum. | Extend the state and query again. |
 | `ReasonTooFewKnownProducers` | `REFUSED` | Only with [known producers](producer-set-verification.md#11-known-producers): fewer than the required number of them signed the momentum or a later one. | Extend the state and query again. If the state grows and the reason stays, the headers may be made up. Compare them with other nodes. |
-| `ReasonMissingProof` | `REFUSED` | The bundle has no commitment for this block, or the commitment has no content list. | Collect the range that contains the momentum of the block. |
+| `ReasonMissingProof` | `REFUSED` | The bundle has no commitment for this block, or the commitment has no content list. | Collect the range that contains the momentum of the block. A send of an embedded contract can be [missing from the content](contract-batches.md#sends-that-no-momentum-names) of its momentum. This version cannot prove it. |
 | `ReasonInvalidContent` | `REJECT` | The content list does not match the content hash in the header. | Do not trust this source. |
 | `ReasonNotMember` | `REJECT` | The block is not in the content of this momentum. | Check the height, the address and the hash. |
 
