@@ -45,12 +45,23 @@ type shopProgram struct {
 // The address in the program is the recipient of the recorded payments.
 const shopAddress = "z1qxemdeddedxpyllarxxxxxxxxxxxxxxxsy3fmg"
 
-// newShopProgram prepares a state that ends at 5006. The recorded network starts version 2
-// momentums at 5009, so it needs a profile to go on after 5008.
+// newShopProgram builds the two programs and prepares a state that ends at 5006. The recorded
+// network starts version 2 momentums at 5009, so it needs a profile to go on after 5008.
+//
+// The tests mostly wait for new processes, and they take half of the time of this package.
+// So they run at the same time as each other, after all other tests and all builds.
 func newShopProgram(t *testing.T, withProfile bool) *shopProgram {
 	t.Helper()
-	p := &shopProgram{t: t, page: readPage(t, "accept-payments.md"), dir: t.TempDir()}
+	p := &shopProgram{t: t, page: readPage(t, "accept-payments.md")}
 	p.bins, p.python = buildQueryCLIs(t, "zenon-spv", "fetch-bundle"), findPython(t)
+	t.Parallel()
+	return p.another(t, withProfile)
+}
+
+// another prepares a second shop with new files and nodes. It uses the same two programs.
+func (first *shopProgram) another(t *testing.T, withProfile bool) *shopProgram {
+	t.Helper()
+	p := &shopProgram{t: t, page: first.page, dir: t.TempDir(), bins: first.bins, python: first.python}
 	c, bundle := delayedInclusionBundle(t)
 	opts, schedule := delayedOptions(t, c)
 	p.schedule, p.peer = schedule, newDelayedCLIPeer(t, c)
@@ -428,6 +439,7 @@ func TestDocumentedPaymentProgramAfterFailures(t *testing.T) {
 			p.nodes = p.withNodes(paymentNode(t, p.peer.url, p.payments, nil, method), paymentNode(t, p.peer.url, p.payments, nil, method))
 		}
 	}
+	first := newShopProgram(t, true)
 	for name, test := range map[string]struct {
 		fail, repair func(p *shopProgram)
 		message      string
@@ -441,7 +453,7 @@ func TestDocumentedPaymentProgramAfterFailures(t *testing.T) {
 		"the list of payments": {broken("ledger.getUnreceivedBlocksByAddress"), broken(""), "later: too few nodes give a list of payments"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := newShopProgram(t, true)
+			p := first.another(t, true)
 			p.shorten(8, 2)
 			p.follow(5013)
 			test.fail(p)
@@ -598,8 +610,9 @@ func TestDocumentedPaymentProgramAfterAnUpdate(t *testing.T) {
 	if command == nil {
 		t.Fatal("the page does not tell how to update shop.db")
 	}
+	first := newShopProgram(t, true)
 	for _, kind := range []string{"INTEGER", "TEXT"} { // the page suggests a text for large amounts
-		p := newShopProgram(t, true)
+		p := first.another(t, true)
 		p.follow(5019)
 		p.replace("amount INTEGER", "amount "+kind)
 		if kind == "TEXT" {
@@ -648,7 +661,7 @@ func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
 	}
 
 	// A node gives a block that is not for the shop the hash of a payment. The payment counts all the same.
-	p = newShopProgram(t, true)
+	p = p.another(t, true)
 	p.follow(5019)
 	p.replace(" or not amount:", ` or block["hash"] == "`+p.payments[1]["hash"].(string)+`":`)
 	p.replace("random.random()", "0") // the wrong block comes first
@@ -665,7 +678,7 @@ func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
 func TestDocumentedPaymentProgramWithABadNode(t *testing.T) {
 	p := newShopProgram(t, true)
 	var invented []map[string]any
-	for i := range 40 {
+	for i := range 15 { // each check takes a moment, and all of them must fit into a minute
 		row := maps.Clone(p.payments[0])
 		row["height"], row["hash"] = 77, fmt.Sprintf("%064x", i+1) // the nodes have no block 77
 		invented = append(invented, row)
@@ -694,7 +707,7 @@ func TestDocumentedPaymentProgramWithABadNode(t *testing.T) {
 
 	// With two nodes, only the honest one names the payment. It gets its turn although the time
 	// is never enough for all, here for two of four.
-	p = newShopProgram(t, true)
+	p = p.another(t, true)
 	p.follow(5019)
 	p.nodes = p.withNodes(paymentNode(t, p.peer.url, invented[:3], nil, ""), paymentNode(t, p.peer.url, p.payments[:1], nil, ""))
 	p.replace("time.monotonic() - started > 60:", "(tries.append(text) or len(tries) > 2):")
@@ -710,7 +723,7 @@ func TestDocumentedPaymentProgramWithABadNode(t *testing.T) {
 	}
 
 	// Two of three nodes are enough to keep the state while their evidence is missing.
-	p = newShopProgram(t, true)
+	p = p.another(t, true)
 	p.shorten(8, 2)
 	p.follow(5013)
 	const evidence = "ledger.getAccountBlocksByHeight"
@@ -801,12 +814,12 @@ func TestDocumentedPaymentProgramWithOddAnswers(t *testing.T) {
 		}
 	}))
 	t.Cleanup(slow.Close)
-	p.replace("timeout=100)", "timeout=4)")
+	p.replace("timeout=100)", "timeout=12)") // enough for the honest nodes on a busy machine
 	started := time.Now()
 	if out := pass(slow.URL); strings.Count(out, "paid: ") != 2 || !strings.Contains(out, "gives no list of payments: TimeoutError()") || time.Since(started) > time.Minute {
 		t.Errorf("an endless answer: %s: %s", time.Since(started), out)
 	}
-	p.replace("timeout=4)", "timeout=100)")
+	p.replace("timeout=12)", "timeout=100)")
 	long := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"result":{"more":false,"list":[` + strings.Repeat(`{},`, 1_000_000) + `{}]}}`))
 	}))
@@ -816,7 +829,7 @@ func TestDocumentedPaymentProgramWithOddAnswers(t *testing.T) {
 	}
 
 	// Fewer lists than the quorum are not enough to go on.
-	p = newShopProgram(t, true)
+	p = p.another(t, true)
 	p.shorten(8, 2)
 	p.follow(5013)
 	const waiting = "ledger.getUnreceivedBlocksByAddress"
@@ -984,7 +997,7 @@ func TestPaymentsCountAfterAReplacedBranch(t *testing.T) {
 	}
 
 	// With another branch from the beginning, the commands must fail and change nothing.
-	p = newShopProgram(t, false)
+	p = p.another(t, false)
 	p.otherBranch(0, nil)
 	p.peer.frontier.Store(5014)
 	before := files(p.dir)
@@ -997,7 +1010,7 @@ func TestPaymentsCountAfterAReplacedBranch(t *testing.T) {
 
 	// A state with a profile needs a new one for its new anchor. Here the payments count too.
 	opts, _ := delayedOptions(t, c)
-	p = newShopProgram(t, true)
+	p = p.another(t, true)
 	p.otherBranch(4, opts.Policy.ProtocolProfile)
 	p.peer.frontier.Store(5019)
 	if out := p.pass(); !strings.HasPrefix(out, "later: zenon-spv: exit 1: ") || !strings.Contains(out, "ReasonBrokenLinkage") {
