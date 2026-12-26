@@ -6,9 +6,9 @@ no network code: [`fetch-bundle`](fetch-bundle.md) or a program of your own
 collects the evidence as a [JSON bundle](fetch-bundle.md#bundle-format).
 
 Pin the source revision you reviewed. The
-[`v0.1.0-rc3`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3)
-pre-release tag pins `ba256da`:
-`go get github.com/edgepillar/zenon-spv@v0.1.0-rc3`. The earlier tags lack
+[`v0.1.0-rc4`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc4)
+pre-release tag pins `24de9aa`:
+`go get github.com/edgepillar/zenon-spv@v0.1.0-rc4`. `v0.1.0-rc2` and `v0.1.0-rc1` lack
 `VerifyAccountBlock`, `KnownProducersJSON`, `TimeAtHeight`, `Result.Block`,
 `AccountBlock`, the `BlockType` and `Reason` constants, `ParseGenesisConfigJSON`, and the
 functions that read and write addresses and token standards as text.

@@ -2,8 +2,9 @@
 
 This is the procedure that produced
 [`v0.1.0-rc1`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1),
-[`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2)
-and [`v0.1.0-rc3`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3).
+[`v0.1.0-rc2`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2),
+[`v0.1.0-rc3`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3)
+and [`v0.1.0-rc4`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc4).
 Use it for later release candidates. Publishing remains a maintainer decision
 at each step that makes something public.
 
@@ -16,7 +17,7 @@ shipped code since the previously reviewed source.
 
 Dependency versions are part of that shipped code. The only module
 dependency, `golang.org/x/sys`, is linked into the Windows `zenon-spv`
-executable alone. rc1 to rc3 use v0.44.0, and govulncheck reports nothing for it.
+executable alone. rc1 to rc4 use v0.44.0, and govulncheck reports nothing for it.
 Update it only for a reported vulnerability or a fix the code needs, and
 review the update as part of the release delta. In December 2026 the newest
 release that keeps the module's `go 1.25.0` floor was v0.47.0. Releases from

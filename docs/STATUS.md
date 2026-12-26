@@ -5,9 +5,9 @@ The selected owned experiment ran on 28 November 2026 at `c64f545`.
 Its Linux consumer and
 parent oracle use the separately qualified source `58e03fa`. The frozen
 native review candidate remains `6ecc231`: the human-review handoff for the
-native v1/v2 core. The `v0.1.0-rc1`, `v0.1.0-rc2` and `v0.1.0-rc3` preview sources
-below are later revisions; their paragraphs list what changed since `afdac3b`, since
-rc1 and since rc2. [Source and evidence details](typed-query-readiness.md) ·
+native v1/v2 core. The `v0.1.0-rc1` to `v0.1.0-rc4` preview sources below are later
+revisions; their paragraphs list what changed since `afdac3b` and since the release
+before. [Source and evidence details](typed-query-readiness.md) ·
 [Native review ledger](review-candidate-changes.md)
 
 The [public Go API and module path](public-go-api.md) shipped in
@@ -16,15 +16,16 @@ The [public Go API and module path](public-go-api.md) shipped in
 [GitHub pre-release][rc1-release] on 16 December 2026 from the tag at
 `238c339`. `v0.1.0-rc2` followed as a [second pre-release][rc2-release] on
 18 December 2026 from the tag at `a834515`, and `v0.1.0-rc3` as a
-[third one][rc3-release] on 24 December 2026 from the tag at `ba256da`. Each release's
+[third one][rc3-release] on 24 December 2026 from the tag at `ba256da`. `v0.1.0-rc4` is the
+[fourth][rc4-release], published on 26 December 2026 from the tag at `24de9aa`. Each release's
 archives hold the CI-tested executables byte for byte, with `LICENSE`,
 `THIRD_PARTY_NOTICES` and the CI manifest, and `SHA256SUMS` lists them. The rc1
-files are not signed. The archives and tested candidates of rc2 and rc3 carry
+files are not signed. The archives and tested candidates of rc2, rc3 and rc4 carry
 Sigstore attestations from the manual [attestation workflow](release-attestations.md),
-made after publication. The Go module resolves each tag to its commit. All three
+made after publication. The Go module resolves each tag to its commit. All four
 followed the [release procedure](release-procedure.md):
 [`tools/package-release.py`](candidate-artifacts.md#package-a-release)
-rebuilt the rc1 assets byte for byte, and packaged rc2 and rc3 twice with identical
+rebuilt the rc1 assets byte for byte, and packaged rc2, rc3 and rc4 twice with identical
 bytes. Vulnerability reports follow the [security policy](SECURITY.md). CI
 builds macOS executables on the Intel image only. Hosted Apple Silicon runners
 did not take a trial job within GitHub's capacity limits, last on 22 December 2026,
@@ -135,10 +136,25 @@ against `SHA256SUMS` and attested them in one Sigstore attestation, at Rekor log
 **Known problem in rc3 and earlier:** one hostile node can make every program that asks
 nodes use several gigabytes of memory, or take seconds longer than its time limit. A
 quorum does not prevent this. No false header or payment is accepted, and state files are
-not damaged. `main` has the fix since 25 December 2026 ([#642][memory-fix]), and it comes
-with the next release. Until then, use nodes that you trust not to attack you. On `main`,
-`spv.ParseAddress` and `spv.ParseTokenStandard` also refuse long texts without copying
-them, and an empty `ProtocolProfileJSON` that is not nil is an error.
+not damaged. `main` has the fix since 25 December 2026 ([#642][memory-fix]), and rc4
+contains it.
+
+The rc4 source is [`24de9aa`][rc4-source], the merge of PR #643. It adds 38 lines in five Go
+files to the rc3 source, apart from tests, and no features. Besides the fix above,
+`spv.ParseAddress` and `spv.ParseTokenStandard` refuse long texts without copying them, and
+an empty `ProtocolProfileJSON` that is not nil is an error. An internal review and an outside
+audit found these faults. The changes since `6ab6c2a` have no independent review yet. The
+[main CI of rc4][rc4-ci] passed full qualification on Linux amd64, Linux arm64, macOS amd64 and
+Windows amd64, and govulncheck reports no findings for these four and for darwin/arm64. All
+50 run archives matched their GitHub SHA-256 digests and ZIP CRCs, and the candidate archive
+checker verified the four tested candidates against that revision and the input fingerprint
+`568127d72442a1e5769c90b1d1948c1f305f061dadf79d2d14b97f0c04d4683c`. All 28
+released executables were rebuilt on macOS with the same bytes. The Go proxy resolves
+`@v0.1.0-rc4` to that commit, and all 984 module archive files match the Git source. rc3 and
+rc4 collected identical bundles from live nodes, and each continued a state file of the other
+with the same result. With an address of 32 MB from a local node, `fetch-bundle` of rc3 used
+860 MB of memory and that of rc4 133 MB. The [`release-attest` run][rc4-attest] attested the
+eight published assets on 26 December 2026, at Rekor log index 4594129971.
 
 Since rc2, the rc3 source adds `spv.ParseGenesisConfigJSON`, so a Go application can
 read the CLI's `--genesis-config` anchor file under the CLI's rules without
@@ -391,7 +407,7 @@ measurement at `f5543e8`.
 | N2 / G3 | **OPEN** | The archived node switched branches, recovered from process interruptions, refused mismatched stored components and rebuilt them from the selected ledger. First-insertion measurements are recorded. A supported node/profile decision and wider lifecycle qualification remain open. [Recovery evidence](#retained-snapshot-recovery) · [Node recovery review](node-recovery-review.md) |
 | N1 and S1 / G4 | **OPEN** | The selected reconstructed H4 image passed offline native prebuild, chain initialization, sequential rollback and archived branch restoration. Original node snapshot import and an authorized representative R1 capture remain open. [Recovery evidence](#retained-snapshot-recovery) · [Data intake](https://github.com/edgepillar/zenon-spv/issues/270) |
 | G5 | **OPEN** | Intended-network trust inputs and a scoped consumer pilot remain open. An author-run mainnet pilot of the public API from outside the module (PR #580) is not an independent consumer. |
-| D6 / G6 | **OPEN** | Scoped reviews of [rc1][rc1-scoped-review] and of the [`238c339..a834515` delta][rc2-scoped-review] are recorded, each with an independent Linux amd64 run. A [third one][post-rc2-scoped-review] covers `a834515..6ab6c2a`. The rest of the rc3 delta, `6ab6c2a..ba256da`, has no independent review yet. The assets of [rc2][rc2-attest] and [rc3][rc3-attest] carry Sigstore attestations; the rc1 assets do not. Full independent review and independent Windows and macOS host evidence remain open. |
+| D6 / G6 | **OPEN** | Scoped reviews of [rc1][rc1-scoped-review] and of the [`238c339..a834515` delta][rc2-scoped-review] are recorded, each with an independent Linux amd64 run. A [third one][post-rc2-scoped-review] covers `a834515..6ab6c2a`. The rest of the rc3 delta, `6ab6c2a..ba256da`, and the rc4 delta, `ba256da..24de9aa`, have no independent review yet. The assets of [rc2][rc2-attest], [rc3][rc3-attest] and [rc4][rc4-attest] carry Sigstore attestations; the rc1 assets do not. Full independent review and independent Windows and macOS host evidence remain open. |
 | G7 | **OPEN** | Applicable hash/profile decisions require their own evidence. |
 
 | Active track | Next action |
@@ -524,6 +540,10 @@ and [readiness history](typed-query-readiness.md).
 [runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
 [rc1-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1
 [rc2-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2
+[rc4-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc4
+[rc4-source]: https://github.com/edgepillar/zenon-spv/commit/24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9
+[rc4-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/51935079052/attempts/1
+[rc4-attest]: https://github.com/edgepillar/zenon-spv/actions/runs/51962309267/attempts/1
 [rc3-arm64-scan]: https://github.com/edgepillar/zenon-spv/actions/runs/51925534659
 [memory-fix]: https://github.com/edgepillar/zenon-spv/pull/642
 [rc3-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3

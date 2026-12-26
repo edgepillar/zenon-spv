@@ -23,7 +23,7 @@ Start in an empty directory. First download the release and check its files agai
 its list:
 
 ```sh
-gh release download v0.1.0-rc3 --repo edgepillar/zenon-spv
+gh release download v0.1.0-rc4 --repo edgepillar/zenon-spv
 sha256sum -c SHA256SUMS 2> /dev/null || shasum -a 256 -c SHA256SUMS
 ```
 
@@ -45,9 +45,11 @@ not take part in this project, your result is useful evidence. Please post both 
 and `gh --version` on [#527](https://github.com/edgepillar/zenon-spv/issues/527), also
 if something differs.
 
-`v0.1.0-rc3` was attested on 24 December 2026 by
+`v0.1.0-rc4` was attested on 26 December 2026 by
+[run 51962309267](https://github.com/edgepillar/zenon-spv/actions/runs/51962309267/attempts/1), at Rekor
+log index 4594129971. `v0.1.0-rc3` was attested on 24 December 2026 by
 [run 51618565117](https://github.com/edgepillar/zenon-spv/actions/runs/51618565117/attempts/1).
-One attestation covers its four archives and four tested candidates, at
+For both, one attestation covers the four archives and four tested candidates, for rc3 at
 Rekor log index 4578277465. `v0.1.0-rc2` was attested on 18 December 2026 by
 [run 50304855992](https://github.com/edgepillar/zenon-spv/actions/runs/50304855992/attempts/1),
 at Rekor log index 4465707889. `SHA256SUMS` itself is not a subject. `v0.1.0-rc1` was
@@ -61,7 +63,7 @@ programs in an archive. The programs have no Apple signature, so macOS can
 refuse to start them when they have the mark. `gh` and `curl` do not set it:
 
 ```sh
-gh release download v0.1.0-rc3 --repo edgepillar/zenon-spv \
+gh release download v0.1.0-rc4 --repo edgepillar/zenon-spv \
   --pattern '*darwin*' --pattern SHA256SUMS
 grep darwin SHA256SUMS | shasum -a 256 -c
 ```

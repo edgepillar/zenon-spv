@@ -16,12 +16,10 @@ shows the shortest way to use the programs in your own, or to check the release.
 This module is the implementation. The [verification contract](docs/verification-contract.md) defines current guarantees; the sibling [`zenon-spv-vault`](https://github.com/0x3639/zenon-spv-vault) provides design history and upstream context. See the [development roadmap](docs/native-roadmap.md) for the staged product and research tracks.
 
 The native verifier checks offline v1/v2 header and account-block inclusion.
-Its `v0.1.0-rc3` read-only inclusion preview is a
-[GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3)
+Its `v0.1.0-rc4` read-only inclusion preview is a
+[GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc4)
 with executables for Linux, macOS and Windows on amd64 and for Linux on arm64, and a
-Sigstore [attestation](docs/release-attestations.md); see [status](docs/STATUS.md). A
-hostile node can make it [use much memory](docs/SECURITY.md#supported-versions), so use
-nodes that you trust not to attack you until the next release.
+Sigstore [attestation](docs/release-attestations.md); see [status](docs/STATUS.md).
 Zeno, state-root and node research is collected under
 [Research and experimental tracks](#research-and-experimental-tracks).
 
@@ -63,11 +61,11 @@ Every ACCEPT carries a machine-readable trust audit + a human-readable caveat. S
 Import `github.com/edgepillar/zenon-spv` as package `spv` for offline native
 v1/v2 header and account inclusion checks, for example to
 [check a payment](docs/public-go-api.md#check-a-payment). [Accept
-payments](docs/accept-payments.md) is a guide for programs in any language. The `v0.1.0-rc3`
+payments](docs/accept-payments.md) is a guide for programs in any language. The `v0.1.0-rc4`
 pre-release pins the released source:
 
 ```bash
-go get github.com/edgepillar/zenon-spv@v0.1.0-rc3
+go get github.com/edgepillar/zenon-spv@v0.1.0-rc4
 ```
 
 Run the example from this checkout:
@@ -129,14 +127,14 @@ Get the programs in one of three ways. The last line of each block puts them int
 for this terminal. The commands in the guides need that.
 
 **Download them** from the
-[pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3). It has files
+[pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc4). It has files
 for Linux, macOS and Windows on amd64 and for Linux on arm64. On Linux and macOS, enter your
 system in the first line: `linux-amd64`, `linux-arm64` or `darwin-amd64`. The check must
 print `OK`:
 
 ```sh
-NAME=zenon-spv-v0.1.0-rc3-linux-amd64
-URL=https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc3
+NAME=zenon-spv-v0.1.0-rc4-linux-amd64
+URL=https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc4
 curl -fL --remote-name-all "$URL/$NAME.tar.gz" "$URL/SHA256SUMS"
 grep "$NAME" SHA256SUMS | (sha256sum -c 2> /dev/null || shasum -a 256 -c) \
   && tar -xf "$NAME.tar.gz"
@@ -151,13 +149,13 @@ browser](docs/release-attestations.md#download-on-macos).
 source against its public checksum database:
 
 ```sh
-go install github.com/edgepillar/zenon-spv/cmd/zenon-spv@v0.1.0-rc3
-go install github.com/edgepillar/zenon-spv/cmd/fetch-bundle@v0.1.0-rc3
+go install github.com/edgepillar/zenon-spv/cmd/zenon-spv@v0.1.0-rc4
+go install github.com/edgepillar/zenon-spv/cmd/fetch-bundle@v0.1.0-rc4
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
 The other released programs are below `tools/`, for example
-`github.com/edgepillar/zenon-spv/tools/observe-block@v0.1.0-rc3`.
+`github.com/edgepillar/zenon-spv/tools/observe-block@v0.1.0-rc4`.
 
 **Or build them from a checkout,** to work on the source:
 
