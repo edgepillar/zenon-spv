@@ -69,7 +69,7 @@ card. As a service, or with the output in a file, start it with `python3 -u shop
 Otherwise Python keeps back its messages for a long time.
 
 ```python
-import collections, json, multiprocessing, re, sqlite3, subprocess, tempfile, time, urllib.request
+import collections, json, multiprocessing, re, sqlite3, subprocess, sys, tempfile, time, urllib.request
 
 SHOP = "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"  # the address that receives the payments
 TOKEN = "zts1znnxxxxxxxxxxxxx9z4ulx"  # ZNN
@@ -100,7 +100,7 @@ class Refused(Exception):
 
 def run(*command):
     """The output of a program. Every exit code except 0 is an error."""
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         text = " ".join((result.stderr or result.stdout).split())
         reasons = re.findall(r'"(?:stage|reason)":"(\w+)"', text)  # in a JSON report
@@ -162,7 +162,7 @@ def listed(first):
             with multiprocessing.Pool(1) as pool:  # a process of its own can be stopped, whatever the node sends
                 payments, complete = pool.apply_async(hints, (node, first)).get(timeout=100)
         except Exception as error:
-            print(node, "gives no list of payments:", repr(error))
+            print(node, "gives no list of payments:", repr(error)[:300])  # it can contain a whole answer
             continue
         if not complete:
             print(node, "lists only some of the payments")
@@ -250,6 +250,7 @@ def check_payments(db):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")  # a character that this system cannot print must not stop the program
     check(SHOP), check(TOKEN)
     db = sqlite3.connect("shop.db")
     db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, time INTEGER, data_hash TEXT)")
@@ -275,7 +276,9 @@ A program in another language needs the same steps. These points are easy to mis
 - A node can send anything. So check the type and the length of every value before you use or
   print it, take at most as many entries as you asked for, and limit the time and the size
   of the whole answer. A timeout for each read is not enough. Do not follow redirects,
-  because a node could send your program to an address in your own network.
+  because a node could send your program to an address in your own network. An error message
+  can contain text of the node too, so limit its length, and test that your program can
+  print any character.
 - One node can list many payments that do not exist. So first check the ones that enough
   nodes name, and limit the time for the others. If too few nodes give a list, try again
   before the next step.

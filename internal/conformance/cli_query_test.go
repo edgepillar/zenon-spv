@@ -333,12 +333,22 @@ func registerCLISources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Name the files of the root package. Listing the root directory would make it an
-	// input too, and every Git command changes it.
-	for _, path := range []string{"../../go.mod", "../../go.sum", "../../spv.go", "../../text.go", "../../reasons.go"} {
-		if _, err := os.ReadFile(path); err != nil {
+	for _, name := range append([]string{"go.mod", "go.sum"}, rootSources...) {
+		if _, err := os.ReadFile(filepath.Join("../..", name)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// The files of the root package. Listing the root directory would make it an input too,
+// and Git commands such as status and commit change it.
+var rootSources = []string{"reasons.go", "spv.go", "text.go"}
+
+func TestRootSourcesAreComplete(t *testing.T) {
+	list := exec.Command("go", "list", "-f", `{{join .GoFiles " "}}`, ".")
+	list.Dir = "../.."
+	if out, err := list.Output(); err != nil || !slices.Equal(strings.Fields(string(out)), rootSources) {
+		t.Errorf("the root package has the files %s, not %v (%v)", out, rootSources, err)
 	}
 }
 
