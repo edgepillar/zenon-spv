@@ -162,7 +162,8 @@ profile](header-versions.md) as the CLI.
 `ProducerScheduleJSON` makes authorization under a finite, operator-attested
 schedule mandatory. Leave it nil without a schedule. An empty file is an error.
 Select these inputs independently of evidence providers.
-With the profile omitted, header verification supports v1.
+Leave `ProtocolProfileJSON` nil on a network without v2. Then only v1 is accepted. Here too
+an empty file is an error.
 
 Without a schedule, headers signed by any key are accepted. Whoever supplies the
 headers can then make up momentums after your anchor, with payments in them. A schedule

@@ -58,9 +58,9 @@ type Policy struct {
 }
 
 // VerifyOptions carries caller-selected verification settings. The profile
-// and schedule use the native CLI JSON formats. An empty profile selects v1.
-// A supplied schedule makes producer-slot authorization required, and an
-// empty one that is not nil is an error. The
+// and schedule use the native CLI JSON formats. Without a profile, only v1 is
+// accepted. A supplied schedule makes producer-slot authorization required. An
+// empty profile or schedule that is not nil is an error. The
 // optional ExpectedContext pins these settings and is required for resume.
 // Inputs must remain stable during construction and may be reused afterward.
 type VerifyOptions struct {
@@ -427,7 +427,10 @@ func nativeOptions(opts VerifyOptions) (verify.VerifyOptions, error) {
 		policy.W = opts.Policy.W
 	}
 	policy.RetainHeaders = opts.Policy.RetainHeaders
-	if len(opts.ProtocolProfileJSON) > 0 {
+	if opts.ProtocolProfileJSON != nil { // an empty file must not turn this check off
+		if len(opts.ProtocolProfileJSON) == 0 {
+			return verify.VerifyOptions{}, errors.New("ProtocolProfileJSON is empty; without a profile it must be nil")
+		}
 		if len(opts.ProtocolProfileJSON) > verify.MaxProtocolProfileBytes {
 			return verify.VerifyOptions{}, errors.New("protocol profile exceeds 16 KiB")
 		}

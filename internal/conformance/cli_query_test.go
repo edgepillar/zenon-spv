@@ -314,14 +314,11 @@ func selectQueryCLIOption(args []string, name, value string) []string {
 	return append(selected, name, value)
 }
 
-func buildQueryCLIs(t *testing.T, names ...string) map[string]string {
+// registerCLISources makes the sources of the programs inputs of the calling test.
+// Some of them are only imported by the commands, not by this test package. Without
+// this, a cached pass would hide their edits.
+func registerCLISources(t *testing.T) {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("building CLI binaries for conformance requires the full suite")
-	}
-	// Register CLI sources and their internal helpers as test inputs. Some
-	// helpers are only imported by the commands, not by this test package.
-	// Their edits must invalidate a previously cached compiled-workflow pass.
 	for _, dir := range []string{"../../cmd/zenon-spv", "../../cmd/fetch-bundle", "../../tools/derive-producer-schedule", "../../tools/derive-checkpoints", "../../tools/verify-mainnet-genesis", "../../tools/consume-query-report", "../../tools/observe-block", "../../internal"} {
 		if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -336,11 +333,31 @@ func buildQueryCLIs(t *testing.T, names ...string) map[string]string {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"../../go.mod", "../../go.sum"} {
-		if _, err := os.ReadFile(path); err != nil {
+	for _, name := range append([]string{"go.mod", "go.sum"}, rootSources...) {
+		if _, err := os.ReadFile(filepath.Join("../..", name)); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+// The files of the root package. Listing the root directory would make it an input too,
+// and Git commands such as status and commit change it.
+var rootSources = []string{"reasons.go", "spv.go", "text.go"}
+
+func TestRootSourcesAreComplete(t *testing.T) {
+	list := exec.Command("go", "list", "-f", `{{join .GoFiles " "}}`, ".")
+	list.Dir = "../.."
+	if out, err := list.Output(); err != nil || !slices.Equal(strings.Fields(string(out)), rootSources) {
+		t.Errorf("the root package has the files %s, not %v (%v)", out, rootSources, err)
+	}
+}
+
+func buildQueryCLIs(t *testing.T, names ...string) map[string]string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("building CLI binaries for conformance requires the full suite")
+	}
+	registerCLISources(t)
 	goTool, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal("compiled CLI conformance requires the Go toolchain on PATH")

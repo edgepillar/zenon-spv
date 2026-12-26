@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,7 +133,8 @@ func (p *shopProgram) shorten(hold, step int) {
 	p.replace("STEP = 1000 ", fmt.Sprintf("STEP = %d ", step))
 }
 
-// start runs the program. Python prints CRLF on Windows.
+// start runs the program. Python prints CRLF on Windows. With this encoding, any other
+// character that a node sends shows whether the program can print it.
 func (p *shopProgram) start() (string, error) {
 	p.t.Helper()
 	if err := os.WriteFile(filepath.Join(p.dir, "shop.py"), []byte(p.text), 0o600); err != nil {
@@ -140,7 +142,7 @@ func (p *shopProgram) start() (string, error) {
 	}
 	cmd := exec.Command(p.python, "shop.py")
 	cmd.Dir = p.dir
-	cmd.Env = append(p.environment(), "PYTHONIOENCODING=utf-8")
+	cmd.Env = append(p.environment(), "PYTHONIOENCODING=ascii")
 	out, err := cmd.CombinedOutput()
 	return strings.ReplaceAll(string(out), "\r\n", "\n"), err
 }
@@ -561,6 +563,38 @@ func TestDocumentedPaymentProgramWithOddAnswers(t *testing.T) {
 				strings.Contains(out, "\x1b") || strings.Count(out, "\n") != 2+refused || refused != 1 && value != `{"momentumHeight":"5003"}` {
 				t.Errorf("%s %.80s: %.900s", field, value, out)
 			}
+		}
+	}
+
+	// A node that sends its callers to another address. Neither this program nor the two that
+	// it starts may go there.
+	var followed atomic.Int32
+	inside := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Add(1) }))
+	t.Cleanup(inside.Close)
+	redirect := httptest.NewServer(http.RedirectHandler(inside.URL, http.StatusFound))
+	t.Cleanup(redirect.Close)
+	if out := pass(redirect.URL); strings.Count(out, "paid: ") != 2 || strings.Count(out, "gives no list of payments: ") != 1 || followed.Load() != 0 {
+		t.Errorf("%d redirects were followed: %s", followed.Load(), out)
+	}
+
+	// Errors that contain a character which cannot be printed, or the whole answer.
+	for _, answer := range []string{
+		"HTTP/1.1 500 \xf0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+		"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + strings.Repeat("\xff", 9_000_000),
+	} {
+		raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			connection, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = io.WriteString(connection, answer)
+			_ = connection.Close()
+		}))
+		t.Cleanup(raw.Close)
+		if out := pass(raw.URL); strings.Count(out, "paid: ") != 2 || strings.Count(out, "gives no list of payments: ") != 1 || len(out) > 2000 {
+			t.Errorf("%.20q: %d bytes: %.900s", answer, len(out), out)
 		}
 	}
 

@@ -19,7 +19,9 @@ The native verifier checks offline v1/v2 header and account-block inclusion.
 Its `v0.1.0-rc3` read-only inclusion preview is a
 [GitHub pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3)
 with executables for Linux, macOS and Windows on amd64 and for Linux on arm64, and a
-Sigstore [attestation](docs/release-attestations.md); see [status](docs/STATUS.md).
+Sigstore [attestation](docs/release-attestations.md); see [status](docs/STATUS.md). A
+hostile node can make it [use much memory](docs/SECURITY.md#supported-versions), so use
+nodes that you trust not to attack you until the next release.
 Zeno, state-root and node research is collected under
 [Research and experimental tracks](#research-and-experimental-tracks).
 
