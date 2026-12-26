@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -91,7 +92,7 @@ func newShopProgram(t *testing.T, withProfile bool) *shopProgram {
 		t.Fatal("the page has no Python program")
 	}
 	p.text = program
-	p.replace("z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7", shopAddress)
+	p.replace(`SHOP = "z1..."`, `SHOP = "`+shopAddress+`"`)
 	p.replace("https://my.hc1node.com:35997,https://node.zenonhub.io:35997", p.nodes)
 	if withProfile {
 		p.replace(`"--retain-headers", "4096"]`, `"--retain-headers", "4096", "--protocol-profile", "profile.json"]`)
@@ -295,10 +296,10 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 		}
 	}
 	replace(`int(block["amount"]) * (2**63 if block["height"] == 1 else 1)`, `int(block["amount"])`)
-	// The same payments do not count if the shop has another address or token. The program
-	// must say so, because customers mix up tokens.
+	// The same payments do not count if the shop has another address or token, or if their
+	// blocks have another type. The program must say so, because customers mix up tokens.
 	const token, otherToken = "zts1znnxxxxxxxxxxxxx9z4ulx", "zts1qsrxxxxxxxxxxxxxmrhjll"
-	for _, change := range [][2]string{{shopAddress, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}} {
+	for _, change := range [][2]string{{shopAddress, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}, {"not in (2, 4)", "not in (4, 5)"}} {
 		if err := os.Remove(filepath.Join(dir, "shop.db")); err != nil {
 			t.Fatal(err)
 		}
@@ -312,13 +313,17 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 		if strings.Count(out, "\n") != 2 {
 			t.Errorf("with %s: %s", change[1], out)
 		}
-		if rows := database("SELECT momentum, amount FROM payments ORDER BY momentum"); rows != "(5003, 0) (5007, 0)" {
+		if rows := database("SELECT momentum, amount FROM payments"); rows != "" {
 			t.Errorf("with %s: recorded %s", change[1], rows)
 		}
-		if out := pass(); out != "" {
-			t.Errorf("with %s, second pass: %s", change[1], out)
-		}
+		// They count when the setting is right again.
 		replace(change[1], change[0])
+		if out := pass(); strings.Count(out, "paid: ") != 2 || strings.Count(out, "\n") != 2 {
+			t.Errorf("%s corrected: %s", change[1], out)
+		}
+		if rows := database("SELECT momentum, amount FROM payments ORDER BY momentum"); rows != "(5003, 1000) (5007, 2000)" {
+			t.Errorf("%s corrected: recorded %s", change[1], rows)
+		}
 	}
 	// Nor do they count if no known producer supports the momentums, as when the nodes make them up.
 	if err := os.Remove(filepath.Join(dir, "shop.db")); err != nil {
@@ -463,6 +468,165 @@ func TestDocumentedPaymentProgramAfterFailures(t *testing.T) {
 	}
 }
 
+// The example address stops the program, so nobody waits for the payments of somebody else.
+func TestDocumentedPaymentProgramNeedsAnAddress(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.replace(`SHOP = "`+shopAddress+`"`, `SHOP = "z1..."`)
+	if out, err := p.start(); err == nil || out != "z1... is mistyped\n" {
+		t.Errorf("with the example address: %v: %s", err, out)
+	}
+	if !strings.Contains(p.page, "| `is mistyped` |") {
+		t.Error("the page does not explain the message")
+	}
+	p.replace(`SHOP = "z1..."`, `SHOP = "`+shopAddress+`"`)
+	if err := os.Remove(filepath.Join(p.dir, "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	if out := p.pass(); !strings.HasPrefix(out, "later: ") || !strings.Contains(out, "ReasonMissingEvidence") || strings.Count(out, "\n") != 1 {
+		t.Errorf("without a state: %s", out)
+	}
+	if !strings.Contains(p.page, "| `later:` with `ReasonMissingEvidence` | `state.json` is missing.") {
+		t.Error("the page does not explain the message")
+	}
+}
+
+// On Windows and macOS, and with Python 3.14 everywhere, a new process reads the file again
+// for every list of payments. The address must not come from there, because the owner can
+// check several addresses or change the file. The nodes here list the payments for every
+// address, so a payment also must not be lost when a node puts it into the wrong list.
+func TestDocumentedPaymentProgramWithSeveralAddresses(t *testing.T) {
+	const other = "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"
+	p := newShopProgram(t, true)
+	p.replace(`if __name__ == "__main__":`+"\n", `if __name__ == "__main__":`+"\n    multiprocessing.set_start_method(\"spawn\")\n")
+	p.replace("random.random()", "0") // the order of the nodes, so that the number of checks is always the same
+	var mu sync.Mutex
+	var asked []string // the first parameter of each request for a list
+	evidence := 0      // the number of requests for the block of a payment
+	watched := func(upstream string) string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var request struct {
+				Method string `json:"method"`
+				Params []any  `json:"params"`
+			}
+			_ = json.Unmarshal(body, &request)
+			mu.Lock()
+			switch request.Method {
+			case "ledger.getUnreceivedBlocksByAddress", "ledger.getAccountBlocksByPage":
+				asked = append(asked, fmt.Sprint(request.Params[0]))
+			case "ledger.getAccountBlocksByHeight":
+				evidence++
+			}
+			mu.Unlock()
+			response, err := http.Post(upstream, "application/json", bytes.NewReader(body))
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			defer func() { _ = response.Body.Close() }()
+			w.WriteHeader(response.StatusCode)
+			_, _ = io.Copy(w, response.Body)
+		}))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
+	first, second, _ := strings.Cut(p.nodes, ",")
+	p.nodes = p.withNodes(watched(first), watched(second))
+	p.follow(5019)
+	count := func(name string, addresses []string, uncounted, checks int) {
+		t.Helper()
+		p.database("DELETE FROM payments")
+		asked, evidence = nil, 0
+		out := p.pass()
+		if strings.Count(out, "paid: ") != 2 || strings.Count(out, "not counted: ") != uncounted || strings.Count(out, "\n") != 2+uncounted {
+			t.Errorf("%s: %s", name, out)
+		}
+		if rows := p.database("SELECT momentum, amount FROM payments ORDER BY momentum"); rows != "(5003, 1000) (5007, 2000)" {
+			t.Errorf("%s: recorded %s", name, rows)
+		}
+		var want []string
+		for _, address := range addresses {
+			want = append(want, address, address, address, address) // two lists of two nodes
+		}
+		if !slices.Equal(asked, want) {
+			t.Errorf("%s: the nodes were asked for %q", name, asked)
+		}
+		if evidence != checks*2 {
+			t.Errorf("%s: %d requests for evidence, want %d", name, evidence, checks*2)
+		}
+		if out := p.pass(); strings.Contains(out, "paid: ") {
+			t.Errorf("%s: a payment counts twice: %s", name, out)
+		}
+	}
+
+	// The file has another address than the running program. The second node gives the second
+	// payment another hash, so the program checks that one twice.
+	setting := `SHOP = "` + shopAddress + `"`
+	p.replace(setting, setting+` if __name__ == "__main__" else "`+other+`"`)
+	count("a changed file", []string{shopAddress}, 0, 3)
+
+	_, loop, _ := strings.Cut(p.page, "\n## Connect a payment with an order\n")
+	_, loop, _ = strings.Cut(loop, "  ```python\n")
+	loop, _, found := strings.Cut(loop, "  ```\n")
+	if !found {
+		t.Fatal("the page does not show how to check several addresses")
+	}
+	loop = strings.TrimPrefix(strings.ReplaceAll("\n"+loop, "\n  ", "\n"), "\n") // it is in a list
+	p.replace("            check_payments(db, SHOP)\n            follow()  # only now, because it drops old momentums\n", loop)
+	list := "open_addresses(db)"
+	open := func(addresses ...string) []string {
+		p.replace(list, `["`+strings.Join(addresses, `", "`)+`"]`)
+		list = `["` + strings.Join(addresses, `", "`) + `"]`
+		return addresses
+	}
+	count("the other address first", open(other, shopAddress), 2, 6)
+	count("the other address last", open(shopAddress, other), 1, 4) // the made-up hash
+	// The next pass of the same process checks only the made-up hash again.
+	count("two passes", open(other, other, shopAddress), 2, 7)
+}
+
+// Older versions of the page recorded blocks that do not count with the amount 0, and sometimes
+// real payments too. The command of the page removes them, so that the program checks them again.
+func TestDocumentedPaymentProgramAfterAnUpdate(t *testing.T) {
+	_, section, _ := strings.Cut(readPage(t, "accept-payments.md"), "\n## Update to a new version\n")
+	command := regexp.MustCompile("(?m)^ +python3 -c \"([^\"]+)\"$").FindStringSubmatch(section)
+	if command == nil {
+		t.Fatal("the page does not tell how to update shop.db")
+	}
+	for _, kind := range []string{"INTEGER", "TEXT"} { // the page suggests a text for large amounts
+		p := newShopProgram(t, true)
+		p.follow(5019)
+		p.replace("amount INTEGER", "amount "+kind)
+		if kind == "TEXT" {
+			p.replace(`(block["hash"], amount, `, `(block["hash"], str(amount), `)
+		}
+		if out := p.pass(); strings.Count(out, "paid: ") != 2 {
+			t.Fatalf("%s: %s", kind, out)
+		}
+		p.database("UPDATE payments SET amount = 0 WHERE momentum = 5007")
+		p.database("UPDATE payments SET amount = -1 WHERE momentum = 5003") // a refund, as the page says
+		if out := p.pass(); out != "" {
+			t.Errorf("%s: a row with 0: %s", kind, out)
+		}
+		update := exec.Command(p.python, "-c", command[1])
+		update.Dir = p.dir
+		if out, err := update.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", kind, err, out)
+		}
+		if out := p.pass(); strings.Count(out, "\n") != 1 || !strings.Contains(out, "paid: 2000 ") {
+			t.Errorf("%s: after the update: %s", kind, out)
+		}
+		if rows := p.database("SELECT momentum, CAST(amount AS INTEGER) FROM payments ORDER BY momentum"); rows != "(5003, -1) (5007, 2000)" {
+			t.Errorf("%s: after the update: %s", kind, rows)
+		}
+	}
+}
+
 // A block that the verifier refuses, or that only one node names, must not stop the program.
 func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
 	p := newShopProgram(t, true)
@@ -481,6 +645,18 @@ func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
 		if !strings.Contains(out, line) {
 			t.Errorf("the output lacks %q: %s", line, out)
 		}
+	}
+
+	// A node gives a block that is not for the shop the hash of a payment. The payment counts all the same.
+	p = newShopProgram(t, true)
+	p.follow(5019)
+	p.replace(" or not amount:", ` or block["hash"] == "`+p.payments[1]["hash"].(string)+`":`)
+	p.replace("random.random()", "0") // the wrong block comes first
+	mixed := maps.Clone(p.payments[1])
+	mixed["hash"] = p.payments[0]["hash"]
+	p.nodes = p.withNodes(paymentNode(t, p.peer.url, []map[string]any{mixed}, nil, ""), paymentNode(t, p.peer.url, p.payments[:1], nil, ""))
+	if out := p.pass(); !strings.Contains(out, "not counted: 2000 ") || !strings.Contains(out, "paid: 1000 ") {
+		t.Errorf("a wrong block with the hash of a payment: %s", out)
 	}
 }
 
@@ -514,6 +690,23 @@ func TestDocumentedPaymentProgramWithABadNode(t *testing.T) {
 	}
 	if !strings.Contains(p.page, "| `no time for more payments` |") {
 		t.Error("the page does not explain the message")
+	}
+
+	// With two nodes, only the honest one names the payment. It gets its turn although the time
+	// is never enough for all, here for two of four.
+	p = newShopProgram(t, true)
+	p.follow(5019)
+	p.nodes = p.withNodes(paymentNode(t, p.peer.url, invented[:3], nil, ""), paymentNode(t, p.peer.url, p.payments[:1], nil, ""))
+	p.replace("time.monotonic() - started > 60:", "(tries.append(text) or len(tries) > 2):")
+	p.replace("done = set()", "tries, done = [], set()")
+	p.replace("            check_payments(db, SHOP)\n", `            for _ in range(30):
+                tries.clear()
+                check_payments(db, SHOP)
+                if db.execute("SELECT 1 FROM payments").fetchone():
+                    break
+`)
+	if out := p.pass(); strings.Count(out, "paid: 1000 ") != 1 {
+		t.Errorf("a payment never gets its turn: %.600s", out)
 	}
 
 	// Two of three nodes are enough to keep the state while their evidence is missing.
