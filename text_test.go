@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -71,6 +72,23 @@ func TestInvalidTextIsRefused(t *testing.T) {
 	for _, text := range []string{"", "zts1", address, token[:25], token + "x", "z" + token[3:], token[:6] + "z" + token[7:]} {
 		if got, err := spv.ParseTokenStandard(text); err == nil || got != [10]byte{} {
 			t.Errorf("ParseTokenStandard(%q) = %x, %v", text, got, err)
+		}
+	}
+}
+
+// A program can get a text of many megabytes from a node or a customer.
+func TestLongTextIsNotCopied(t *testing.T) {
+	text := strings.Repeat("Aa", 4<<20) // changing the case of this text needs a copy
+	for name, parse := range map[string]func() error{
+		"address":        func() error { _, err := spv.ParseAddress(text); return err },
+		"token standard": func() error { _, err := spv.ParseTokenStandard(text); return err },
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		err := parse()
+		runtime.ReadMemStats(&after)
+		if used := after.TotalAlloc - before.TotalAlloc; err == nil || used > 1<<20 {
+			t.Errorf("%s: %v, %d bytes for a text of %d", name, err, used, len(text))
 		}
 	}
 }

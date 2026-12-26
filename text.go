@@ -84,8 +84,11 @@ func formatBech32(prefix string, raw []byte) string {
 // result again must give the same text. This checks the prefix, the length, every
 // character and the checksum. The text can be all uppercase instead.
 func parseBech32(prefix, text string, raw []byte) bool {
+	if len(text) != len(prefix)+len("1")+8*len(raw)/5+6 {
+		return false // first, because a text of many megabytes must not be copied
+	}
 	lower := strings.ToLower(text)
-	if text != lower && text != strings.ToUpper(text) || len(text) != len(lower) {
+	if text != lower && text != strings.ToUpper(text) {
 		return false
 	}
 	data := strings.TrimPrefix(lower, prefix+"1")

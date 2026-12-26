@@ -115,6 +115,8 @@ a copy with one byte appended.
 The rc3 source is [`ba256da`][rc3-source], the merge of PR #629. Its
 [main CI][rc3-ci] passed full qualification on Linux amd64, Linux arm64, macOS amd64 and
 Windows amd64, and govulncheck reports no findings for these four or for darwin/arm64.
+The scan workflow left out linux/arm64 until 26 December 2026. A [later run][rc3-arm64-scan]
+of the same source for that target had no findings either.
 All 50 run archives matched their GitHub SHA-256 digests and ZIP CRCs. The candidate
 archive checker verified the four tested candidates against that revision and the input
 fingerprint `5ed01e95d14bcfa38042414e500a77291789c1128e08e108c188ea413e6f67c2`,
@@ -130,7 +132,15 @@ On 24 December 2026 the [`release-attest` run][rc3-attest] checked the eight pub
 against `SHA256SUMS` and attested them in one Sigstore attestation, at Rekor log index
 4578277465.
 
-Since rc2, this source adds `spv.ParseGenesisConfigJSON`, so a Go application can
+**Known problem in rc3 and earlier:** one hostile node can make every program that asks
+nodes use several gigabytes of memory, or take seconds longer than its time limit. A
+quorum does not prevent this. No false header or payment is accepted, and state files are
+not damaged. `main` has the fix since 25 December 2026 ([#642][memory-fix]), and it comes
+with the next release. Until then, use nodes that you trust not to attack you. On `main`,
+`spv.ParseAddress` and `spv.ParseTokenStandard` also refuse long texts without copying
+them, and an empty `ProtocolProfileJSON` that is not nil is an error.
+
+Since rc2, the rc3 source adds `spv.ParseGenesisConfigJSON`, so a Go application can
 read the CLI's `--genesis-config` anchor file under the CLI's rules without
 importing internal packages. An accepted `VerifySegment` item now carries the
 block's type, recipient, amount, token standard, consumed send hash and data
@@ -514,6 +524,8 @@ and [readiness history](typed-query-readiness.md).
 [runtime-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/46774779361/attempts/1
 [rc1-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc1
 [rc2-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc2
+[rc3-arm64-scan]: https://github.com/edgepillar/zenon-spv/actions/runs/51925534659
+[memory-fix]: https://github.com/edgepillar/zenon-spv/pull/642
 [rc3-release]: https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3
 [rc3-source]: https://github.com/edgepillar/zenon-spv/commit/ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b
 [rc3-ci]: https://github.com/edgepillar/zenon-spv/actions/runs/51461533980/attempts/1

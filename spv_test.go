@@ -611,6 +611,7 @@ func TestPublicContextFingerprintChecksSelectedSettings(t *testing.T) {
 	for _, invalid := range []spv.VerifyOptions{
 		{Policy: spv.Policy{RetainHeaders: 1}},
 		{ProtocolProfileJSON: []byte("{")},
+		{ProtocolProfileJSON: []byte{}},
 		{ProducerScheduleJSON: []byte("{")},
 	} {
 		if got, err := spv.ContextFingerprint(anchor, invalid); err == nil || got != [32]byte{} {
@@ -631,6 +632,7 @@ func TestPublicStateRefusesUnusableTrustInputs(t *testing.T) {
 	}{
 		{"zero anchor", spv.GenesisTrustRoot{}, spv.VerifyOptions{}},
 		{"K not above W", anchor, spv.VerifyOptions{Policy: spv.Policy{RetainHeaders: 6}}},
+		{"empty profile", anchor, spv.VerifyOptions{ProtocolProfileJSON: []byte{}}},
 		{"malformed profile", anchor, spv.VerifyOptions{ProtocolProfileJSON: []byte("{")}},
 		{"profile without fields", anchor, spv.VerifyOptions{ProtocolProfileJSON: []byte("{}")}},
 		{"too long profile", anchor, spv.VerifyOptions{ProtocolProfileJSON: append(bytes.Repeat([]byte(" "), 16<<10), opts.ProtocolProfileJSON...)}},

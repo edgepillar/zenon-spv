@@ -5,7 +5,6 @@ import (
 	"context"
 	binaryinfo "debug/buildinfo"
 	"encoding/json"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,28 +19,7 @@ import (
 // as the reference, using the same build environment as the grouped invocation.
 func individualQueryCLIsReference(t *testing.T, names ...string) map[string]string {
 	t.Helper()
-	// Register CLI sources and their internal helpers as test inputs. Some
-	// helpers are only imported by the commands, not by this test package.
-	// Their edits must invalidate a previously cached compiled-workflow pass.
-	for _, dir := range []string{"../../cmd/zenon-spv", "../../cmd/fetch-bundle", "../../tools/derive-producer-schedule", "../../tools/derive-checkpoints", "../../tools/verify-mainnet-genesis", "../../tools/consume-query-report", "../../tools/observe-block", "../../internal"} {
-		if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if !entry.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-				_, err := os.ReadFile(path)
-				return err
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, path := range []string{"../../go.mod", "../../go.sum"} {
-		if _, err := os.ReadFile(path); err != nil {
-			t.Fatal(err)
-		}
-	}
+	registerCLISources(t)
 	goTool, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal("compiled CLI conformance requires the Go toolchain on PATH")

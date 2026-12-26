@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -562,6 +563,17 @@ func TestDocumentedPaymentProgramWithOddAnswers(t *testing.T) {
 				t.Errorf("%s %.80s: %.900s", field, value, out)
 			}
 		}
+	}
+
+	// A node that sends its callers to another address. Neither this program nor the two that
+	// it starts may go there.
+	var followed atomic.Int32
+	inside := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Add(1) }))
+	t.Cleanup(inside.Close)
+	redirect := httptest.NewServer(http.RedirectHandler(inside.URL, http.StatusFound))
+	t.Cleanup(redirect.Close)
+	if out := pass(redirect.URL); strings.Count(out, "paid: ") != 2 || strings.Count(out, "gives no list of payments: ") != 1 || followed.Load() != 0 {
+		t.Errorf("%d redirects were followed: %s", followed.Load(), out)
 	}
 
 	// An answer that never ends, and an endless list.

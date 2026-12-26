@@ -78,6 +78,7 @@ ANCHOR = ["--genesis-config", "anchor.json"]
 STATE = ["--state", "state.json", *ANCHOR, "--retain-headers", "4096"]
 PRODUCERS = ["--known-producers", "known-producers.json", "--min-known-producers", "10"]
 STEP = 1000  # momentums for each pass, much less than the state retains
+NODES = PEERS[PEERS.index("--peers") + 1].split(",")
 
 
 def check(text):
@@ -108,11 +109,20 @@ def run(*command):
     return result.stdout
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A node must not send this program to another address, for example in your own network."""
+    def redirect_request(self, *_):
+        return None  # so that the answer is an error
+
+
+web = urllib.request.build_opener(NoRedirect)
+
+
 def ask(node, method, *params):
     query = {"jsonrpc": "2.0", "id": 1, "method": "ledger." + method, "params": params}
     request = urllib.request.Request(node, json.dumps(query).encode(), {"content-type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=15) as answer:
+        with web.open(request, timeout=15) as answer:
             return json.loads(answer.read(10_000_000))["result"]  # a node must not fill the memory
     except OSError as error:
         raise RuntimeError(str(error)) from None  # this error can leave the process of hints
@@ -147,7 +157,7 @@ def listed(first):
     """The payments that the nodes name, and how many nodes name each one. Nothing of this is verified yet.
     The second value is the number of nodes that gave a list."""
     found, lists = collections.Counter(), 0
-    for node in PEERS[1].split(","):
+    for node in NODES:
         try:
             with multiprocessing.Pool(1) as pool:  # a process of its own can be stopped, whatever the node sends
                 payments, complete = pool.apply_async(hints, (node, first)).get(timeout=100)
@@ -199,7 +209,7 @@ reported = set()
 def check_payments(db):
     first, last = checkable()
     found, lists = listed(first)
-    enough = int(PEERS[PEERS.index("--quorum") + 1]) if "--quorum" in PEERS else len(PEERS[1].split(","))
+    enough = int(PEERS[PEERS.index("--quorum") + 1]) if "--quorum" in PEERS else len(NODES)
     if lists < enough:
         raise RuntimeError("too few nodes give a list of payments")
     stay, started = False, time.monotonic()
@@ -264,7 +274,8 @@ A program in another language needs the same steps. These points are easy to mis
   the list may be incomplete.
 - A node can send anything. So check the type and the length of every value before you use or
   print it, take at most as many entries as you asked for, and limit the time and the size
-  of the whole answer. A timeout for each read is not enough.
+  of the whole answer. A timeout for each read is not enough. Do not follow redirects,
+  because a node could send your program to an address in your own network.
 - One node can list many payments that do not exist. So first check the ones that enough
   nodes name, and limit the time for the others. If too few nodes give a list, try again
   before the next step.
