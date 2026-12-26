@@ -1,11 +1,13 @@
-# Independent host evidence for the v0.1.0-rc3 preview
+# Independent host evidence for the v0.1.0-rc4 preview
 
 [Issue #527](https://github.com/edgepillar/zenon-spv/issues/527) asks for
 independent target-host evidence. Its
 [current list](https://github.com/edgepillar/zenon-spv/issues/527#issuecomment-7930898555)
 says what is still missing: Windows amd64, and macOS on Intel or Apple Silicon. This
-page is about the [`v0.1.0-rc3`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc3) preview source
-[`ba256da`](https://github.com/edgepillar/zenon-spv/tree/ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b).
+page is about the [`v0.1.0-rc4`](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc4) preview source
+[`24de9aa`](https://github.com/edgepillar/zenon-spv/tree/24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9).
+A run with `v0.1.0-rc3` still helps, with the
+[rc3 version of this page](https://github.com/edgepillar/zenon-spv/blob/24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9/docs/independent-host-evidence.md).
 For `v0.1.0-rc2`, use the
 [rc2 version of this page](https://github.com/edgepillar/zenon-spv/blob/ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b/docs/independent-host-evidence.md).
 This page lists commands to run on your own machine, the results to expect
@@ -29,9 +31,9 @@ observations, not signed attestations.
 ## Linux and macOS
 
 ```bash
-git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc3
-cd zenon-spv-rc3
-git checkout --detach ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b
+git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc4
+cd zenon-spv-rc4
+git checkout --detach 24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9
 export GOTOOLCHAIN=local GOWORK=off GOFLAGS=
 go version
 go mod download
@@ -51,7 +53,7 @@ Check the exported programs and print the summary:
 
 ```bash
 python3 -I -B tools/check-exported-candidate.py --require-skip-ledger --directory "$candidate" \
-  --expect-revision ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b \
+  --expect-revision 24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9 \
   --expect-os "$(go env GOOS)" --expect-architecture "$(go env GOARCH)"
 echo "checker exit $?"
 
@@ -74,9 +76,9 @@ In this block, `go run ./tools/offline-pilot` takes a few minutes. It writes to 
 so the terminal stays silent.
 
 ```powershell
-git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc3
-Set-Location zenon-spv-rc3
-git checkout --detach ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b
+git clone https://github.com/edgepillar/zenon-spv.git zenon-spv-rc4
+Set-Location zenon-spv-rc4
+git checkout --detach 24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9
 $env:GOTOOLCHAIN = 'local'; $env:GOWORK = 'off'; $env:GOFLAGS = ''
 go version
 go mod download
@@ -89,7 +91,7 @@ go run ./tools/offline-pilot --export-binaries $candidate > (Join-Path $work 're
 "pilot exit $LASTEXITCODE"
 
 python -I -B tools/check-exported-candidate.py --require-skip-ledger --directory $candidate `
-  --expect-revision ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b --expect-os windows --expect-architecture amd64
+  --expect-revision 24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9 --expect-os windows --expect-architecture amd64
 "checker exit $LASTEXITCODE"
 
 $manifest = Get-Content -Raw (Join-Path $candidate 'manifest.json') | ConvertFrom-Json
@@ -113,9 +115,9 @@ file or a quiet prompt does not mean the step succeeded.
   Linux and macOS report `"test_status":"passed"` with no skipped subtests.
   Windows reports `"passed_with_skips"` with the five subtests in the
   source's own skip ledger.
-- The manifest reports `go1.27.5`, revision `ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b`,
+- The manifest reports `go1.27.5`, revision `24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9`,
   `modified` false and input fingerprint
-  `5ed01e95d14bcfa38042414e500a77291789c1128e08e108c188ea413e6f67c2`. The
+  `568127d72442a1e5769c90b1d1948c1f305f061dadf79d2d14b97f0c04d4683c`. The
   fingerprint does not depend on the platform, because the repository
   checks these inputs out with LF line endings everywhere.
 - The executable hashes differ from the CI artifacts, because your clone has the

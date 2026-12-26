@@ -106,8 +106,8 @@ rebuild, not your own. The others are `TARGET=linux`, also with `ARCH=arm64`, an
 
 ```bash
 TARGET=darwin ARCH=amd64 ENDING=tar.gz
-NAME=zenon-spv-v0.1.0-rc3-$TARGET-$ARCH
-curl -LO "https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc3/$NAME.$ENDING"
+NAME=zenon-spv-v0.1.0-rc4-$TARGET-$ARCH
+curl -LO "https://github.com/edgepillar/zenon-spv/releases/download/v0.1.0-rc4/$NAME.$ENDING"
 ```
 
 Unpack the archive. On macOS, `tar` can unpack the zip file too. On Linux use `unzip`
@@ -124,7 +124,7 @@ the release has its tag. So clone without tags:
 ```bash
 git clone --no-tags https://github.com/edgepillar/zenon-spv.git rebuild
 cd rebuild
-git checkout --detach ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b
+git checkout --detach 24de9aadd2d28a92dfd1fae2fc7b823dbbe06cf9
 GOTOOLCHAIN=go1.27.5 GOWORK=off GOFLAGS= CGO_ENABLED=0 \
   GOOS=$TARGET GOARCH=$ARCH GOAMD64=v1 go build -trimpath -o "../rebuilt-$TARGET-$ARCH/" \
   ./cmd/zenon-spv ./cmd/fetch-bundle ./tools/consume-query-report ./tools/derive-checkpoints \
@@ -146,7 +146,7 @@ This must print `same` for all seven programs. Please post the result on
 [#527](https://github.com/edgepillar/zenon-spv/issues/527), also if a program differs:
 your system and processor, `TARGET`, `ARCH` and the output of the last block.
 
-These values are for `v0.1.0-rc3`. On 24 December 2026 all 28 programs were rebuilt this
+These values are for `v0.1.0-rc4`. On 26 December 2026 all 28 programs were rebuilt this
 way with identical bytes on macOS on Apple Silicon. This was our own run. For `v0.1.0-rc2`
 use the [rc2 version of this
 page](https://github.com/edgepillar/zenon-spv/blob/ba256dac58fb040d7dc4e34ddfb6721ea0cafa2b/docs/candidate-artifacts.md#rebuild-the-programs).
