@@ -277,7 +277,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	database("ALTER TABLE payments RENAME TO newer")
 	database("CREATE TABLE payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, data_hash TEXT)")
 	database("INSERT INTO payments SELECT hash, amount, momentum, data_hash FROM newer WHERE momentum = 5003")
-	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "block 2 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: table payments has no column named time") {
+	if out := pass(); strings.Contains(out, "paid") || !strings.Contains(out, "block 2 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy to "+shopAddress+": table payments has no column named time") {
 		t.Errorf("older database: %s", out)
 	}
 	repair := regexp.MustCompile("`python3 -c \"([^\"]+)\"`").FindStringSubmatch(page)
@@ -298,7 +298,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	// An amount that does not fit into the table must not keep the other payments from counting.
 	database("DELETE FROM payments")
 	replace(`int(block["amount"])`, `int(block["amount"]) * (2**63 if block["height"] == 1 else 1)`)
-	if out := pass(); !strings.Contains(out, "block 1 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: Python int too large to convert to SQLite INTEGER\n") || !strings.Contains(out, "paid: 2000 ") {
+	if out := pass(); !strings.Contains(out, "block 1 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy to "+shopAddress+": Python int too large to convert to SQLite INTEGER\n") || !strings.Contains(out, "paid: 2000 ") {
 		t.Errorf("too large amount: %s", out)
 	}
 	for _, message := range []string{"too large to convert to SQLite INTEGER", "not counted:"} {
@@ -356,7 +356,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	replace("        last = min(last, supported)\n", "")
 	out = pass()
 	for _, payment := range payments[:2] {
-		refusal := fmt.Sprintf("block %v of %v: zenon-spv: exit 2: ReasonTooFewKnownProducers\n", payment["height"], payment["address"])
+		refusal := fmt.Sprintf("block %v of %v to %s: zenon-spv: exit 2: ReasonTooFewKnownProducers\n", payment["height"], payment["address"], shopAddress)
 		if strings.Contains(out, "paid") || !strings.Contains(out, refusal) {
 			t.Errorf("unknown producers without the first look: %s\nwant %s", out, refusal)
 		}
@@ -486,6 +486,12 @@ func TestDocumentedPaymentProgramNeedsAnAddress(t *testing.T) {
 	p.replace(`SHOP = "`+shopAddress+`"`, `SHOP = "z1..."`)
 	if out, err := p.start(); err == nil || out != "z1... is mistyped\n" {
 		t.Errorf("with the example address: %v: %s", err, out)
+	}
+	// Many owners keep only the output in a file, so the reason for a stop must be there.
+	cmd := exec.Command(p.python, "shop.py")
+	cmd.Dir = p.dir
+	if out, err := cmd.Output(); err == nil || strings.TrimSpace(string(out)) != "z1... is mistyped" {
+		t.Errorf("only the output: %v: %s", err, out)
 	}
 	if !strings.Contains(p.page, "| `is mistyped` |") {
 		t.Error("the page does not explain the message")
@@ -714,10 +720,46 @@ func TestDocumentedPaymentProgramWithSeveralAddresses(t *testing.T) {
 	count("two passes", open(other, other, shopAddress), 2, 7)
 }
 
+// An owner can put back an older state while the program runs. The program must then check the
+// payments that were too old before, although it has already said so.
+func TestDocumentedPaymentProgramWithAnOlderState(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.shorten(8, 8)
+	p.nodes = p.withNodes(paymentNode(t, p.peer.url, p.payments, nil, ""), paymentNode(t, p.peer.url, p.payments, nil, ""))
+	p.follow(5016)
+	older, err := os.ReadFile(filepath.Join(p.dir, "state.json")) // 5003 to 5010
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p.dir, "older.json"), older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.peer.frontier.Store(5019) // now the state moves on to 5006 to 5013
+	if out := p.pass() + p.pass(); strings.Count(out, "paid: ") != 2 {
+		t.Fatalf("before the loss: %s", out)
+	}
+	p.database("DELETE FROM payments")
+	const loop = "            check_payments(db, SHOP)\n            follow()  # only now, because it drops old momentums\n"
+	check := "            check_payments(db, SHOP)\n"
+	p.replace(loop, check+check+"            import shutil\n            shutil.copyfile(\"older.json\", \"state.json\")\n"+check)
+	out := p.pass()
+	early := fmt.Sprintf("block %v of %v to %s in momentum 5003 is older than the state, so it is not checked\n", p.payments[0]["height"], p.payments[0]["address"], shopAddress)
+	// The first two passes are in any order. The last line is from the state that was put back.
+	_, last, _ := strings.Cut(out, "\npaid: 1000 ")
+	if strings.Count(out, early) != 1 || strings.Count(out, "paid: 2000 ") != 1 || strings.Count(out, "\n") != 3 || strings.Count(last, "\n") != 1 {
+		t.Errorf("with the older state: %s", out)
+	}
+}
+
 // Older versions of the page recorded blocks that do not count with the amount 0, and sometimes
-// real payments too. The command of the page removes them, so that the program checks them again.
+// real payments too. The program does not start with such rows. The command of the page removes
+// them, so that the program checks them again. Going back to an older program can write new ones,
+// so it must be safe to run the command again.
 func TestDocumentedPaymentProgramAfterAnUpdate(t *testing.T) {
 	_, section, _ := strings.Cut(readPage(t, "accept-payments.md"), "\n## Update to a new version\n")
+	if !strings.Contains(readPage(t, "accept-payments.md"), "\n| `rows with the amount 0` |") {
+		t.Error("the page does not explain the message")
+	}
 	command := regexp.MustCompile("(?m)^ +python3 -c \"([^\"]+)\"$").FindStringSubmatch(section)
 	if command == nil {
 		t.Fatal("the page does not tell how to update shop.db")
@@ -735,13 +777,15 @@ func TestDocumentedPaymentProgramAfterAnUpdate(t *testing.T) {
 		}
 		p.database("UPDATE payments SET amount = 0 WHERE momentum = 5007")
 		p.database("UPDATE payments SET amount = -1 WHERE momentum = 5003") // a refund, as the page says
-		if out := p.pass(); out != "" {
-			t.Errorf("%s: a row with 0: %s", kind, out)
+		if out, err := p.start(); err == nil || strings.Count(out, "\n") != 1 || !strings.Contains(out, "rows with the amount 0") {
+			t.Errorf("%s: a row with 0: %v: %s", kind, err, out)
 		}
-		update := exec.Command(p.python, "-c", command[1])
-		update.Dir = p.dir
-		if out, err := update.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v: %s", kind, err, out)
+		for range 2 {
+			update := exec.Command(p.python, "-c", command[1])
+			update.Dir = p.dir
+			if out, err := update.CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v: %s", kind, err, out)
+			}
 		}
 		if out := p.pass(); strings.Count(out, "\n") != 1 || !strings.Contains(out, "paid: 2000 ") {
 			t.Errorf("%s: after the update: %s", kind, out)
@@ -766,7 +810,7 @@ func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
 	for range 6 {
 		out += p.pass()
 	}
-	for _, line := range []string{"block 1 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: zenon-spv: exit 2: ReasonMissingProof", "block 77 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy: fetch-bundle: exit 1", "paid: 2000 "} {
+	for _, line := range []string{"block 1 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy to " + shopAddress + ": zenon-spv: exit 2: ReasonMissingProof", "block 77 of z1qp84wszupnp94ewjlmhk5fhyuzhzd4f4t6fkyy to " + shopAddress + ": fetch-bundle: exit 1", "paid: 2000 "} {
 		if !strings.Contains(out, line) {
 			t.Errorf("the output lacks %q: %s", line, out)
 		}
