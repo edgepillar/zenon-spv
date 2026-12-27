@@ -491,14 +491,126 @@ func TestDocumentedPaymentProgramNeedsAnAddress(t *testing.T) {
 		t.Error("the page does not explain the message")
 	}
 	p.replace(`SHOP = "z1..."`, `SHOP = "`+shopAddress+`"`)
-	if err := os.Remove(filepath.Join(p.dir, "state.json")); err != nil {
+	// The page tells these messages apart by their end, because the first reason also appears
+	// with more text when a node does not answer.
+	for _, missing := range [][3]string{
+		{"state.json", "exit 2: ReasonMissingEvidence", "| `later:` with `exit 2: ReasonMissingEvidence` at the end | `state.json` is missing."},
+		{"known-producers.json", "exit 70: known_producers", "| `later:` with `exit 70: known_producers` | `known-producers.json` is missing or damaged,"},
+		{"anchor.json", "exit 70: genesis", "| `later:` with `exit 70: genesis` | `anchor.json` is missing or damaged."},
+	} {
+		if err := os.Remove(filepath.Join(p.dir, missing[0])); err != nil {
+			t.Fatal(err)
+		}
+		if out := p.pass(); out != "later: zenon-spv: "+missing[1]+"\n" {
+			t.Errorf("without %s: %s", missing[0], out)
+		}
+		if !strings.Contains(p.page, missing[2]) {
+			t.Errorf("the page does not explain the message without %s", missing[0])
+		}
+	}
+	elsewhere := *p // without the programs in PATH
+	elsewhere.bins = map[string]string{"zenon-spv": filepath.Join(p.dir, "nothing")}
+	if out := elsewhere.pass(); !strings.HasPrefix(out, "later: [Errno 2] ") && !strings.HasPrefix(out, "later: [WinError 2] ") || strings.Count(out, "\n") != 1 {
+		t.Errorf("without the programs: %s", out)
+	}
+	if !strings.Contains(p.page, "| `later: [Errno 2]` or `later: [WinError 2]` | The programs are not in `PATH`,") {
+		t.Error("the page does not explain the message without the programs")
+	}
+	p = p.another(t, true)
+	p.follow(5019)
+	p.replace("            check_payments(db, SHOP)\n", "") // only the next step
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	p.nodes = p.withNodes(p.peer.url, closed.URL)
+	if out := p.pass(); !strings.HasPrefix(out, "later: zenon-spv: exit 2: ") || strings.HasSuffix(out, "exit 2: ReasonMissingEvidence\n") || !strings.Contains(out, "not enough peers") {
+		t.Errorf("with a node that is down: %s", out)
+	}
+	if !strings.Contains(p.page, "| `later:` with `exit 2` and any other text | A node does not answer,") {
+		t.Error("the page does not explain the message of a node that is down")
+	}
+}
+
+// The owner goes on from a copy on another computer, while the old one has counted more payments.
+func TestDocumentedPaymentProgramFromACopy(t *testing.T) {
+	p := newShopProgram(t, true)
+	_, section, _ := strings.Cut(p.page, "\n## Keep copies and move to another computer\n")
+	_, program, _ := strings.Cut(section, "```python\n")
+	program, _, found := strings.Cut(program, "```\n")
+	if !found || strings.Count(program, `"backup.py"):`) != 1 {
+		t.Fatal("the page has no program for copies")
+	}
+	program = strings.Replace(program, `"backup.py"):`, `"backup.py", "profile.json"):`, 1) // as the page says for a profile
+	backup := func(dir, copies string) error {
+		if err := os.WriteFile(filepath.Join(dir, "backup.py"), []byte(program), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(p.python, "backup.py", copies)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
+		return nil
+	}
+	finished := func(copies string) []string {
+		folders, err := filepath.Glob(filepath.Join(copies, "shop-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return folders
+	}
+
+	// In the wrong folder, and without a database, it fails and leaves nothing that looks like
+	// a copy. It must not create an empty database either.
+	if err := os.WriteFile(filepath.Join(p.dir, "shop.py"), []byte(p.text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out := p.pass(); !strings.HasPrefix(out, "later: ") || !strings.Contains(out, "ReasonMissingEvidence") || strings.Count(out, "\n") != 1 {
-		t.Errorf("without a state: %s", out)
+	for dir, message := range map[string]string{t.TempDir(): "state.json", p.dir: "unable to open database file"} {
+		copies := t.TempDir()
+		if err := backup(dir, copies); err == nil || !strings.Contains(err.Error(), message) || len(finished(copies)) != 0 {
+			t.Errorf("without a shop: %v, %v", err, finished(copies))
+		}
+		if _, err := os.Stat(filepath.Join(dir, "shop.db")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a new database: %v", err)
+		}
 	}
-	if !strings.Contains(p.page, "| `later:` with `ReasonMissingEvidence` | `state.json` is missing.") {
-		t.Error("the page does not explain the message")
+	copies := t.TempDir()
+	// Now the state ends at 5010, so only the payment in 5003 counts.
+	p.follow(5016)
+	if out := p.pass(); strings.Count(out, "\n") != 1 || !strings.Contains(out, "paid: 1000 ") {
+		t.Fatalf("before the copy: %s", out)
+	}
+	if err := backup(p.dir, copies); err != nil {
+		t.Fatal(err)
+	}
+	folders := finished(copies)
+	if len(folders) != 1 {
+		t.Fatalf("copies: %v", folders)
+	}
+	p.follow(5019)
+	if out := p.pass(); strings.Count(out, "\n") != 1 || !strings.Contains(out, "paid: 2000 ") {
+		t.Fatalf("after the copy: %s", out)
+	}
+
+	restored := *p
+	restored.dir = folders[0]
+	older, err := os.ReadFile(filepath.Join(restored.dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := restored.pass() + restored.pass(); strings.Count(out, "\n") != 1 || !strings.Contains(out, "paid: 2000 ") {
+		t.Errorf("from the copy: %s", out)
+	}
+	const rows = "SELECT * FROM payments ORDER BY momentum"
+	if old, now := p.database(rows), restored.database(rows); old != now {
+		t.Errorf("the copy has other payments: %s, not %s", now, old)
+	}
+	// An older state with a newer database counts nothing twice.
+	if err := os.WriteFile(filepath.Join(p.dir, "state.json"), older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := p.pass() + p.pass(); out != "" {
+		t.Errorf("an older state: %s", out)
 	}
 }
 
