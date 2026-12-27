@@ -140,6 +140,10 @@ run `watch --once --batch-size 1000`, check the payments, and repeat until it no
 advances. If your database or the evidence for a payment fails, try again before the next
 step.
 
+Make copies of the state file and of your database together. If you go on from a copy, the
+state must not be newer than the database. Otherwise the payments in between are left out. See
+[keep copies](accept-payments.md#keep-copies-and-move-to-another-computer).
+
 A loaded state does not follow the file. Load it again to see newer momentums. If `watch`
 has stopped, or if its nodes stand still, you get no error, only no newer momentums. So
 look at the time of the tip each time:

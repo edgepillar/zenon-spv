@@ -341,6 +341,57 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   exact payment would be too small. ZNN and QSR have 8 decimals, and another token can
   have another number.
 
+## Keep copies and move to another computer
+
+Without copies, a broken disk takes away the list of payments that have counted. Save this as
+`backup.py` next to `shop.py`:
+
+```python
+import shutil, sqlite3, sys, time
+from pathlib import Path
+
+work = Path(sys.argv[1], time.strftime("unfinished-%Y-%m-%d-%H%M%S"))
+work.mkdir()
+for name in ("state.json", "anchor.json", "known-producers.json", "shop.py", "backup.py"):
+    shutil.copyfile(name, work / name)
+source = sqlite3.connect("file:shop.db?mode=rw", uri=True)  # an error if it is missing
+target = sqlite3.connect(str(work / "shop.db"))
+source.backup(target)  # a plain copy can catch the database in the middle of a change
+target.close(), source.close()
+work.rename(Path(sys.argv[1], work.name.replace("unfinished", "shop")))
+```
+
+Run it every day in the folder of the shop, for example with cron. The shop can keep running.
+Name a folder on another disk or computer, as in `python3 backup.py /mnt/disk/copies`. Create
+`copies` on that disk yourself, one folder for each shop. Then a run fails when the disk is
+missing, and two shops cannot mix their files.
+
+Each run adds a folder `shop-…` of about 4 MB with all six files. Keep several of them, and
+look now and then whether new ones arrive. A folder `unfinished-…` is from a run that failed,
+so delete it.
+
+**If only the state is damaged,** stay in the folder of the shop. Stop `shop.py`, replace
+`state.json` and `anchor.json` with the ones from a copy, and start it again. Keep `shop.db`,
+because an older one does not know the latest payments. If the program then prints
+`exit 70: state`, the copy is damaged too, so take an older one.
+
+**After a broken disk, or for another computer:**
+
+1. Stop the program on the old computer and its daily copies, and do not start them there
+   again. Two shops would both count each payment, and you could deliver twice. For a planned
+   move, make one more copy now.
+2. Install the programs on the new computer as in [Prepare](#prepare), and bring the newest
+   folder `shop-…` there. It can have another operating system.
+3. Take all files from the same copy. A `state.json` that is newer than `shop.db` leaves out
+   the payments in between. An older one is safe.
+4. The copy does not know what happened since then. Before you start, enter your own orders
+   since the copy again, with their addresses. Otherwise their payments can get too old to be
+   checked. Also switch off automatic delivery, because the program prints `paid:` again for
+   the payments since the copy.
+5. Start `shop.py` in that folder, and set up the daily copies there.
+6. Wait until `the newest momentum is … minutes old` no longer appears. Then compare each line
+   with `paid:` with your mail or your shipping list, and switch automatic delivery on again.
+
 ## Update to a new version
 
 The released programs and the Python program on this page are separate. A new version of one
@@ -396,29 +447,31 @@ alone](../README.md#try-it-against-live-mainnet) and settle its order by hand.
 | `lists only some of the payments` | New payments may be missing until a wallet receives the waiting ones. See the two limits below. |
 | `no time for more payments` | A node names many payments that the others do not know. The ones that enough nodes name count all the same. If this goes on, leave out one node after the other to find it. |
 | `later: the state stays as it is` | The program could not record a payment that soon gets too old to be checked. Repair what the lines above it name, for example the database or a node. New payments wait until then. |
-| `later:` with `ReasonMissingEvidence` | `state.json` is missing. Put it back. If you make a new one as in [Prepare](#prepare), the program does not check the payments before it. |
-| `later:` with `exit 2` and another reason, or none | A node does not answer, or the nodes disagree. The program continues when they agree again. If this goes on, the message names two nodes that disagree, for example `peer[3]` and `peer[1]`, the third and the first in `PEERS`. Leave out one after the other to find the wrong one. |
-| `later:` with `exit 70` | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. |
+| `later:` with `exit 2: ReasonMissingEvidence` at the end | `state.json` is missing. Put it back. If you make a new one as in [Prepare](#prepare), the program does not check the payments before it. |
+| `later:` with `exit 2` and any other text | A node does not answer, or the nodes disagree. The program continues when they agree again. If this goes on, the message names two nodes that disagree, for example `peer[3]` and `peer[1]`, the third and the first in `PEERS`. Leave out one after the other to find the wrong one. |
+| `later:` with `exit 70: genesis` | `anchor.json` is missing or damaged. Or the program was started in another folder, for example by a service. |
+| `later:` with `exit 70: known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
+| `later:` with `exit 70` and any other text | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. Or it is damaged, or belongs to another `anchor.json`. Then put back both from [a copy](#keep-copies-and-move-to-another-computer), and keep `shop.db`. |
 | `later:` with `exit 64`, or `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. Or one of the settings at the top is mistyped. |
+| `later: [Errno 2]` or `later: [WinError 2]` | The programs are not in `PATH`, for example in a service. |
 | `is mistyped` | `SHOP` still contains the example, or `SHOP` or `TOKEN` has a typing mistake. The program stops. |
 | `later: name …` with `is not defined` | A setting is missing at the top. Compare the settings with those on this page. |
 | `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
 | `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Make the column `amount` with the type `TEXT`, store `str(amount)`, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. Do this before you accept such a token, because the program does not go on without recording the payment. |
-| `later:` with `known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state, and new payments wait. Stop the program, and [find out who is right](anchor-configuration.md#start-again-from-an-older-momentum). That page also shows how to go on if the network has replaced its last momentums. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. If other nodes give the same message, too few producers of the list are still active. Then make a [new list](producer-set-verification.md#11-known-producers). |
 | `is older than the state` | The payment was confirmed before the first momentum in the state. For the old payments of an address this is normal when you start. If one should be in `shop.db`, put back [an older copy of the state](#update-to-a-new-version). The [live example](../README.md#try-it-against-live-mainnet) shows how to check an old block. |
 | `ReasonMissingProof` | If the payer is an embedded contract (`z1qxemdedded…`), the payment can be real. Some momentums [do not name such a payment](contract-batches.md#sends-that-no-momentum-names), and this version cannot check it. Look at it in a node of your own. For any other payer, a node named a wrong momentum, and the entry of the other node counts. |
-| `ReasonProtocolProfileRequired` or `ReasonProtocolProfileCoverage` | The network has started version 2 momentums, or your profile for them has ended. New payments wait. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2). Then use the three new files: `ANCHOR = ["--genesis-config", "anchor-v2.json"]` and `STATE = ["--state", "state-v2.json", *ANCHOR, "--retain-headers", "4096", "--protocol-profile", "activation-v2.json"]`. |
+| `ReasonProtocolProfileRequired` or `ReasonProtocolProfileCoverage` | The network has started version 2 momentums, or your profile for them has ended. New payments wait. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2). Then use the three new files: `ANCHOR = ["--genesis-config", "anchor-v2.json"]` and `STATE = ["--state", "state-v2.json", *ANCHOR, "--retain-headers", "4096", "--protocol-profile", "activation-v2.json"]`. Name them in `backup.py` too. |
 
 If your nodes did supply made-up momentums, they are in `state.json`. Choose other nodes
 for `PEERS`, and [start again from an older
 momentum](anchor-configuration.md#start-again-from-an-older-momentum). Keep `shop.db` and
 `known-producers.json`. The program then finds the real payments since that momentum. This
 does not work if even the oldest momentum in the state is made up, usually after eleven
-hours or more. Then put back an older copy. So copy `state.json` and `anchor.json` every
-day and keep several copies. This is safe while the program runs. In a good copy, this
-command shows support up to about 20 momentums below the tip:
+hours or more. Then put back `state.json` and `anchor.json` from an older
+[copy](#keep-copies-and-move-to-another-computer). In a good copy, this command shows support
+up to about 20 momentums below the tip:
 
 ```bash
 zenon-spv inspect-state --state state.json --genesis-config anchor.json \
