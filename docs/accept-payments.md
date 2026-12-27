@@ -210,6 +210,7 @@ def verified(payer, height, momentum):
 
 
 done = set()  # what this process has printed and does not check again
+older = set()  # what it does not print again, but checks after you have put back an older state
 
 
 def check_payments(db, address):
@@ -227,9 +228,9 @@ def check_payments(db, address):
         if confirmed > last or (address, name) in done or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
             continue  # too early, or done
         if confirmed < first:
-            if real:
-                print(f"block {height} of {payer} in momentum {confirmed} is older than the state, so it is not checked")
-                done.add((address, name))
+            if real and (address, name) not in older:
+                print(f"block {height} of {payer} to {address} in momentum {confirmed} is older than the state, so it is not checked")
+                older.add((address, name))
             continue
         if not real and time.monotonic() - started > 60:
             print("no time for more payments that only a few nodes name")
@@ -244,14 +245,14 @@ def check_payments(db, address):
                     print("not counted:", line)
                     done.add((address, block["hash"]))
                 continue
-            with db:  # one transaction, so settle the order here as well, if new is 1
+            with db:  # one transaction, so settle the order of this address here as well, if new is 1
                 new = db.execute("INSERT OR IGNORE INTO payments (hash, amount, momentum, time, data_hash) VALUES (?, ?, ?, ?, ?)",
                                  (block["hash"], amount, momentum["height"], momentum["timestamp_unix"], block["data_hash"])).rowcount
         except Refused as error:
-            print(f"block {height} of {payer}:", error)
+            print(f"block {height} of {payer} to {address}:", error)
             continue
         except Exception as error:
-            print(f"block {height} of {payer}:", error)
+            print(f"block {height} of {payer} to {address}:", error)
             db.rollback()  # Python 3.9 can leave the transaction open when a commit fails
             stay = stay or real and confirmed < first + STEP  # the next step can drop its momentum
             continue
@@ -263,9 +264,12 @@ def check_payments(db, address):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(errors="backslashreplace")  # a character that this system cannot print must not stop the program
+    sys.stderr = sys.stdout  # so that a file with the output also says why the program has stopped
     check(SHOP), check(TOKEN)
     db = sqlite3.connect("shop.db")
     db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, time INTEGER, data_hash TEXT)")
+    if db.execute("SELECT 1 FROM payments WHERE amount = 0").fetchone():
+        raise SystemExit("shop.db has rows with the amount 0, which can hide real payments: see 'Update to a new version' on the page")
     while True:
         try:
             check_payments(db, SHOP)
@@ -334,7 +338,9 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   clock. `time` tells when the momentum was made, in seconds since 1970, for example for
   your bookkeeping.
 - Mark the order as paid in the transaction that records the payment. Then a crash
-  cannot separate the two. Do it only if `new` is 1, so that it happens once.
+  cannot separate the two. Do it only if `new` is 1, so that it happens once. Add this code
+  before you start the program for the first time. A payment that is recorded without it never
+  reaches your orders.
 - Do not delete a row of `shop.db`, for example after a refund. While the state holds the
   payment, the program would record it again.
 - Calculate prices with integers or `Decimal`. `1.1 * 10**8` is 110000000.00000001, and an
@@ -397,28 +403,44 @@ because an older one does not know the latest payments. If the program then prin
 The released programs and the Python program on this page are separate. A new version of one
 does not repair the other, so update both:
 
-1. Stop the Python program, and copy its folder.
+1. Stop the Python program, and copy its folder. Use this copy only to look up your settings
+   and your own code. Never put its `shop.db` back: it does not know the later payments, so the
+   program would count them again, and you could deliver twice.
 2. Keep `anchor.json`, `state.json`, `known-producers.json` and `shop.db`. `v0.1.0-rc4` uses
    the files of `v0.1.0-rc3` without a change.
-3. Install the new programs as in the [quickstart](../README.md#quickstart). Take the folder
-   of the old ones out of `PATH`, also in a file such as `.zshrc` and in the settings of a
-   service. In a new terminal, `zenon-spv version` and `fetch-bundle version` must show the
-   commit of the release. For `v0.1.0-rc4` it begins with `24de9aa`.
-4. Save the new Python program, enter your settings one by one, and add your own code again.
-   Do not paste all old settings over the new ones, because a new version can have more.
-5. If your copy of the Python program is from before 28 December 2026, run this once in the
-   folder with `shop.db`:
+3. In a new terminal, `zenon-spv version` and `fetch-bundle version` must show the commit of
+   the newest release. For `v0.1.0-rc4` it begins with `24de9aa`. If not, install the new
+   programs as in the [quickstart](../README.md#quickstart), and take the folder of the old
+   ones out of `PATH`, also in a file such as `.zshrc` and in the settings of a service.
+4. Save the new `shop.py` and [`backup.py`](#keep-copies-and-move-to-another-computer). Enter
+   your settings one by one. Do not paste all old settings over the new ones, because a new
+   version can have more. Then add your own code again, before you start the program: a
+   payment that it records without your code never reaches your orders. In your own code
+   inside `check_payments`, write `address` where an older program had `SHOP`. Otherwise the
+   payments of all addresses count for the order of one.
+5. If you have settled an order by hand because its payment was missing, mark it as settled in
+   your own table. The new program can find that payment now, and you could deliver twice.
+6. Start `shop.py`. If it stops and names `rows with the amount 0`, an older program has
+   written them, for every block that does not count and after a mistake also for real
+   payments. Without these rows, the new program checks the blocks again. First see whether you
+   have set a payment to 0 yourself, for example after a refund, and change it to -1. Otherwise
+   it counts again. If you copied the rows to a table of your own, delete them there too. Then
+   run this in the folder with `shop.db`, and start the program again:
 
    ```sh
    python3 -c "import sqlite3; db = sqlite3.connect('shop.db'); db.execute('DELETE FROM payments WHERE amount = 0'); db.commit()"
    ```
 
-   The older program recorded every block that does not count with the amount 0, and after a
-   mistake also real payments. The new one does not record such blocks, and it checks them
-   again. If you copied these rows to a table of your own, delete them there too. If you keep
-   the amount in another column, use its name in the command. If you have set a payment to 0
-   yourself, for example after a refund, first change it to -1. Otherwise it counts again.
-6. Start it. It catches up by itself, also after a stop of several days.
+   If you keep the amount in another column, use its name in this command and in the program.
+7. Look for orders that are still not paid when `the newest momentum is … minutes old` no
+   longer appears. An older program can have left out their payments, so [check older
+   payments](#check-older-payments) too. The program catches up by itself, also after a stop
+   of several days.
+
+To go back to an older release, change only the released programs. Keep all files of the shop,
+also the new `shop.py`: an old one brings back its faults, and writes new rows with the amount 0.
+This page needs `v0.1.0-rc3` or later. Do not stay with rc3, because a hostile node can make
+it [use several gigabytes of memory](SECURITY.md#supported-versions).
 
 Older copies of the Python program have these faults:
 
@@ -427,13 +449,37 @@ Older copies of the Python program have these faults:
 - **From 25 to 27 December 2026, on Windows and macOS, and with Python 3.14 on Linux:** when it
   checks several addresses, or when you change `SHOP` while it runs, it can leave out real
   payments or record them with the amount 0.
-- **All:** with several addresses, one node can make it record a real payment with the amount 0.
+- **Before 28 December 2026:** with several addresses, one node can make it record a real
+  payment with the amount 0.
 
-The new program finds a payment that is missing in `shop.db`, as long as the state holds its
-momentum. For older ones, stop the program and put back a copy of `anchor.json` and
-`state.json` from before the payment. The program then checks every payment since that copy
-again, and counts none twice. Without a copy, [check the block
-alone](../README.md#try-it-against-live-mainnet) and settle its order by hand.
+## Check older payments
+
+The program checks every payment whose momentum the state holds, usually those of the last
+eleven hours. For each older one that is not in `shop.db` it prints `is older than the state`,
+with the address and the momentum. This is normal for payments from before you used the
+program, and for other tokens. If it should have counted, give the program an older state:
+
+1. Stop the program. While it runs, it can save its own state over the older one.
+2. Find a [copy](#keep-copies-and-move-to-another-computer) that begins early enough. In its
+   folder, this shows its `oldest` momentum, which must not be higher than the momentum in the
+   message:
+
+   ```sh
+   zenon-spv inspect-state --state state.json --genesis-config anchor.json --retain-headers 4096
+   ```
+
+3. Put back `anchor.json` and `state.json` from this copy. Keep `shop.db`.
+4. Start the program. It checks every payment since then, and counts none twice.
+
+Without such a copy, make both files again with the two blocks of commands in [start from a
+built-in checkpoint](anchor-configuration.md#start-from-a-built-in-checkpoint). In the first
+block, set `DIR` to a new folder. Before the second block, set `TIP` to the momentum of the
+oldest missing payment, for example `TIP=14905204`. The new state then ends just before it. If a
+step fails, paste the first block, set `TIP` again, and paste the second one. Do not start
+`watch` there. Put the two files in the place of the old ones as above.
+
+A payment that the program has refused with `ReasonMissingProof` is refused again. See this
+reason below.
 
 ## When a payment does not arrive
 
@@ -454,14 +500,15 @@ alone](../README.md#try-it-against-live-mainnet) and settle its order by hand.
 | `later:` with `exit 70` and any other text | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. Or it is damaged, or belongs to another `anchor.json`. Then put back both from [a copy](#keep-copies-and-move-to-another-computer), and keep `shop.db`. |
 | `later:` with `exit 64`, or `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. Or one of the settings at the top is mistyped. |
 | `later: [Errno 2]` or `later: [WinError 2]` | The programs are not in `PATH`, for example in a service. |
+| `rows with the amount 0` | An older `shop.py` has written to `shop.db`. The program stops, because such a row can hide a real payment. Do step 6 of [the update](#update-to-a-new-version). |
 | `is mistyped` | `SHOP` still contains the example, or `SHOP` or `TOKEN` has a typing mistake. The program stops. |
 | `later: name …` with `is not defined` | A setting is missing at the top. Compare the settings with those on this page. |
 | `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
 | `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Make the column `amount` with the type `TEXT`, store `str(amount)`, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. Do this before you accept such a token, because the program does not go on without recording the payment. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state, and new payments wait. Stop the program, and [find out who is right](anchor-configuration.md#start-again-from-an-older-momentum). That page also shows how to go on if the network has replaced its last momentums. |
 | `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. If other nodes give the same message, too few producers of the list are still active. Then make a [new list](producer-set-verification.md#11-known-producers). |
-| `is older than the state` | The payment was confirmed before the first momentum in the state. For the old payments of an address this is normal when you start. If one should be in `shop.db`, put back [an older copy of the state](#update-to-a-new-version). The [live example](../README.md#try-it-against-live-mainnet) shows how to check an old block. |
-| `ReasonMissingProof` | If the payer is an embedded contract (`z1qxemdedded…`), the payment can be real. Some momentums [do not name such a payment](contract-batches.md#sends-that-no-momentum-names), and this version cannot check it. Look at it in a node of your own. For any other payer, a node named a wrong momentum, and the entry of the other node counts. |
+| `is older than the state` | The payment was confirmed before the first momentum in the state. For the old payments of an address this is normal when you start. If one should be in `shop.db`, [check older payments](#check-older-payments). |
+| `ReasonMissingProof` | If the payer is an embedded contract (`z1qxemdedded…`), the payment can be real. Some momentums [do not name such a payment](contract-batches.md#sends-that-no-momentum-names), and this version cannot check it. Look it up in an explorer or in a node of your own, and settle the order by hand. For any other payer, a node named a wrong momentum, and the entry of the other node counts. |
 | `ReasonProtocolProfileRequired` or `ReasonProtocolProfileCoverage` | The network has started version 2 momentums, or your profile for them has ended. New payments wait. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2). Then use the three new files: `ANCHOR = ["--genesis-config", "anchor-v2.json"]` and `STATE = ["--state", "state-v2.json", *ANCHOR, "--retain-headers", "4096", "--protocol-profile", "activation-v2.json"]`. Name them in `backup.py` too. |
 
 If your nodes did supply made-up momentums, they are in `state.json`. Choose other nodes
