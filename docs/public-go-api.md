@@ -140,7 +140,9 @@ After a stop of more than eleven hours, or after you have put back an older stat
 catches up faster than your program can check, and drops momentums whose payments nobody has
 checked. Then follow the chain in steps. First check the payments in the state, then run
 `watch --once --batch-size 1000`, and repeat both until it no longer advances. If your
-database or the evidence for a payment fails, try again before the next step.
+database or the evidence for a payment fails, try again before the next step. A node can also
+make up an entry, which never gets evidence. If one stops you for long, leave out the node that
+names it.
 
 While `watch` runs, the state also moves on when your program cannot check a payment. If the
 evidence for a payment keeps failing, the state drops its momentum after about eleven hours,
