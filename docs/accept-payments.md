@@ -3,8 +3,11 @@
 This page is for a program that receives ZNN or another token, for example a shop. It
 checks every payment with `zenon-spv`, so a dishonest node cannot make one up. The
 example is in Python and needs only the standard library. Any language that can start a
-program works the same way, and a Go program can [use the library](public-go-api.md#check-a-payment)
-for step 3.
+program [works the same way](#in-another-language), and a Go program can [use the
+library](public-go-api.md#check-a-payment) for step 3.
+
+The present release is a preview, and nobody outside this project has reviewed all of it. So
+begin with small amounts.
 
 ## How it works
 
@@ -19,12 +22,13 @@ The program repeats four steps:
 3. **Verify.** `fetch-bundle` collects the evidence for one block from both nodes, and
    `zenon-spv verify-segment` checks it against the state.
 4. **Record once.** The hash of the block is the key in the database. So a payment
-   counts once, also after a restart. Do not start the program several times in one folder.
-   Each copy would move the state on without waiting for the others.
+   counts once, also after a restart.
 
 A payment usually counts about five minutes after its momentum. `watch` stays six
 momentums behind the nodes, ten known producers support a payment after about eleven more,
-and a momentum takes 10 to 15 seconds.
+and a momentum takes 10 to 15 seconds. This is not final: the nodes can still replace their
+last momentums. So [wait longer](#what-this-does-not-check) before you ship something that you
+cannot afford to lose.
 
 ## Prepare
 
@@ -68,6 +72,11 @@ and start it with `python3 shop.py`. It prints a line for each payment and keeps
 `shop.db`. Each pass saves about 3 MB, so choose a longer pause than 30 seconds for an SD
 card. As a service, or with the output in a file, start it with `python3 -u shop.py`.
 Otherwise Python keeps back its messages for a long time.
+
+**If you sell through orders,** add [your own code](#connect-a-payment-with-an-order) before the
+first start. A payment that is recorded without it never reaches your orders. If you have
+started too early, stop the program before the first sale, delete `shop.db`, and start again.
+It then records the payments that the state still holds.
 
 Start the program again after every change to the file. Put your own code into functions or
 below the line that begins with `if __name__`, because on Windows and macOS Python reads the
@@ -239,7 +248,7 @@ def check_payments(db, address):
             block, momentum = verified(payer, height, confirmed)
             real = True
             amount = int(block["amount"])
-            line = f'{amount} {block["token_standard"]} by {payer} in block {block["hash"]}'
+            line = f'{amount} {block["token_standard"]} by {payer} to {block["to_address"]} in block {block["hash"]}'
             if block["to_address"] != address or block["token_standard"] != TOKEN or block["block_type"] not in (2, 4) or not amount:
                 if (address, block["hash"]) not in done:  # not the name, because a node can call another block so
                     print("not counted:", line)
@@ -266,6 +275,11 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(errors="backslashreplace")  # a character that this system cannot print must not stop the program
     sys.stderr = sys.stdout  # so that a file with the output also says why the program has stopped
     check(SHOP), check(TOKEN)
+    only = sqlite3.connect("shop.lock", timeout=0)
+    try:
+        only.execute("BEGIN EXCLUSIVE")  # the lock ends with this process, also after a crash
+    except sqlite3.OperationalError as error:
+        raise SystemExit(f"shop.py runs already in this folder, or it cannot write here: {error}")
     db = sqlite3.connect("shop.db")
     db.execute("CREATE TABLE IF NOT EXISTS payments (hash TEXT PRIMARY KEY, amount INTEGER, momentum INTEGER, time INTEGER, data_hash TEXT)")
     if db.execute("SELECT 1 FROM payments WHERE amount = 0").fetchone():
@@ -278,36 +292,6 @@ if __name__ == "__main__":
             print("later:", error)
         time.sleep(30)
 ```
-
-A program in another language needs the same steps. These points are easy to miss:
-
-- Exit code 0 of `verify-segment` means only that this block is in the chain you follow.
-  Compare `to_address`, `token_standard`, `amount` and `block_type` yourself. Type 2 is a
-  payment of a user, and type 4 one of an embedded contract, for example a reward. Type 4
-  has no signature, so do not require `SIGNATURE_AUTHENTICITY` for it. Some payments of type
-  4 [cannot be checked](contract-batches.md#sends-that-no-momentum-names).
-- A node lists waiting payments in the order of their hashes, not of their time. So do not
-  stop at the first payment that you know, and look at the field `more`. It is `true` when
-  the list may be incomplete.
-- A node can send anything. So check the type and the length of every value before you use or
-  print it, take at most as many entries as you asked for, and limit the time and the size
-  of the whole answer. A timeout for each read is not enough. Do not follow redirects,
-  because a node could send your program to an address in your own network. An error message
-  can contain text of the node too, so limit its length, and test that your program can
-  print any character.
-- A node can put a real payment into the list of another address. So never remember a block
-  as unimportant for all your addresses, only for the one that you have checked.
-- One node can list many payments that do not exist. So first check the ones that enough
-  nodes name, and limit the time for the others. If too few nodes give a list, try again
-  before the next step.
-- Take the hash of the payment from the report of `verify-segment`, not from the list. A
-  node can list one payment with several hashes.
-- Every step of `watch` drops as many old momentums as it adds. So first check the payments,
-  and take the next step only when they are recorded. Otherwise a payment can get too old
-  to be checked while your database does not work.
-- `fetch-bundle` exits with 1 after any failure, for example when a node does not answer. That
-  does not mean that the payment is wrong. Try again later.
-- [Verification reports](verification-reports.md) describes the fields and reasons.
 
 ## Connect a payment with an order
 
@@ -341,8 +325,7 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   your bookkeeping.
 - Mark the order as paid in the transaction that records the payment. Then a crash
   cannot separate the two. Do it only if `new` is 1, so that it happens once. Add this code
-  before you start the program for the first time. A payment that is recorded without it never
-  reaches your orders.
+  [before the first start](#the-program).
 - Deliver what your own table says, not what the program prints. It prints `paid:` after it has
   recorded the payment. If it crashes in between, the line never appears. After you have put
   back a copy of `shop.db`, the line appears again.
@@ -351,6 +334,41 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
 - Calculate prices with integers or `Decimal`. `1.1 * 10**8` is 110000000.00000001, and an
   exact payment would be too small. ZNN and QSR have 8 decimals, and another token can
   have another number.
+
+## Keep it running
+
+A program that you start in a terminal ends with the terminal. On Linux with systemd, save this
+as `/etc/systemd/system/shop.service`, with your user, your folders and your version:
+
+```ini
+[Unit]
+Description=Payments of the shop
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=shop
+WorkingDirectory=/home/shop/payments
+Environment=PATH=/home/shop/zenon-spv-v0.1.0-rc4-linux-amd64:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -u shop.py
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`sudo systemctl enable --now shop` starts it, now and after each start of the computer, and
+`journalctl -u shop -f` shows what it prints. Stop it with `sudo systemctl stop shop` before you
+change something. On macOS (launchd) and Windows (Task Scheduler) a service needs the same: the
+folder with `shop.py`, a `PATH` with the programs, and a restart after a failure.
+
+- **Every day,** look at the new lines, and make [a copy](#keep-copies-and-move-to-another-computer).
+  The [table](#when-a-payment-does-not-arrive) explains the lines. One with `later:` now and then
+  is normal.
+- **Every month,** see whether new copies arrive and whether there is a [new
+  release](https://github.com/edgepillar/zenon-spv/releases), and receive the waiting payments with
+  a wallet.
 
 ## Keep copies and move to another computer
 
@@ -372,10 +390,14 @@ target.close(), source.close()
 work.rename(Path(sys.argv[1], work.name.replace("unfinished", "shop")))
 ```
 
-Run it every day in the folder of the shop, for example with cron. The shop can keep running.
-Name a folder on another disk or computer, as in `python3 backup.py /mnt/disk/copies`. Create
-`copies` on that disk yourself, one folder for each shop. Then a run fails when the disk is
-missing, and two shops cannot mix their files.
+If your shop has more files, for example a module of your own, add their names to the list. Run
+it every day in the folder of the shop. The shop can keep running. Name a folder on another disk
+or computer. Create `copies` on that disk yourself, one folder for each shop. Then a run fails
+when the disk is missing, and two shops cannot mix their files. In a crontab the line is:
+
+```
+15 4 * * * cd /home/shop/payments && /usr/bin/python3 backup.py /mnt/disk/copies
+```
 
 Each run adds a folder `shop-…` of about 4 MB with all six files. Keep several of them, and
 look now and then whether new ones arrive. A folder `unfinished-…` is from a run that failed,
@@ -397,11 +419,13 @@ because an older one does not know the latest payments. If the program then prin
    the payments in between. An older one is safe.
 4. The copy does not know what happened since then. Before you start, enter your own orders
    since the copy again, with their addresses. Otherwise their payments can get too old to be
-   checked. Also switch off automatic delivery, because the program prints `paid:` again for
-   the payments since the copy.
+   checked. Also switch off automatic delivery, because the payments since the copy count again,
+   and the copy does not know which parcels have left.
 5. Start `shop.py` in that folder, and set up the daily copies there.
-6. Wait until `the newest momentum is … minutes old` no longer appears. Then compare each line
-   with `paid:` with your mail or your shipping list, and switch automatic delivery on again.
+6. Wait until `the newest momentum is … minutes old` no longer appears. Then compare every
+   order that your table calls paid but not sent with your mail or your shipping list. A parcel
+   that left after the copy is not marked as sent in it. After that, switch automatic delivery on
+   again.
 
 ## Update to a new version
 
@@ -506,6 +530,7 @@ reason below.
 | `later:` with `exit 64`, or `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. Or one of the settings at the top is mistyped. |
 | `later: [Errno 2]` or `later: [WinError 2]` | The programs are not in `PATH`, for example in a service. |
 | `rows with the amount 0` | An older `shop.py` has written to `shop.db`. The program stops, because such a row can hide a real payment. Do step 6 of [the update](#update-to-a-new-version). |
+| `runs already in this folder` | You have started `shop.py` a second time, for example by hand while a service runs it. The second one stops. |
 | `is mistyped` | `SHOP` still contains the example, or `SHOP` or `TOKEN` has a typing mistake. The program stops. |
 | `later: name …` with `is not defined` | A setting is missing at the top. Compare the settings with those on this page. |
 | `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
@@ -515,6 +540,7 @@ reason below.
 | `is older than the state` | The payment was confirmed before the first momentum in the state. For the old payments of an address this is normal when you start. If one should be in `shop.db`, [check older payments](#check-older-payments). |
 | `ReasonMissingProof` | If the payer is an embedded contract (`z1qxemdedded…`), the payment can be real. Some momentums [do not name such a payment](contract-batches.md#sends-that-no-momentum-names), and this version cannot check it. Look it up in an explorer or in a node of your own, and settle the order by hand. For any other payer, a node named a wrong momentum, and the entry of the other node counts. |
 | `ReasonProtocolProfileRequired` or `ReasonProtocolProfileCoverage` | The network has started version 2 momentums, or your profile for them has ended. New payments wait. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2). Then use the three new files: `ANCHOR = ["--genesis-config", "anchor-v2.json"]` and `STATE = ["--state", "state-v2.json", *ANCHOR, "--retain-headers", "4096", "--protocol-profile", "activation-v2.json"]`. Name them in `backup.py` too. |
+| `later:` with any other text | This pass has failed, and the program tries again. The state stays as it is, so no payment gets lost. If it goes on for hours, [open an issue](https://github.com/edgepillar/zenon-spv/issues) with this line. |
 
 If your nodes did supply made-up momentums, they are in `state.json`. Choose other nodes
 for `PEERS`, and [start again from an older
@@ -560,3 +586,35 @@ wallet has received the payments, the program finds them among the blocks of you
   producers](producer-set-verification.md#11-known-producers) and the [trust
   model](trust-model.md#what-accept-does-not-prove).
 - **Your balance.** The tokens of a confirmed payment wait until a wallet receives them.
+
+## In another language
+
+A program in another language needs the same steps. These points are easy to miss:
+
+- Exit code 0 of `verify-segment` means only that this block is in the chain you follow.
+  Compare `to_address`, `token_standard`, `amount` and `block_type` yourself. Type 2 is a
+  payment of a user, and type 4 one of an embedded contract, for example a reward. Type 4
+  has no signature, so do not require `SIGNATURE_AUTHENTICITY` for it. Some payments of type
+  4 [cannot be checked](contract-batches.md#sends-that-no-momentum-names).
+- A node lists waiting payments in the order of their hashes, not of their time. So do not
+  stop at the first payment that you know, and look at the field `more`. It is `true` when
+  the list may be incomplete.
+- A node can send anything. So check the type and the length of every value before you use or
+  print it, take at most as many entries as you asked for, and limit the time and the size
+  of the whole answer. A timeout for each read is not enough. Do not follow redirects,
+  because a node could send your program to an address in your own network. An error message
+  can contain text of the node too, so limit its length, and test that your program can
+  print any character.
+- A node can put a real payment into the list of another address. So never remember a block
+  as unimportant for all your addresses, only for the one that you have checked.
+- One node can list many payments that do not exist. So first check the ones that enough
+  nodes name, and limit the time for the others. If too few nodes give a list, try again
+  before the next step.
+- Take the hash of the payment from the report of `verify-segment`, not from the list. A
+  node can list one payment with several hashes.
+- Every step of `watch` drops as many old momentums as it adds. So first check the payments,
+  and take the next step only when they are recorded. Otherwise a payment can get too old
+  to be checked while your database does not work.
+- `fetch-bundle` exits with 1 after any failure, for example when a node does not answer. That
+  does not mean that the payment is wrong. Try again later.
+- [Verification reports](verification-reports.md) describes the fields and reasons.

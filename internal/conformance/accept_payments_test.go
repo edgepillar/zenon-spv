@@ -3,6 +3,7 @@
 package conformance_test
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
@@ -317,7 +318,7 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 		replace(change[0], change[1])
 		out := pass()
 		for i, amount := range []string{"1000", "2000"} {
-			if !strings.Contains(out, fmt.Sprintf("not counted: %s %s by %v in block %v\n", amount, token, payments[i]["address"], payments[i]["hash"])) {
+			if !strings.Contains(out, fmt.Sprintf("not counted: %s %s by %v to %s in block %v\n", amount, token, payments[i]["address"], shopAddress, payments[i]["hash"])) {
 				t.Errorf("with %s, payment %d: %s", change[1], i+1, out)
 			}
 		}
@@ -718,6 +719,57 @@ func TestDocumentedPaymentProgramWithSeveralAddresses(t *testing.T) {
 	count("the other address last", open(shopAddress, other), 1, 4) // the made-up hash
 	// The next pass of the same process checks only the made-up hash again.
 	count("two passes", open(other, other, shopAddress), 2, 7)
+}
+
+// A service runs the program, and the owner starts it by hand as well. The second one must stop.
+// After a crash of the first one, the lock must be free at once.
+func TestDocumentedPaymentProgramRunsOnlyOnce(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.follow(5019)
+	single := p.text
+	const end = "            print(\"later:\", error)\n"
+	p.replace(end+"        break\n", end+"        print(\"waiting\", flush=True)\n        sys.stdin.read()\n")
+	if err := os.WriteFile(filepath.Join(p.dir, "first.py"), []byte(p.text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.text = single
+	first := exec.Command(p.python, "first.py")
+	first.Dir, first.Env = p.dir, p.environment()
+	if _, err := first.StdinPipe(); err != nil { // open until the end, so that it waits
+		t.Fatal(err)
+	}
+	stdout, err := first.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Process.Kill(); _ = first.Wait() }()
+	said := ""
+	for lines := bufio.NewScanner(stdout); lines.Scan() && lines.Text() != "waiting"; {
+		said += lines.Text() + "\n"
+	}
+	if strings.Count(said, "paid: ") != 2 {
+		t.Fatalf("the first program: %s", said)
+	}
+	p.database("DELETE FROM payments") // so a second program would have something to do
+	if out, err := p.start(); err == nil || strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "shop.py runs already in this folder") {
+		t.Errorf("a second program: %v: %s", err, out)
+	}
+	if rows := p.database("SELECT * FROM payments"); rows != "" {
+		t.Errorf("a second program recorded %s", rows)
+	}
+	if !strings.Contains(p.page, "\n| `runs already in this folder` |") {
+		t.Error("the page does not explain the message")
+	}
+	if err := first.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = first.Wait()
+	if out := p.pass(); strings.Count(out, "paid: ") != 2 {
+		t.Errorf("after a crash: %s", out)
+	}
 }
 
 // An owner can put back an older state while the program runs. The program must then check the

@@ -10,8 +10,9 @@ confirms. A result of `ACCEPT` covers only what it lists under `proven`. It says
 nothing about balances or finality.
 
 **New here?** The [quickstart](#quickstart) takes a few minutes and ends with
-[a real payment](#try-it-against-live-mainnet). [Start here](docs/README.md#start-here)
-shows the shortest way to use the programs in your own, or to check the release.
+[a real payment](#try-it-against-live-mainnet). To accept payments in a shop, follow [this
+guide](docs/accept-payments.md). [Start here](docs/README.md#start-here) shows the shortest
+way to everything else, for example to check the release.
 
 This module is the implementation. The [verification contract](docs/verification-contract.md) defines current guarantees; the sibling [`zenon-spv-vault`](https://github.com/0x3639/zenon-spv-vault) provides design history and upstream context. See the [development roadmap](docs/native-roadmap.md) for the staged product and research tracks.
 
@@ -129,8 +130,8 @@ for this terminal. The commands in the guides need that.
 **Download them** from the
 [pre-release](https://github.com/edgepillar/zenon-spv/releases/tag/v0.1.0-rc4). It has files
 for Linux, macOS and Windows on amd64 and for Linux on arm64. On Linux and macOS, enter your
-system in the first line: `linux-amd64`, `linux-arm64` or `darwin-amd64`. The check must
-print `OK`:
+system in the first line: `linux-amd64`, `linux-arm64` or `darwin-amd64`. The last one also
+runs on Apple Silicon, with Rosetta 2. The check must print `OK`:
 
 ```sh
 NAME=zenon-spv-v0.1.0-rc4-linux-amd64

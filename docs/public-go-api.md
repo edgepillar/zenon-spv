@@ -134,11 +134,11 @@ an error until you review them again and store the new pin.
 `watch` itself does not take the list. It only follows the headers, and the state file does
 not name the list.
 
-After a stop of more than eleven hours, `watch` catches up faster than your program can
-check, and drops momentums whose payments nobody has checked. Then follow the chain in steps:
-run `watch --once --batch-size 1000`, check the payments, and repeat until it no longer
-advances. If your database or the evidence for a payment fails, try again before the next
-step.
+After a stop of more than eleven hours, or after you have put back an older state, `watch`
+catches up faster than your program can check, and drops momentums whose payments nobody has
+checked. Then follow the chain in steps. First check the payments in the state, then run
+`watch --once --batch-size 1000`, and repeat both until it no longer advances. If your
+database or the evidence for a payment fails, try again before the next step.
 
 Make copies of the state file and of your database together. If you go on from a copy, the
 state must not be newer than the database. Otherwise the payments in between are left out. See
