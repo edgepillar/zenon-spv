@@ -311,14 +311,15 @@ func TestDocumentedPaymentProgram(t *testing.T) {
 	// The same payments do not count if the shop has another address or token, or if their
 	// blocks have another type. The program must say so, because customers mix up tokens.
 	const token, otherToken = "zts1znnxxxxxxxxxxxxx9z4ulx", "zts1qsrxxxxxxxxxxxxxmrhjll"
-	for _, change := range [][2]string{{shopAddress, "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"}, {token, otherToken}, {"not in (2, 4)", "not in (4, 5)"}} {
+	const other = "z1qzlytaqdahg5t02nz5096frflfv7dm3y7yxmg7"
+	for _, change := range [][3]string{{shopAddress, other, "not a payment to " + other}, {token, otherToken, "not counted"}, {"not in (2, 4)", "not in (4, 5)", "not counted"}} {
 		if err := os.Remove(filepath.Join(dir, "shop.db")); err != nil {
 			t.Fatal(err)
 		}
 		replace(change[0], change[1])
 		out := pass()
 		for i, amount := range []string{"1000", "2000"} {
-			if !strings.Contains(out, fmt.Sprintf("not counted: %s %s by %v to %s in block %v\n", amount, token, payments[i]["address"], shopAddress, payments[i]["hash"])) {
+			if !strings.Contains(out, fmt.Sprintf("%s: %s %s by %v to %s in block %v\n", change[2], amount, token, payments[i]["address"], shopAddress, payments[i]["hash"])) {
 				t.Errorf("with %s, payment %d: %s", change[1], i+1, out)
 			}
 		}
@@ -674,7 +675,7 @@ func TestDocumentedPaymentProgramWithSeveralAddresses(t *testing.T) {
 		p.database("DELETE FROM payments")
 		asked, evidence = nil, 0
 		out := p.pass()
-		if strings.Count(out, "paid: ") != 2 || strings.Count(out, "not counted: ") != uncounted || strings.Count(out, "\n") != 2+uncounted {
+		if strings.Count(out, "paid: ") != 2 || strings.Count(out, "not a payment to "+other+": ") != uncounted || strings.Count(out, "\n") != 2+uncounted {
 			t.Errorf("%s: %s", name, out)
 		}
 		if rows := p.database("SELECT momentum, amount FROM payments ORDER BY momentum"); rows != "(5003, 1000) (5007, 2000)" {
@@ -727,7 +728,7 @@ func TestDocumentedPaymentProgramRunsOnlyOnce(t *testing.T) {
 	p := newShopProgram(t, true)
 	p.follow(5019)
 	single := p.text
-	const end = "            print(\"later:\", error)\n"
+	const end = "                pass  # the output goes to a file, and the disk is full\n"
 	p.replace(end+"        break\n", end+"        print(\"waiting\", flush=True)\n        sys.stdin.read()\n")
 	if err := os.WriteFile(filepath.Join(p.dir, "first.py"), []byte(p.text), 0o600); err != nil {
 		t.Fatal(err)
@@ -769,6 +770,44 @@ func TestDocumentedPaymentProgramRunsOnlyOnce(t *testing.T) {
 	_ = first.Wait()
 	if out := p.pass(); strings.Count(out, "paid: ") != 2 {
 		t.Errorf("after a crash: %s", out)
+	}
+	// Without the right to write, a lock would not keep a second program out.
+	lock := filepath.Join(p.dir, "shop.lock")
+	if err := os.Chmod(lock, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if file, err := os.OpenFile(lock, os.O_WRONLY, 0); err == nil { // for example as root
+		_ = file.Close()
+	} else if out, err := p.start(); err == nil || strings.Count(out, "\n") != 1 || !strings.Contains(out, "it cannot write here: ") {
+		t.Errorf("a lock that cannot be written: %v: %s", err, out)
+	}
+	if err := os.Chmod(lock, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The output goes to a file on the same disk as the state, and the disk is full. The program must
+// go on, so that it recovers when there is space again.
+func TestDocumentedPaymentProgramWithoutSpaceForItsOutput(t *testing.T) {
+	p := newShopProgram(t, true)
+	full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer func() { _ = full.Close() }()
+	p.follow(5019)
+	for range 2 { // one payment in each pass, because printing it fails
+		if err := os.WriteFile(filepath.Join(p.dir, "shop.py"), []byte(p.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(p.python, "-u", "shop.py")
+		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = p.dir, p.environment(), full, full
+		if err := cmd.Run(); err != nil {
+			t.Errorf("the program ends: %v", err)
+		}
+	}
+	if rows := p.database("SELECT momentum, amount FROM payments ORDER BY momentum"); rows != "(5003, 1000) (5007, 2000)" {
+		t.Errorf("recorded %s", rows)
 	}
 }
 
@@ -856,7 +895,10 @@ func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
 	invented["height"], invented["hash"] = 77, strings.Repeat("11", 32) // the nodes have no block 77
 	misplaced["hash"] = strings.Repeat("22", 32)
 	misplaced["confirmationDetail"] = map[string]any{"momentumHeight": 5002}
-	p.nodes = p.withNodes(paymentNode(t, p.peer.url, []map[string]any{misplaced, invented}, nil, ""), paymentNode(t, p.peer.url, []map[string]any{misplaced, p.payments[1]}, nil, ""))
+	// Two of the three nodes are enough, so the one with the invented block cannot stop anything.
+	honest := []map[string]any{misplaced, p.payments[1]}
+	nodes := paymentNode(t, p.peer.url, []map[string]any{misplaced, invented}, nil, "") + "," + paymentNode(t, p.peer.url, honest, nil, "") + "," + paymentNode(t, p.peer.url, honest, nil, "")
+	p.replace(`"`+p.nodes+`"]`, `"`+nodes+`", "--quorum", "2"]`)
 	p.peer.frontier.Store(5019)
 	out := ""
 	for range 6 {
@@ -878,6 +920,63 @@ func TestDocumentedPaymentProgramGoesOnAfterWrongHints(t *testing.T) {
 	p.nodes = p.withNodes(paymentNode(t, p.peer.url, []map[string]any{mixed}, nil, ""), paymentNode(t, p.peer.url, p.payments[:1], nil, ""))
 	if out := p.pass(); !strings.Contains(out, "not counted: 2000 ") || !strings.Contains(out, "paid: 1000 ") {
 		t.Errorf("a wrong block with the hash of a payment: %s", out)
+	}
+}
+
+// With two nodes, one of them can leave a payment out of its lists and refuse the evidence. Only
+// the other one then names the payment. The state must wait, and say so. The same holds when the
+// verifier ends without a report, for example because the memory is full.
+func TestDocumentedPaymentProgramKeepsAHiddenPayment(t *testing.T) {
+	first := newShopProgram(t, true)
+	for _, test := range []struct{ name, from, to, evidence string }{
+		{"one node hides it", "", "", "ledger.getAccountBlocksByHeight"},
+		{"the verifier crashes", "    result = subprocess.run(command, ", "    crash = [sys.executable, \"-c\", \"import os; os._exit(2)\"]\n    result = subprocess.run(crash if command[1] == \"verify-segment\" else command, ", ""},
+	} {
+		p := first.another(t, true)
+		p.shorten(8, 2)
+		p.follow(5013)
+		named := paymentNode(t, p.peer.url, p.payments, nil, "")
+		p.nodes = p.withNodes(named, paymentNode(t, p.peer.url, p.payments[1:], nil, test.evidence))
+		if test.from != "" {
+			p.replace(test.from, test.to)
+		}
+		p.peer.frontier.Store(5019)
+		out := ""
+		for range 4 {
+			out = p.pass()
+		}
+		if !strings.Contains(out, "\nlater: the state stays as it is") || strings.Contains(out, "older than the state") || strings.Contains(out, "paid: ") {
+			t.Errorf("%s: %s", test.name, out)
+		}
+		if test.from != "" {
+			p.replace(test.to, test.from)
+		}
+		p.nodes = p.withNodes(named, paymentNode(t, p.peer.url, p.payments[1:], nil, ""))
+		out = ""
+		for range 4 {
+			out += p.pass()
+		}
+		if strings.Count(out, "paid: 1000 ") != 1 || strings.Count(out, "paid: 2000 ") != 1 || strings.Contains(out, "later: ") {
+			t.Errorf("%s, and then no more: %s", test.name, out)
+		}
+	}
+}
+
+// While too few known producers sign, no payment counts, and the state still moves on. The
+// program must then name each payment that has become too old.
+func TestDocumentedPaymentProgramNamesPaymentsThatGetTooOld(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.shorten(8, 2)
+	p.follow(5013)
+	p.nodes = p.withNodes(paymentNode(t, p.peer.url, p.payments[:1], nil, ""), paymentNode(t, p.peer.url, p.payments[:1], nil, ""))
+	p.replace(`["known_producers"]["through_height"] or 0`, `["known_producers"]["through_height"] and 0`)
+	p.peer.frontier.Store(5019)
+	out := ""
+	for range 4 {
+		out += p.pass()
+	}
+	if strings.Contains(out, "paid: ") || !strings.Contains(out, " in momentum 5003 is older than the state, so it is not checked\n") {
+		t.Errorf("with too few producers: %s", out)
 	}
 }
 
@@ -913,11 +1012,12 @@ func TestDocumentedPaymentProgramWithABadNode(t *testing.T) {
 		t.Error("the page does not explain the message")
 	}
 
-	// With two nodes, only the honest one names the payment. It gets its turn although the time
-	// is never enough for all, here for two of four.
+	// Only one honest node names the payment. It gets its turn although the time is never enough
+	// for all, here for two of four.
 	p = p.another(t, true)
 	p.follow(5019)
-	p.nodes = p.withNodes(paymentNode(t, p.peer.url, invented[:3], nil, ""), paymentNode(t, p.peer.url, p.payments[:1], nil, ""))
+	nodes = paymentNode(t, p.peer.url, invented[:3], nil, "") + "," + paymentNode(t, p.peer.url, p.payments[:1], nil, "") + "," + paymentNode(t, p.peer.url, nil, nil, "")
+	p.replace(`"`+p.nodes+`"]`, `"`+nodes+`", "--quorum", "2"]`)
 	p.replace("time.monotonic() - started > 60:", "(tries.append(text) or len(tries) > 2):")
 	p.replace("done = set()", "tries, done = [], set()")
 	p.replace("            check_payments(db, SHOP)\n", `            for _ in range(30):
@@ -1012,6 +1112,13 @@ func TestDocumentedPaymentProgramWithOddAnswers(t *testing.T) {
 		}
 	}
 
+	// A node that is slow without an error. Here every list takes longer than the limit.
+	p.replace("begun > 30:", "begun > 0:")
+	if out := pass(paymentNode(t, p.peer.url, p.payments, nil, "")); len(regexp.MustCompile("(?m)^http[^ ]+ needed [0-9]+ seconds for a list$").FindAllString(out, -1)) != 3 || strings.Count(out, "paid: ") != 2 {
+		t.Errorf("slow nodes: %s", out)
+	}
+	p.replace("begun > 0:", "begun > 30:")
+
 	// An answer that never ends, and an endless list.
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"result":`))
@@ -1049,7 +1156,7 @@ func TestDocumentedPaymentProgramWithOddAnswers(t *testing.T) {
 			t.Errorf("only the bad node gives a list: %s", out)
 		}
 	}
-	for _, row := range []string{"| `gives no list of payments` |", "| `later: too few nodes give a list` |"} {
+	for _, row := range []string{"| `not a payment to` |", "| `needed … seconds for a list` |", "| `gives no list of payments` |", "| `later: too few nodes give a list` |"} {
 		if !strings.Contains(p.page, row) {
 			t.Errorf("the page lacks the row %s", row)
 		}
