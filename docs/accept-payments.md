@@ -327,7 +327,9 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   `SHOP` can then be any of your addresses. In `check_payments`, `address` is the one that the
   customer has paid to. Call `check(address)` when you create an order, because one mistyped
   address stops all of them. It ends the program with `SystemExit`, so catch that in a web
-  service.
+  service. Each open address takes a few seconds in every pass, and one answer that fails
+  repeats the pass for all of them. So close an order that nobody has paid after some days, and
+  do not check its address any longer.
 - Or ask the customer to put the order number into the data field of the payment. The
   SHA3-256 hash of that text is `data_hash`, in Python
   `hashlib.sha3_256(b"order 1234").hexdigest()`.
@@ -341,6 +343,9 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   cannot separate the two. Do it only if `new` is 1, so that it happens once. Add this code
   before you start the program for the first time. A payment that is recorded without it never
   reaches your orders.
+- Deliver what your own table says, not what the program prints. It prints `paid:` after it has
+  recorded the payment. If it crashes in between, the line never appears. After you have put
+  back a copy of `shop.db`, the line appears again.
 - Do not delete a row of `shop.db`, for example after a refund. While the state holds the
   payment, the program would record it again.
 - Calculate prices with integers or `Decimal`. `1.1 * 10**8` is 110000000.00000001, and an
