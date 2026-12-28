@@ -327,7 +327,8 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   repeats the pass for all of them. So close an order that nobody has paid after some days, and
   do not check its address any longer. Count these days up to the time of the `oldest`
   momentum in `inspect-state`, not up to now. Only then the program has checked every payment
-  from before the end. An order that is closed earlier can miss its payment.
+  from before the end. An order that is closed earlier can miss its payment. After that time,
+  keep the address for one more complete pass: it names a payment that has become too old.
 - Or ask the customer to put the order number into the data field of the payment. The
   SHA3-256 hash of that text is `data_hash`, in Python
   `hashlib.sha3_256(b"order 1234").hexdigest()`.
