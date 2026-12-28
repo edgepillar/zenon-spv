@@ -231,25 +231,27 @@ def check_payments(db, address):
     enough = int(PEERS[PEERS.index("--quorum") + 1]) if "--quorum" in PEERS else len(NODES)
     if lists < enough:
         raise RuntimeError("too few nodes give a list of payments")
-    stay, started = False, time.monotonic()
+    stay, late, started = False, False, time.monotonic()
     # A single node can name payments that do not exist. So the ones that enough nodes name come first,
     # and the others in a random order, so that a node cannot always keep the same one waiting.
     for text in sorted(found, key=lambda text: (-found[text], random.random())):
         name, payer, height, confirmed = text.split()
-        # All but enough nodes can be down or wrong. A payment that more of them name can be real.
-        real, confirmed = found[text] > len(NODES) - enough, int(confirmed)
+        # All but enough nodes can be down or wrong. If more of them name a payment, it can be real.
+        real, confirmed = found[text] >= min(enough, len(NODES) - enough + 1), int(confirmed)
         if (address, name) in done or db.execute("SELECT 1 FROM payments WHERE hash = ?", (name,)).fetchone():
             continue
         if confirmed < first:
-            if real and (address, name) not in older:
+            if real and (address, name) not in older and len(older) < 10_000:  # a node can invent many
                 print(f"block {height} of {payer} to {address} in momentum {confirmed} is older than the state, so it is not checked")
                 older.add((address, name))
             continue
         if confirmed > last:
             continue  # too early
-        if not real and time.monotonic() - started > 60:
-            print("no time for more payments that only a few nodes name")
-            break
+        if found[text] < enough and time.monotonic() - started > 60:
+            if not late:
+                print("no time for more payments that only a few nodes name")
+            late, stay = True, stay or real and confirmed < first + STEP  # the next step can drop its momentum
+            continue
         try:
             block, momentum = verified(payer, height, confirmed)
             real = True
@@ -323,9 +325,9 @@ The program knows who paid, not what for. These rules avoid the usual mistakes:
   address stops all of them. It ends the program with `SystemExit`, so catch that in a web
   service. Each open address takes a few seconds in every pass, and one answer that fails
   repeats the pass for all of them. So close an order that nobody has paid after some days, and
-  do not check its address any longer. Count these days up to the time of the `tip` in
-  `inspect-state`, not up to now. After a pause, the payments of the pause still wait, and an
-  order that is closed too early misses its payment.
+  do not check its address any longer. Count these days up to the time of the `oldest`
+  momentum in `inspect-state`, not up to now. Only then the program has checked every payment
+  from before the end. An order that is closed earlier can miss its payment.
 - Or ask the customer to put the order number into the data field of the payment. The
   SHA3-256 hash of that text is `data_hash`, in Python
   `hashlib.sha3_256(b"order 1234").hexdigest()`.
@@ -492,8 +494,9 @@ Older copies of the Python program have these faults:
   payments or record them with the amount 0.
 - **Before 28 December 2026:** with several addresses, one node can make it record a real
   payment with the amount 0.
-- **Before 29 December 2026:** with two nodes, one of them can hide a payment until it is too
-  old to be checked. The program names the payment only while it is still in the state.
+- **Before 29 December 2026:** if all nodes must answer, as with two nodes, one of them can
+  hide a payment until it is too old to be checked. The program names the payment only while it
+  is still in the state.
 
 ## Check older payments
 
@@ -530,7 +533,7 @@ reason below.
 | --- | --- |
 | nothing | It is too early, or the payment went to another address. |
 | `not counted:` | The block is confirmed, but it pays in another token, for example QSR instead of ZNN, or nothing. The line shows the amount and the token. It is not in `shop.db`, so this line appears again after each start. If `SHOP` or `TOKEN` was wrong, correct it and start the program again. Then it counts the payments that the state still holds. The ones that it has counted in the wrong token stay in `shop.db`, so look at the lines with `paid:` too. |
-| `not a payment to` | A node has listed a payment under a wrong address. The line shows the right one. If that is yours too, the payment counts there. You need not do anything. |
+| `not a payment to` | A node has listed a payment under a wrong address. The line shows the right one. If that is yours too, the program checks the payment there. You need not do anything. |
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `gives no list of payments` | This node does not answer, or it sends something else than a list. The others are enough if they reach the quorum. If it goes on, replace the node. |
 | `needed … seconds for a list` | The node is slow, or it delays you on purpose. With many addresses this adds up to hours. If it goes on, replace the node. |
@@ -552,7 +555,7 @@ reason below.
 | `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
 | `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Make the column `amount` with the type `TEXT`, store `str(amount)`, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. Do this before you accept such a token, because the program does not go on without recording the payment. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state, and new payments wait. Stop the program, and [find out who is right](anchor-configuration.md#start-again-from-an-older-momentum). That page also shows how to go on if the network has replaced its last momentums. |
-| `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. If other nodes give the same message, too few producers of the list are still active. Then make a [new list](producer-set-verification.md#11-known-producers). If this has lasted for more than eight hours, [check older payments](#check-older-payments) afterwards. |
+| `too few known producers` | Your nodes may supply made-up momentums. Stop the program and use other nodes. Do not make a new list with the old ones, because it would contain their keys. If other nodes give the same message, too few producers of the list are still active. Then make a [new list](producer-set-verification.md#11-known-producers). If this has lasted for more than eight hours, or the program was still catching up, [check older payments](#check-older-payments) afterwards. |
 | `is older than the state` | The payment was confirmed before the first momentum in the state. For the old payments of an address this is normal when you start. If one should be in `shop.db`, [check older payments](#check-older-payments). |
 | `ReasonMissingProof` | If the payer is an embedded contract (`z1qxemdedded…`), the payment can be real. Some momentums [do not name such a payment](contract-batches.md#sends-that-no-momentum-names), and this version cannot check it. Look it up in an explorer or in a node of your own, and settle the order by hand. For any other payer, a node named a wrong momentum, and the entry of the other node counts. |
 | `ReasonProtocolProfileRequired` or `ReasonProtocolProfileCoverage` | The network has started version 2 momentums, or your profile for them has ended. New payments wait. [Continue with a profile](header-versions.md#continue-after-a-network-starts-v2). Then use the three new files: `ANCHOR = ["--genesis-config", "anchor-v2.json"]` and `STATE = ["--state", "state-v2.json", *ANCHOR, "--retain-headers", "4096", "--protocol-profile", "activation-v2.json"]`. Name them in `backup.py` too. |

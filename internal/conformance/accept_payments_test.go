@@ -962,6 +962,54 @@ func TestDocumentedPaymentProgramKeepsAHiddenPayment(t *testing.T) {
 	}
 }
 
+// With a quorum of two, two of four nodes may be down. Then the two that name a payment are
+// enough to keep the state while the evidence is missing.
+func TestDocumentedPaymentProgramKeepsAPaymentThatAQuorumNames(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.shorten(8, 2)
+	p.follow(5013)
+	const evidence = "ledger.getAccountBlocksByHeight"
+	named := paymentNode(t, p.peer.url, p.payments, nil, evidence) + "," + paymentNode(t, p.peer.url, p.payments, nil, evidence)
+	hidden := paymentNode(t, p.peer.url, nil, nil, evidence) + "," + paymentNode(t, p.peer.url, nil, nil, evidence)
+	p.replace(`"`+p.nodes+`"]`, `"`+hidden+","+named+`", "--quorum", "2"]`)
+	p.peer.frontier.Store(5019)
+	out := ""
+	for range 4 {
+		out = p.pass()
+	}
+	if !strings.Contains(out, "\nlater: the state stays as it is") || strings.Contains(out, "older than the state") {
+		t.Errorf("two of four nodes name the payments: %s", out)
+	}
+}
+
+// One of two nodes invents payments. It can stop the shop, as it can by not answering, but the
+// program must say so, and neither its time nor its memory may grow without a limit.
+func TestDocumentedPaymentProgramWithAFloodFromOneOfTwoNodes(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.follow(5019)
+	var recent, old []map[string]any
+	for i := range 6 {
+		row := maps.Clone(p.payments[0])
+		row["height"], row["hash"] = 77, fmt.Sprintf("%064x", i+1) // the nodes have no block 77
+		recent = append(recent, row)
+		row = maps.Clone(row)
+		row["confirmationDetail"] = map[string]any{"momentumHeight": 4000}
+		old = append(old, row)
+	}
+	honest := paymentNode(t, p.peer.url, p.payments, nil, "")
+	p.nodes = p.withNodes(paymentNode(t, p.peer.url, append(recent, p.payments...), nil, ""), honest)
+	p.replace("started > 60:", "started > 0:")
+	if out := p.pass(); strings.Count(out, "paid: ") != 2 || strings.Count(out, "no time for more payments") != 1 || strings.Contains(out, "block 77") || !strings.Contains(out, "\nlater: the state stays as it is") {
+		t.Errorf("invented payments: %s", out)
+	}
+	p.replace("started > 0:", "started > 60:")
+	p.replace("len(older) < 10_000:", "len(older) < 3:")
+	p.nodes = p.withNodes(paymentNode(t, p.peer.url, append(old, p.payments...), nil, ""), honest)
+	if out := p.pass(); strings.Count(out, "older than the state") != 3 || strings.Count(out, "\n") != 3 {
+		t.Errorf("invented old payments: %s", out)
+	}
+}
+
 // While too few known producers sign, no payment counts, and the state still moves on. The
 // program must then name each payment that has become too old.
 func TestDocumentedPaymentProgramNamesPaymentsThatGetTooOld(t *testing.T) {
