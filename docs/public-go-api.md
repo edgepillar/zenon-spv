@@ -44,9 +44,11 @@ an address. Each entry has the payer's `address`, the `height` and the `hash` of
 block, and the momentum in `confirmationDetail.momentumHeight`. For a known hash,
 `ledger.getAccountBlockByHash` returns the same fields, and `confirmationDetail` is
 null until a momentum confirms the block. Then also compare the hash with `TargetHash`
-at the end. A wrong entry only makes the check fail. The list is not in the order of time,
-and it [leaves out payments](accept-payments.md#when-a-payment-does-not-arrive) when more
-than 500 wait. Its field `more` is then `true`.
+at the end. Ask several nodes, because one of them can leave out a payment, and check every
+entry that any of them names. A wrong entry only makes the check fail. The list is not in the
+order of time, and it [leaves out
+payments](accept-payments.md#when-a-payment-does-not-arrive) when more than 500 wait. Its
+field `more` is then `true`.
 
 **3. Collect the evidence** for this block:
 
@@ -139,6 +141,12 @@ catches up faster than your program can check, and drops momentums whose payment
 checked. Then follow the chain in steps. First check the payments in the state, then run
 `watch --once --batch-size 1000`, and repeat both until it no longer advances. If your
 database or the evidence for a payment fails, try again before the next step.
+
+While `watch` runs, the state also moves on when your program cannot check a payment. If the
+evidence for a payment keeps failing, the state drops its momentum after about eleven hours,
+and nobody has checked it. One of two nodes can cause this on purpose. So stop `watch` before
+that and find the node that fails, or let your program run `watch --once` itself, only after it
+has checked the payments. The [Python program](accept-payments.md#the-program) works like this.
 
 Make copies of the state file and of your database together. If you go on from a copy, the
 state must not be newer than the database. Otherwise the payments in between are left out. See
