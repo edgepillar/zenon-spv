@@ -95,8 +95,8 @@ STEP = 1000  # momentums for each pass, much less than the state retains
 NODES = PEERS[PEERS.index("--peers") + 1].split(",")
 
 
-def check(text):
-    """Stops the program if a z1... or zts1... text is mistyped."""
+def check(text, form="z1[0-9a-z]{38}"):
+    """Stops the program if an address is mistyped. A token has another form."""
     prefix, _, data = text.partition("1")
     values = ["qpzry9x8gf2tvdw0s3jn54khce6mua7l".find(c) for c in data]
     total = 1
@@ -104,7 +104,7 @@ def check(text):
         top, total = total >> 25, (total & 0x1FFFFFF) << 5 ^ value
         for bit, part in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
             total ^= part * (top >> bit & 1)
-    if total != 1 or -1 in values:
+    if total != 1 or -1 in values or not re.fullmatch(form, text):
         raise SystemExit(f"{text} is mistyped")
 
 
@@ -170,8 +170,8 @@ def hints(node, address, first):
 
 def listed(address, first):
     """The payments that the nodes name, and how many nodes name each one. Nothing of this is verified yet.
-    The second value is the number of nodes that gave a list."""
-    found, lists = collections.Counter(), 0
+    The second value is the number of nodes that gave a list, and the third tells whether all of these are complete."""
+    found, lists, whole = collections.Counter(), 0, True
     for node in NODES:
         begun = time.monotonic()
         try:
@@ -182,11 +182,12 @@ def listed(address, first):
             continue
         if not complete:
             print(node, "lists only some of the payments")
+            whole = False
         if time.monotonic() - begun > 30:
             print(node, f"needed {time.monotonic() - begun:.0f} seconds for a list")
         found.update(payments)
         lists += 1
-    return found, lists
+    return found, lists, whole
 
 
 def follow():
@@ -221,17 +222,18 @@ def verified(payer, height, momentum):
     return row["block"], row["momentum"]
 
 
+checked = set()  # the addresses that need no other look before the next step, each with the state
 done = set()  # what this process has printed and does not check again
 older = set()  # what it does not print again, but checks after you have put back an older state
 
 
-def check_payments(db, address):
-    first, last = checkable()
-    found, lists = listed(address, first)
+def check_payments(db, address, first, last):
+    """Records the payments to this address. The result is False if the next pass must look at it again."""
+    found, lists, whole = listed(address, first)
     enough = int(PEERS[PEERS.index("--quorum") + 1]) if "--quorum" in PEERS else len(NODES)
     if lists < enough:
         raise RuntimeError("too few nodes give a list of payments")
-    stay, late, started = False, False, time.monotonic()
+    stay, late, failed, started = False, False, not whole, time.monotonic()
     # A single node can name payments that do not exist. So the ones that enough nodes name come first,
     # and the others in a random order, so that a node cannot always keep the same one waiting.
     for text in sorted(found, key=lambda text: (-found[text], random.random())):
@@ -267,22 +269,42 @@ def check_payments(db, address):
                                  (block["hash"], amount, momentum["height"], momentum["timestamp_unix"], block["data_hash"])).rowcount
         except Refused as error:
             print(f"block {height} of {payer} to {address}:", error)
+            failed = True
             continue
         except Exception as error:
-            print(f"block {height} of {payer} to {address}:", error)
             db.rollback()  # Python 3.9 can leave the transaction open when a commit fails
-            stay = stay or real and confirmed < first + STEP  # the next step can drop its momentum
+            print(f"block {height} of {payer} to {address}:", error)
+            failed, stay = True, stay or real and confirmed < first + STEP  # the next step can drop its momentum
             continue
         if new:
             print("paid:", line)
     if stay:
         raise RuntimeError("the state stays as it is until the payments above are recorded")
+    return not (late or failed)
+
+
+def one_pass(db, addresses):
+    """Checks every address, also after one has failed, and takes the next step when none is left."""
+    first, last = checkable()
+    left = False
+    for address in addresses:
+        if (address, first, last) in checked:
+            continue  # it was checked since the last step, so only the ones that are left delay the next one
+        try:
+            if check_payments(db, address, first, last):
+                checked.add((address, first, last))
+        except Exception as error:
+            print(f"later: {error} ({address})")
+            left = True
+    if not left:
+        checked.clear()
+        follow()  # only now, because it drops old momentums
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(errors="backslashreplace")  # a character that this system cannot print must not stop the program
     sys.stderr = sys.stdout  # so that a file with the output also says why the program has stopped
-    check(SHOP), check(TOKEN)
+    check(SHOP), check(TOKEN, "zts1[0-9a-z]{22}")
     try:
         open("shop.lock", "a").close()  # an error if this program may not write here
         only = sqlite3.connect("shop.lock", timeout=0)
@@ -295,8 +317,7 @@ if __name__ == "__main__":
         raise SystemExit("shop.db has rows with the amount 0, which can hide real payments: see 'Update to a new version' on the page")
     while True:
         try:
-            check_payments(db, SHOP)
-            follow()  # only now, because it drops old momentums
+            one_pass(db, [SHOP])
         except Exception as error:
             try:
                 print("later:", error)
@@ -310,25 +331,33 @@ if __name__ == "__main__":
 The program knows who paid, not what for. These rules avoid the usual mistakes:
 
 - An order is paid when the sum of its payments reaches the price. Compare it yourself.
-- Give each order an address of its own. In each pass, check all open addresses one after
-  the other, and call `follow` only after the last one. In the last lines of the program,
-  with a function `open_addresses` of your own:
+- Give each order an address of its own. Write a function that returns a list with the texts of
+  all open addresses, above the line that begins with `if __name__`. With a table `orders` in
+  `shop.db`, for example:
 
   ```python
-              for address in open_addresses(db):
-                  check_payments(db, address)
-              follow()
+  def open_addresses(db):
+      return [row[0] for row in db.execute("SELECT address FROM orders WHERE open = 1")]
+  ```
+
+  In the last lines of the program, use it in the place of `[SHOP]`:
+
+  ```python
+              one_pass(db, open_addresses(db))
   ```
 
   `SHOP` can then be any of your addresses. In `check_payments`, `address` is the one that the
-  customer has paid to. Call `check(address)` when you create an order, because one mistyped
-  address stops all of them. It ends the program with `SystemExit`, so catch that in a web
-  service. Each open address takes a few seconds in every pass, and one answer that fails
-  repeats the pass for all of them. So close an order that nobody has paid after some days, and
+  customer has paid to. Call `check(address)` when you create an order, because the state cannot
+  go on while one address is mistyped. It ends the program with `SystemExit`, so catch that in a
+  web service. Each open address takes a few seconds. If one fails, the program still checks the
+  others, and tries only the failed one again before the next step. Until then newer payments
+  wait, for all addresses. So close an order that nobody has paid after some days, and
   do not check its address any longer. Count these days up to the time of the `oldest`
   momentum in `inspect-state`, not up to now. Only then the program has checked every payment
   from before the end. An order that is closed earlier can miss its payment. After that time,
-  keep the address for one more complete pass: it names a payment that has become too old.
+  keep the address until `oldest` has changed once more. In between, the program looks at it
+  again and names a payment that has become too old. Keep the address of a paid order just as
+  long, because a customer can pay twice. So mark an order as paid in another column than `open`.
 - Or ask the customer to put the order number into the data field of the payment. The
   SHA3-256 hash of that text is `data_hash`, in Python
   `hashlib.sha3_256(b"order 1234").hexdigest()`.
@@ -452,8 +481,9 @@ does not repair the other, so update both:
    program would count them again, and you could deliver twice.
 2. Keep `anchor.json`, `state.json`, `known-producers.json` and `shop.db`. `v0.1.0-rc4` uses
    the files of `v0.1.0-rc3` without a change.
-3. In a new terminal, `zenon-spv version` and `fetch-bundle version` must show the commit of
-   the newest release. For `v0.1.0-rc4` it begins with `24de9aa`. If not, install the new
+3. In a new terminal, `zenon-spv version` and `fetch-bundle version` must show the newest
+   release. For `v0.1.0-rc4`, the line `source:` has `git 24de9aa…` for the programs of the
+   archive, and `module v0.1.0-rc4` after `go install`. If not, install the new
    programs as in the [quickstart](../README.md#quickstart), and take the folder of the old
    ones out of `PATH`, also in a file such as `.zshrc` and in the settings of a service.
 4. Save the new `shop.py` and [`backup.py`](#keep-copies-and-move-to-another-computer). Enter
@@ -461,7 +491,8 @@ does not repair the other, so update both:
    version can have more. Then add your own code again, before you start the program: a
    payment that it records without your code never reaches your orders. In your own code
    inside `check_payments`, write `address` where an older program had `SHOP`. Otherwise the
-   payments of all addresses count for the order of one.
+   payments of all addresses count for the order of one. If you check several addresses, do not
+   copy your old last lines: [one line](#connect-a-payment-with-an-order) takes their place.
 5. If you have settled an order by hand because its payment was missing, mark it as settled in
    your own table. The new program can find that payment now, and you could deliver twice.
 6. Start `shop.py`. If it stops and names `rows with the amount 0`, an older program has
@@ -498,6 +529,9 @@ Older copies of the Python program have these faults:
 - **Before 29 December 2026:** if all nodes must answer, as with two nodes, one of them can
   hide a payment until it is too old to be checked. The program names the payment only while it
   is still in the state.
+- **Before 1 January 2027:** with several addresses, one that fails keeps the program from
+  checking the ones after it. With many addresses and a node that fails now and then, it hardly
+  goes on. No payment gets lost, but it can count hours later.
 
 ## Check older payments
 
@@ -538,21 +572,22 @@ reason below.
 | `the newest momentum is … minutes old` | New payments wait, because the nodes stand still or are far behind, or because the program is still catching up after a pause. Or the clock of this computer is wrong. Then payments count as usual. A negative number is a slow clock. |
 | `gives no list of payments` | This node does not answer, or it sends something else than a list. The others are enough if they reach the quorum. If it goes on, replace the node. |
 | `needed … seconds for a list` | The node is slow, or it delays you on purpose. With many addresses this adds up to hours. If it goes on, replace the node. |
-| `later: too few nodes give a list` | The same for so many nodes that the quorum is missing. New payments wait. |
+| `later: too few nodes give a list` | The same for so many nodes that the quorum is missing. New payments wait. If you check several addresses and the line always ends with the same one, that one can be mistyped. |
 | `lists only some of the payments` | New payments may be missing until a wallet receives the waiting ones. See the two limits below. |
 | `no time for more payments` | A node names many payments that the others do not know. The ones that enough nodes name count all the same. If this goes on, leave out one node after the other to find it. |
-| `later: the state stays as it is` | The program could not record a payment that soon gets too old to be checked. Repair what the lines above it name, for example the database or a node. New payments wait until then. |
+| `later: the state stays as it is` | The program could not record a payment that soon gets too old to be checked. Repair what the lines above it name, for example the database or a node. New payments wait until then, also the ones to other addresses. |
+| `later: check_payments()` | You have copied the last lines or the function `check_payments` of an older program. Take the ones of this page, and add only your own lines to them. For the last lines see [several addresses](#connect-a-payment-with-an-order). |
 | `later:` with `exit 2: ReasonMissingEvidence` at the end | `state.json` is missing. Put it back. If you make a new one as in [Prepare](#prepare), the program does not check the payments before it. |
 | `later:` with `exit 2` and any other text | A node does not answer, or the nodes disagree. The program continues when they agree again. If this goes on, the message names two nodes that disagree, for example `peer[3]` and `peer[1]`, the third and the first in `PEERS`. Leave out one after the other to find the wrong one. |
 | `later:` with `exit 70: genesis` | `anchor.json` is missing or damaged. Or the program was started in another folder, for example by a service. |
 | `later:` with `exit 70: known_producers` | `known-producers.json` is missing or damaged, or it names fewer producers than required. |
 | `later:` with `exit 70` and any other text | The state cannot be opened or saved, for example because the disk is full or another `watch` uses it. Or it is damaged, or belongs to another `anchor.json`. Then put back both from [a copy](#keep-copies-and-move-to-another-computer), and keep `shop.db`. |
-| `later:` with `exit 64`, or `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install that release or a later one. Or one of the settings at the top is mistyped. |
+| `later:` with `exit 64`, or `later: 'tip_timestamp_unix'` | The programs are older than `v0.1.0-rc3`. Install the newest release. Or one of the settings at the top is mistyped. |
 | `later: [Errno 2]` or `later: [WinError 2]` | The programs are not in `PATH`, for example in a service. |
 | `rows with the amount 0` | An older `shop.py` has written to `shop.db`. The program stops, because such a row can hide a real payment. Do step 6 of [the update](#update-to-a-new-version). |
 | `runs already in this folder` | You have started `shop.py` a second time, for example by hand while a service runs it. The second one stops. |
-| `is mistyped` | `SHOP` still contains the example, or `SHOP` or `TOKEN` has a typing mistake. The program stops. |
-| `later: name …` with `is not defined` | A setting is missing at the top. Compare the settings with those on this page. |
+| `is mistyped` | `SHOP` still contains the example, or `SHOP` or `TOKEN` has a typing mistake. Or it is something else, for example an address of another network. The program stops. |
+| `later: name …` with `is not defined` | A setting is missing at the top. Compare the settings with those on this page. Or a function of your own is below the line that begins with `if __name__`. |
 | `no column named time` | `shop.db` is from the page before 24 December 2026. Stop the program, and run this once: `python3 -c "import sqlite3; sqlite3.connect('shop.db').execute('ALTER TABLE payments ADD COLUMN time INTEGER')"` |
 | `too large to convert to SQLite INTEGER` | The amount needs more than 64 bits. With 18 decimals this begins at 9.2 tokens. Make the column `amount` with the type `TEXT`, store `str(amount)`, and compare it as `int(amount)` in Python. In SQL, `'9'` is larger than `'10'`. Do this before you accept such a token, because the program does not go on without recording the payment. |
 | `later:` with `exit 1` or `ReasonRetainedHeaderMismatch` | The nodes contradict the state, and new payments wait. Stop the program, and [find out who is right](anchor-configuration.md#start-again-from-an-older-momentum). That page also shows how to go on if the network has replaced its last momentums. |
@@ -638,6 +673,9 @@ A program in another language needs the same steps. These points are easy to mis
 - Every step of `watch` drops as many old momentums as it adds. So first check the payments,
   and take the next step only when they are recorded. Otherwise a payment can get too old
   to be checked while your database does not work.
+- With several addresses, go on with the next one after a failure. Then repeat only the ones that
+  have failed or had an incomplete list, and take the next step when none fails. If you repeat all
+  of them after each failure, many addresses and a node that fails now and then can stop you.
 - `fetch-bundle` exits with 1 after any failure, for example when a node does not answer. That
   does not mean that the payment is wrong. Try again later.
 - [Verification reports](verification-reports.md) describes the fields and reasons.

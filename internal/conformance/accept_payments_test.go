@@ -499,6 +499,21 @@ func TestDocumentedPaymentProgramNeedsAnAddress(t *testing.T) {
 		t.Error("the page does not explain the message")
 	}
 	p.replace(`SHOP = "z1..."`, `SHOP = "`+shopAddress+`"`)
+	// Each of these has a right checksum.
+	const token = "zts1znnxxxxxxxxxxxxx9z4ulx"
+	for _, wrong := range [][2]string{
+		{`SHOP = "` + shopAddress + `"`, token},
+		{`SHOP = "` + shopAddress + `"`, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"}, // of another network
+		{`TOKEN = "` + token + `"`, shopAddress},
+	} {
+		name, _, _ := strings.Cut(wrong[0], " ")
+		setting := name + ` = "` + wrong[1] + `"`
+		p.replace(wrong[0], setting)
+		if out, err := p.start(); err == nil || out != wrong[1]+" is mistyped\n" {
+			t.Errorf("with %s: %v: %s", setting, err, out)
+		}
+		p.replace(setting, wrong[0])
+	}
 	// The page tells these messages apart by their end, because the first reason also appears
 	// with more text when a node does not answer.
 	for _, missing := range [][3]string{
@@ -526,7 +541,7 @@ func TestDocumentedPaymentProgramNeedsAnAddress(t *testing.T) {
 	}
 	p = p.another(t, true)
 	p.follow(5019)
-	p.replace("            check_payments(db, SHOP)\n", "") // only the next step
+	p.replace("one_pass(db, [SHOP])", "one_pass(db, [])") // only the next step
 	closed := httptest.NewServer(nil)
 	closed.Close()
 	p.nodes = p.withNodes(p.peer.url, closed.URL)
@@ -634,6 +649,8 @@ func TestDocumentedPaymentProgramWithSeveralAddresses(t *testing.T) {
 	var mu sync.Mutex
 	var asked []string // the first parameter of each request for a list
 	evidence := 0      // the number of requests for the block of a payment
+	refuse := 0        // the number of requests for a list of the other address that still fail
+	unproven := false  // no node gives evidence before that
 	watched := func(upstream string) string {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, err := io.ReadAll(r.Body)
@@ -646,14 +663,23 @@ func TestDocumentedPaymentProgramWithSeveralAddresses(t *testing.T) {
 				Params []any  `json:"params"`
 			}
 			_ = json.Unmarshal(body, &request)
+			failed := false
 			mu.Lock()
 			switch request.Method {
 			case "ledger.getUnreceivedBlocksByAddress", "ledger.getAccountBlocksByPage":
 				asked = append(asked, fmt.Sprint(request.Params[0]))
+				if failed = refuse > 0 && request.Params[0] == other; failed {
+					refuse--
+				}
 			case "ledger.getAccountBlocksByHeight":
 				evidence++
+				failed = unproven && refuse > 0
 			}
 			mu.Unlock()
+			if failed {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
 			response, err := http.Post(upstream, "application/json", bytes.NewReader(body))
 			if err != nil {
 				t.Error(err)
@@ -703,13 +729,13 @@ func TestDocumentedPaymentProgramWithSeveralAddresses(t *testing.T) {
 	count("a changed file", []string{shopAddress}, 0, 3)
 
 	_, loop, _ := strings.Cut(p.page, "\n## Connect a payment with an order\n")
-	_, loop, _ = strings.Cut(loop, "  ```python\n")
+	_, loop, _ = strings.Cut(loop, "in the place of `[SHOP]`:\n\n  ```python\n")
 	loop, _, found := strings.Cut(loop, "  ```\n")
 	if !found {
 		t.Fatal("the page does not show how to check several addresses")
 	}
 	loop = strings.TrimPrefix(strings.ReplaceAll("\n"+loop, "\n  ", "\n"), "\n") // it is in a list
-	p.replace("            check_payments(db, SHOP)\n            follow()  # only now, because it drops old momentums\n", loop)
+	p.replace("            one_pass(db, [SHOP])\n", loop)
 	list := "open_addresses(db)"
 	open := func(addresses ...string) []string {
 		p.replace(list, `["`+strings.Join(addresses, `", "`)+`"]`)
@@ -718,8 +744,69 @@ func TestDocumentedPaymentProgramWithSeveralAddresses(t *testing.T) {
 	}
 	count("the other address first", open(other, shopAddress), 2, 6)
 	count("the other address last", open(shopAddress, other), 1, 4) // the made-up hash
-	// The next pass of the same process checks only the made-up hash again.
-	count("two passes", open(other, other, shopAddress), 2, 7)
+	// The next pass of the same process checks only the made-up hash again, for each address.
+	open(other, shopAddress)
+	p.replace("one_pass(db, "+list+")", "orders = "+list+"; one_pass(db, orders); one_pass(db, orders)")
+	count("two passes", []string{other, shopAddress, other, shopAddress}, 2, 8)
+
+	// One address fails in the first pass. The other one counts all the same, and only the one
+	// that is left delays the next step.
+	p.replace("        follow()  # only now", "        print(\"step\"); follow()  # only now")
+	p.replace("one_pass(db, orders); one_pass", "one_pass(db, orders); print(\"again\"); one_pass")
+	twice := func(name string, order, want []string, lines ...string) {
+		t.Helper()
+		open(order...)
+		p.database("DELETE FROM payments")
+		asked, refuse = nil, 2
+		out := p.pass()
+		if !slices.Equal(asked, want) {
+			t.Errorf("%s: the nodes were asked for %q", name, asked)
+		}
+		rest := out
+		for _, line := range lines { // in this order
+			_, after, found := strings.Cut(rest, line)
+			if !found {
+				t.Errorf("%s: no %q: %s", name, line, out)
+			}
+			rest = after
+		}
+		if strings.Count(out, "paid: ") != 2 || strings.Count(out, "later: ") != 1 || strings.Count(out, "step\n") != 1 || !strings.HasSuffix(out, "\nstep\n") {
+			t.Errorf("%s: %s", name, out)
+		}
+	}
+	const failure = "later: too few nodes give a list of payments (" + other + ")\n"
+	twice("the first address fails", []string{other, shopAddress},
+		[]string{other, other, shopAddress, shopAddress, shopAddress, shopAddress, other, other, other, other},
+		failure, "paid: ", "paid: ", "again\n")
+	// A payment without evidence is new enough to wait. The next pass must not leave it out.
+	unproven = true
+	p.replace("STEP = 1000 ", "STEP = 1 ")
+	twice("evidence is missing too", []string{shopAddress, other},
+		[]string{shopAddress, shopAddress, shopAddress, shopAddress, other, other, shopAddress, shopAddress, shopAddress, shopAddress, other, other, other, other},
+		"fetch-bundle: exit 1", failure, "again\n", "paid: ", "paid: ")
+
+	// A wallet can receive the payments that wait, and the list is then complete.
+	unproven = false
+	p.replace("STEP = 1 ", "STEP = 1000 ")
+	p.replace(`complete = not waiting["more"]`, "complete = False")
+	twice("a list is incomplete", []string{shopAddress, other},
+		[]string{shopAddress, shopAddress, shopAddress, shopAddress, other, other, shopAddress, shopAddress, shopAddress, shopAddress, other, other, other, other},
+		"lists only some of the payments\n", failure, "again\n", "lists only some of the payments\n")
+
+	// The owner has kept a part of an older program.
+	current := p.text
+	p.replace("            orders = ", "            check_payments(db, SHOP)\n            follow()\n            orders = ")
+	if out := p.pass(); !strings.HasPrefix(out, "later: check_payments() missing ") || strings.Count(out, "\n") != 1 {
+		t.Errorf("with the last lines of an older program: %s", out)
+	}
+	p.text = current
+	p.replace("def check_payments(db, address, first, last):\n", "def check_payments(db, address):\n    first, last = checkable()\n")
+	if out := p.pass(); !strings.HasPrefix(out, "later: check_payments() takes 2 ") || strings.Contains(out, "step") || strings.Contains(out, "paid: ") {
+		t.Errorf("with the function of an older program: %s", out)
+	}
+	if !strings.Contains(p.page, "| `later: check_payments()` |") {
+		t.Error("the page does not explain the message with a part of an older program")
+	}
 }
 
 // A service runs the program, and the owner starts it by hand as well. The second one must stop.
@@ -830,15 +917,41 @@ func TestDocumentedPaymentProgramWithAnOlderState(t *testing.T) {
 		t.Fatalf("before the loss: %s", out)
 	}
 	p.database("DELETE FROM payments")
-	const loop = "            check_payments(db, SHOP)\n            follow()  # only now, because it drops old momentums\n"
-	check := "            check_payments(db, SHOP)\n"
-	p.replace(loop, check+check+"            import shutil\n            shutil.copyfile(\"older.json\", \"state.json\")\n"+check)
+	// Another address holds the state all the time. The program must check this one again then.
+	p.replace("    found, lists, whole = listed(address, first)\n", "    if address == \"none\":\n        raise RuntimeError(\"no list\")\n    found, lists, whole = listed(address, first)\n")
+	const check = "            one_pass(db, [SHOP, \"none\"])\n"
+	p.replace("            one_pass(db, [SHOP])\n", check+"            checked.clear()\n"+check+"            import shutil\n            shutil.copyfile(\"older.json\", \"state.json\")\n"+check)
 	out := p.pass()
 	early := fmt.Sprintf("block %v of %v to %s in momentum 5003 is older than the state, so it is not checked\n", p.payments[0]["height"], p.payments[0]["address"], shopAddress)
 	// The first two passes are in any order. The last line is from the state that was put back.
-	_, last, _ := strings.Cut(out, "\npaid: 1000 ")
-	if strings.Count(out, early) != 1 || strings.Count(out, "paid: 2000 ") != 1 || strings.Count(out, "\n") != 3 || strings.Count(last, "\n") != 1 {
+	const held = "later: no list (none)\n"
+	_, last, _ := strings.Cut(out, held+"paid: 1000 ")
+	if strings.Count(out, early) != 1 || strings.Count(out, "paid: 2000 ") != 1 || strings.Count(out, "\n") != 6 || strings.Count(out, held) != 3 || strings.Count(last, "\n") != 2 {
 		t.Errorf("with the older state: %s", out)
+	}
+}
+
+// Another program reads the database for too long, and the output goes to a full disk. Python 3.9
+// leaves the transaction open then, and a payment in it must not look recorded.
+func TestDocumentedPaymentProgramWithALockedDatabase(t *testing.T) {
+	p := newShopProgram(t, true)
+	p.follow(5019)
+	p.nodes = p.withNodes(paymentNode(t, p.peer.url, p.payments[:1], nil, ""), paymentNode(t, p.peer.url, p.payments[:1], nil, ""))
+	p.replace(`sqlite3.connect("shop.db")`, `sqlite3.connect("shop.db", timeout=0.2)`)
+	p.replace("            one_pass(db, [SHOP])\n", `            reader = sqlite3.connect("shop.db", isolation_level=None)
+            reader.execute("BEGIN"), reader.execute("SELECT * FROM payments").fetchall()
+            def print(*_):
+                raise OSError("the disk is full")
+            try:
+                one_pass(db, [SHOP])
+            except OSError:
+                reader.execute("ROLLBACK")
+            del print
+            one_pass(db, [SHOP])
+`)
+	out := p.pass()
+	if rows := p.database("SELECT momentum, amount FROM payments"); rows != "(5003, 1000)" || strings.Count(out, "paid: 1000 ") != 1 || strings.Count(out, "\n") != 1 {
+		t.Errorf("recorded %s: %s", rows, out)
 	}
 }
 
@@ -1068,9 +1181,9 @@ func TestDocumentedPaymentProgramWithABadNode(t *testing.T) {
 	p.replace(`"`+p.nodes+`"]`, `"`+nodes+`", "--quorum", "2"]`)
 	p.replace("time.monotonic() - started > 60:", "(tries.append(text) or len(tries) > 2):")
 	p.replace("done = set()", "tries, done = [], set()")
-	p.replace("            check_payments(db, SHOP)\n", `            for _ in range(30):
+	p.replace("            one_pass(db, [SHOP])\n", `            for _ in range(30):
                 tries.clear()
-                check_payments(db, SHOP)
+                one_pass(db, [SHOP])
                 if db.execute("SELECT 1 FROM payments").fetchone():
                     break
 `)
